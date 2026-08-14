@@ -20,6 +20,13 @@ public sealed class Spice86Creator : IDisposable {
     /// before the run's export folder is deleted. Used by the generated-code diff workflow.</summary>
     internal const string DumpsFolderEnvironmentVariable = "SPICE86_DUMPS_FOLDER";
 
+    /// <summary>
+    /// Cycle budget for the long-running whole-ROM fixtures (test386 and friends). Generous enough that a
+    /// passing run never reaches it, finite so that a stalled run fails fast instead of hanging the suite.
+    /// Never pass <see cref="long.MaxValue"/>: it disables the only infinite-loop guard the tests have.
+    /// </summary>
+    public const long LongRunningMaxCycles = 10_000_000;
+
     private readonly Configuration _configuration;
     private readonly long _maxCycles;
     private readonly string _exportFolder;
@@ -44,14 +51,17 @@ public sealed class Spice86Creator : IDisposable {
         string? exeArgs = null, long? instructionTimeScale = null,
         JitMode jitMode = JitMode.InterpretedOnly, bool failOnInvalidOpcode = false,
         string? recordedDataDirectory = null, bool reloadCfgGraph = false,
-        bool enableSpeculativeCfgExploration = true, DateTimeOffset? clockStartTime = null,
+        bool enableSpeculativeCfgExploration = true, CpuModel? cpuModel = null,
+        bool cpuHeavyLog = false, int ramSizeKb = Configuration.RamSizeDefaultKb,
+        DateTimeOffset? clockStartTime = null,
         bool checkBuild = false, double timeMultiplier = 1)
         : this(binName, maxCycles,
             installInterruptVectors, failOnUnhandledPort, enableA20Gate, enableXms, enableEms,
             overrideSupplierClassName, cDrive, overrideSupplier, programEntryPointSegment, sbType, oplMode,
             sbBase, sbIrq, sbDma, sbHdma, exeArgs, instructionTimeScale, jitMode, failOnInvalidOpcode,
-            recordedDataDirectory, reloadCfgGraph, RenderingMode.Async, 0xF000, null,
-            enableSpeculativeCfgExploration, clockStartTime, checkBuild, timeMultiplier) {
+            recordedDataDirectory, reloadCfgGraph, RenderingMode.Async, 0xF000, cpuModel,
+            enableSpeculativeCfgExploration, cpuHeavyLog, ramSizeKb, clockStartTime,
+            checkBuild, timeMultiplier) {
     }
 
     internal Spice86Creator(AsmFixtures.AsmRunSettings settings, JitMode jitMode, IOverrideSupplier? overrideSupplier)
@@ -62,8 +72,8 @@ public sealed class Spice86Creator : IDisposable {
             settings.ExeArgs, settings.InstructionTimeScale, jitMode, false,
             settings.RecordedDataDirectory, settings.ReloadCfgGraph,
             settings.RenderingMode, settings.AsmHandlersSegment, settings.CpuModel,
-            settings.EnableSpeculativeCfgExploration, TestClockStartTime,
-            settings.CheckBuild, clockJitterSeed: settings.ClockJitterSeed) {
+            settings.EnableSpeculativeCfgExploration, settings.CpuHeavyLog, settings.RamSizeKb,
+            TestClockStartTime, settings.CheckBuild, clockJitterSeed: settings.ClockJitterSeed) {
         EnableUmb = settings.EnableUmb;
         HltStopsEmulation = settings.HltStopsEmulation;
         _settings = settings;
@@ -80,8 +90,9 @@ public sealed class Spice86Creator : IDisposable {
         byte sbDma, byte sbHdma, string? exeArgs, long? instructionTimeScale, JitMode jitMode,
         bool failOnInvalidOpcode, string? recordedDataDirectory, bool reloadCfgGraph,
         RenderingMode renderingMode, ushort asmHandlersSegment, CpuModel? cpuModel,
-        bool enableSpeculativeCfgExploration, DateTimeOffset? clockStartTime,
-        bool checkBuild, double timeMultiplier = 1, int? clockJitterSeed = null) {
+        bool enableSpeculativeCfgExploration, bool cpuHeavyLog, int ramSizeKb,
+        DateTimeOffset? clockStartTime, bool checkBuild, double timeMultiplier = 1,
+        int? clockJitterSeed = null) {
         string executablePath = Path.IsPathRooted(binName) ? binName : $"Resources/cpuTests/{binName}.bin";
         if (overrideSupplierClassName != null && overrideSupplier != null) {
             throw new ArgumentException("Provide either an override supplier instance or an override supplier class name, not both.");
@@ -140,6 +151,8 @@ public sealed class Spice86Creator : IDisposable {
             ReloadCfgGraph = reloadCfgGraph,
             RenderingMode = renderingMode,
             EnableSpeculativeCfgExploration = enableSpeculativeCfgExploration,
+            CpuHeavyLog = cpuHeavyLog,
+            RamSizeKb = ramSizeKb,
             ClockStartTime = clockStartTime,
             ClockJitterSeed = clockJitterSeed,
             GeneratedCode = checkBuild ? "CheckBuild" : null,
@@ -154,10 +167,14 @@ public sealed class Spice86Creator : IDisposable {
         _configuration.HltStopsEmulation = HltStopsEmulation;
         Spice86DependencyInjection res = new(_configuration);
         MachineLeakTracker.Track(res.Machine);
-        res.Machine.CpuState.Flags.CpuModel = CpuModel.ZET_86;
+        res.Machine.CpuState.Flags.CpuModel = _configuration.CpuModel;
+        State state = res.Machine.CpuState;
         // Add a breakpoint after some cycles to ensure no infinite loop can lock the tests
         res.Machine.EmulatorBreakpointsManager.ToggleBreakPoint(new AddressBreakPoint(BreakPointType.CPU_CYCLES, _maxCycles,
-            (breakpoint, _) => Assert.Fail($"Test ran for {((AddressBreakPoint)breakpoint).Address} cycles, something is wrong."), true), true);
+            (breakpoint, _) => Assert.Fail(
+                $"Test ran for {((AddressBreakPoint)breakpoint).Address} cycles, something is wrong. " +
+                $"Stuck at {state.CS:X4}:{state.IP:X4} (EIP {state.EIP:X8}, CPL {state.Cpl}, mode {state.CpuMode})."),
+            true), true);
         // Init VGA card to map some addresses correctly otherwise there will be errors when saving the ram image
         res.Machine.IoPortDispatcher.WriteByte(Ports.GraphicsControllerAddress, 0x6);
         res.Machine.IoPortDispatcher.WriteByte(Ports.GraphicsControllerData, 0xE);

@@ -115,6 +115,7 @@ internal sealed class IrEffectsVisitor : ICodeGenerationAstVisitor<IrEffects> {
     public IrEffects VisitLoadOffsetParameterNode(LoadOffsetParameterNode node) => IrEffects.None;
 
     public IrEffects VisitMethodGroupNode(MethodGroupNode node) => IrEffects.None;
+    public IrEffects VisitUntestedFarCallTargetNode(UntestedFarCallTargetNode node) => IrEffects.None;
 
     public IrEffects VisitSegmentedAddressListNode(SegmentedAddressListNode node) => IrEffects.None;
 
@@ -158,6 +159,8 @@ internal sealed class IrEffectsVisitor : ICodeGenerationAstVisitor<IrEffects> {
         ArgumentsOf(node.CallNode).Then(_typedCalls ? ValueCallEffect(node) : IrEffects.Unknown);
 
     private static IrEffects StatementCallEffect(MethodCallNode node) => node switch {
+        // Descriptor caches, control registers and CPU mode are not represented by individual IR values.
+        InstructionExecutionHelperCallNode => IrEffects.Unknown,
         ProgramInterruptCallHelperNode call => ProgramInterruptCall(call),
         StackCallNode stack => StackEffect(stack.Operation, stack.Width,
             StackExpansionBuilder.Expand(stack)),

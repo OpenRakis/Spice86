@@ -92,7 +92,7 @@ public class CfgGraphReloadTest {
         "externalint" => (0xFFFFFFF, false),
         "data_segment_values" => (300000L, false),
         "linearsamesegmenteddifferent" => (100000L, true),
-        "test386" => (long.MaxValue, false),
+        "test386" => (Spice86Creator.LongRunningMaxCycles, false),
         _ => (100000L, false),
     };
 
