@@ -12,6 +12,7 @@ using Spice86.Core.Emulator.CPU.CfgCpu.Linker;
 using Spice86.Core.Emulator.CPU.CfgCpu.Logging;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 using Spice86.Core.Emulator.CPU.Exceptions;
+using Spice86.Core.Emulator.CPU.InterruptDelivery;
 using Spice86.Core.Emulator.Devices.ExternalInput;
 using Spice86.Core.Emulator.Function;
 using Spice86.Core.Emulator.InterruptHandlers.Common.Callback;
@@ -27,7 +28,6 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
     private readonly Spice86LoggerState _loggerState;
     private readonly InstructionExecutionHelper _instructionExecutionHelper;
     private readonly State _state;
-    private readonly DualPic _dualPic;
     private readonly ExecutionContextManager _executionContextManager;
     private readonly InstructionReplacerRegistry _replacerRegistry = new();
     private readonly CpuHeavyLogger? _cpuHeavyLogger;
@@ -42,7 +42,6 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
         _loggerService = loggerService;
         _loggerState = loggerState;
         _state = state;
-        _dualPic = dualPic;
         _cpuHeavyLogger = cpuHeavyLogger;
         _emulatorBreakpointsManager = emulatorBreakpointsManager;
         _pauseHandler = pauseHandler;
@@ -50,6 +49,8 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
         CallTargetRegistry = CfgNodeFeeder.InstructionsFeeder.CallTargetRegistry;
         _executionContextManager = new(memory, state, CfgNodeFeeder, _replacerRegistry, functionCatalogue, useCodeOverride, loggerService, loggerState, cpuHeavyLogger);
         _instructionExecutionHelper = new(state, memory, ioPortDispatcher, callbackHandler, emulatorBreakpointsManager, _executionContextManager, failOnInvalidOpcode, allowIvtAddress0, hltStopsEmulation, loggerService);
+        InterruptGate = new(dualPic, state, _instructionExecutionHelper.InterruptVectorTable);
+        InterruptGate.InterruptDelivered += RecordHardwareInterruptDelivery;
     }
 
     /// <summary>
@@ -69,6 +70,11 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
     /// Switching context is caused by external interrupts.
     /// </summary>
     public ExecutionContextManager ExecutionContextManager => _executionContextManager;
+
+    /// <summary>
+    /// Accepts hardware interrupts at CPU delivery points and owns delivery holds.
+    /// </summary>
+    public HardwareInterruptGate InterruptGate { get; }
 
     public FunctionHandler FunctionHandlerInUse => ExecutionContextManager.CurrentExecutionContext.FunctionHandler;
     public bool IsInitialExecutionContext => ExecutionContextManager.CurrentExecutionContext.Depth == 0;
@@ -229,6 +235,9 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
         DeliverExternalInterrupt();
     }
 
+    private void RecordHardwareInterruptDelivery(HardwareInterruptDelivery delivery) =>
+        _executionContextManager.HardwareInterruptDeliveries.Add((delivery.Request.VectorNumber, delivery.Handler));
+
     /// <summary>
     /// Delivers the pending PIC interrupt when interrupts are enabled and not shadowed. A delivered interrupt ends HLT.
     /// </summary>
@@ -244,14 +253,18 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
             return;
         }
 
-        byte? externalInterruptVectorNumber = _dualPic.ComputeVectorNumber();
+        if (!InterruptGate.MustAsk) {
+            return;
+        }
+
+        byte? externalInterruptVectorNumber = InterruptGate.AcceptInterrupt(_state.IpSegmentedAddress);
         if (externalInterruptVectorNumber == null) {
             return;
         }
         _state.IsHalted = false;
         (SegmentedAddress target, SegmentedAddress expectedReturn) = _instructionExecutionHelper.DoInterrupt(externalInterruptVectorNumber.Value);
 
-        _executionContextManager.SignalHardwareInterrupt(externalInterruptVectorNumber.Value, target, expectedReturn);
+        _executionContextManager.SignalHardwareInterrupt(target, expectedReturn);
         _executionContextManager.CurrentExecutionContext.FunctionHandler.Call(CallType.EXTERNAL_INTERRUPT, _state.IpSegmentedAddress, expectedReturn, null);
     }
 

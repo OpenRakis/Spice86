@@ -1,9 +1,9 @@
-namespace Spice86.Core.Emulator.Devices.ExternalInput;
+namespace Spice86.Core.Emulator.CPU.InterruptDelivery;
 
 /// <summary>
 ///     Is told about each point where the CPU asks for a hardware interrupt while a delivery hold created with it
 ///     is active, and can deliver a chosen request there. Pass it to
-///     <see cref="DualPic.HoldDelivery(IInterruptDeliveryPointObserver)" />.
+///     <see cref="HardwareInterruptGate.HoldDelivery(IInterruptDeliveryPointObserver)" />.
 /// </summary>
 /// <remarks>
 ///     <para>

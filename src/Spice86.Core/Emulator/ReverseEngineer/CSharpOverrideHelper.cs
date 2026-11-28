@@ -6,6 +6,7 @@ using Spice86.Core.Emulator.CPU;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 using Spice86.Core.Emulator.CPU.Exceptions;
+using Spice86.Core.Emulator.CPU.InterruptDelivery;
 using Spice86.Core.Emulator.Devices.Cmos;
 using Spice86.Core.Emulator.Devices.DirectMemoryAccess;
 using Spice86.Core.Emulator.Devices.ExternalInput;
@@ -51,6 +52,8 @@ public class CSharpOverrideHelper {
     /// The two programmable interrupt controllers.
     /// </summary>
     protected readonly DualPic _dualPic;
+
+    private readonly HardwareInterruptGate _interruptGate;
 
     /// <summary>
     /// The class that stores callback instructions definitions.
@@ -547,6 +550,7 @@ public class CSharpOverrideHelper {
         Machine = machine;
         Memory = machine.Memory;
         _dualPic = machine.DualPic;
+        _interruptGate = machine.CfgCpu.InterruptGate;
         _timer = machine.Timer;
         _callbackHandler = machine.CallbackHandler;
         EmulatorBreakpointsManager = machine.EmulatorBreakpointsManager;
@@ -2096,16 +2100,16 @@ public class CSharpOverrideHelper {
         // events (e.g. the PIT raising IRQ0), then deliver a pending PIC interrupt. Without this, queued
         // UI/headless input and external hardware interrupts would never reach generated code.
         Machine.EmulatorBreakpointsManager.CheckCpuCycleBreakPoints();
-        if (!_dualPic.IsDeliveryHeld) {
-            // Under a delivery hold (DualPic.HoldDelivery) input and device events are left pending as well,
+        if (!_interruptGate.IsDeliveryHeld) {
+            // Under a delivery hold (HardwareInterruptGate.HoldDelivery) input and device events are left pending as well,
             // so this code sees the same absence of events as a caller that runs CfgCpu.ExecuteNext itself.
             Machine.InputEventHub.ProcessAllPendingInputEvents();
             Machine.EmulationLoopScheduler.ProcessEvents();
         }
-        if (!InterruptFlag) {
+        if (!InterruptFlag || !_interruptGate.MustAsk) {
             return;
         }
-        byte? vectorNumber = _dualPic.ComputeVectorNumber(new SegmentedAddress(expectedReturnCs, expectedReturnIp));
+        byte? vectorNumber = _interruptGate.AcceptInterrupt(new SegmentedAddress(expectedReturnCs, expectedReturnIp));
         if (vectorNumber != null) {
             State.IsHalted = false;
             SegmentedAddress target = Machine.InterruptVectorTable[vectorNumber.Value];

@@ -1,10 +1,11 @@
-namespace Spice86.Tests.Emulator.Devices.ExternalInput;
+namespace Spice86.Tests.Emulator.CPU.InterruptDelivery;
 
 using FluentAssertions;
 
 using NSubstitute;
 
 using Spice86.Core.CLI;
+using Spice86.Core.Emulator.CPU.InterruptDelivery;
 using Spice86.Core.Emulator.Devices.ExternalInput;
 using Spice86.Core.Emulator.Function;
 using Spice86.Core.Emulator.ReverseEngineer;
@@ -18,10 +19,10 @@ using Spice86.Tests.AsmFixtures;
 using Xunit;
 
 /// <summary>
-/// Checks <see cref="DualPic.HoldDelivery()" /> on the <c>externalint</c> program, whose timer handler sets DX
+/// Checks <see cref="HardwareInterruptGate.HoldDelivery" /> on the <c>externalint</c> program, whose timer handler sets DX
 /// to 1, and on <c>CSharpOverrideHelper.CheckExternalEvents</c>.
 /// </summary>
-public sealed class DualPicDeliveryHoldIntegrationTests {
+public sealed class HardwareInterruptGateHoldIntegrationTests {
     private const byte TimerVector = 0x08;
 
     [Fact]
@@ -33,7 +34,7 @@ public sealed class DualPicDeliveryHoldIntegrationTests {
         int timerInterrupts = 0;
         machine.EmulatorBreakpointsManager.ToggleBreakPoint(
             new AddressBreakPoint(BreakPointType.CPU_INTERRUPT, TimerVector, (_, _) => timerInterrupts++, false), true);
-        using InterruptDeliveryHold hold = machine.DualPic.HoldDelivery();
+        using InterruptDeliveryHold hold = machine.CfgCpu.InterruptGate.HoldDelivery();
 
         // Act
         dependencyInjection.ProgramExecutor.Run();
@@ -42,12 +43,12 @@ public sealed class DualPicDeliveryHoldIntegrationTests {
         timerInterrupts.Should().Be(0);
         machine.CpuState.DX.Should().Be(0);
         hold.HeldDeliveries.Should().Contain(delivery =>
-            delivery.Irq == 0 && delivery.VectorNumber == TimerVector && delivery.Address.Segment == 0xF000);
-        hold.HeldDeliveries[0].Cycles.Should().BeGreaterThan(0);
+            delivery.Irq == 0 && delivery.VectorNumber == TimerVector && delivery.Point.Address.Segment == 0xF000);
+        hold.HeldDeliveries[0].Point.Cycles.Should().BeGreaterThan(0);
 
         // Assert: the request is delivered once the hold is released
         hold.Dispose();
-        machine.DualPic.ComputeVectorNumber().Should().Be(TimerVector);
+        machine.CfgCpu.InterruptGate.AcceptInterrupt(machine.CpuState.IpSegmentedAddress).Should().Be(TimerVector);
     }
 
     [Fact]
@@ -60,7 +61,7 @@ public sealed class DualPicDeliveryHoldIntegrationTests {
             runner.CompileGeneratedProgram(discovery.Fixture.Settings, generatedProgram);
         InterruptDeliveryHold? hold = null;
         AsmRunSettings heldSettings = discovery.Fixture.Settings with {
-            ConfigureMachine = machine => hold = machine.DualPic.HoldDelivery()
+            ConfigureMachine = machine => hold = machine.CfgCpu.InterruptGate.HoldDelivery()
         };
 
         // Act
@@ -71,7 +72,7 @@ public sealed class DualPicDeliveryHoldIntegrationTests {
         hold.Should().NotBeNull();
         hold!.IsReleased.Should().BeFalse();
         hold.Dispose();
-        run.Machine.DualPic.IsDeliveryHeld.Should().BeFalse();
+        run.Machine.CfgCpu.InterruptGate.IsDeliveryHeld.Should().BeFalse();
     }
 
     [Fact]
@@ -90,7 +91,7 @@ public sealed class DualPicDeliveryHoldIntegrationTests {
         machine.DualPic.ActivateIrq(0);
         int deviceEvents = 0;
         machine.EmulationLoopScheduler.AddEvent(_ => deviceEvents++, 0);
-        using InterruptDeliveryHold hold = machine.DualPic.HoldDelivery();
+        using InterruptDeliveryHold hold = machine.CfgCpu.InterruptGate.HoldDelivery();
 
         // Act
         helper.CheckExternalEvents(0x1000, 0x0010);
@@ -102,7 +103,7 @@ public sealed class DualPicDeliveryHoldIntegrationTests {
         deviceEvents.Should().Be(0);
         hold.HeldDeliveries.Should().ContainSingle();
         hold.HeldDeliveries[0].Irq.Should().Be(0);
-        hold.HeldDeliveries[0].Address.Should().Be(new SegmentedAddress(0x1000, 0x0010));
+        hold.HeldDeliveries[0].Point.Address.Should().Be(new SegmentedAddress(0x1000, 0x0010));
 
         // Act: with the hold released and interrupts disabled, the same call pumps device events again
         hold.Dispose();

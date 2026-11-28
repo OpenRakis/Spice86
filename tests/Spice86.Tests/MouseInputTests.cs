@@ -106,7 +106,7 @@ public sealed class MouseInputTests {
     }
 
     private void ConsumeMouseIrq() {
-        _pic.ComputeVectorNumber().Should().Be(0x74);
+        (_pic.ComputeVectorNumber()?.VectorNumber).Should().Be(0x74);
         _pic.AcknowledgeInterrupt(12);
     }
 }

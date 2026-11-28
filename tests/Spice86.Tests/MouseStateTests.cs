@@ -159,7 +159,7 @@ public sealed class MouseStateTests {
     }
 
     private void ConsumeMouseIrq() {
-        _pic.ComputeVectorNumber().Should().Be(MouseIrqVector);
+        (_pic.ComputeVectorNumber()?.VectorNumber).Should().Be(MouseIrqVector);
         _pic.AcknowledgeInterrupt(MouseIrq);
     }
 }

@@ -74,7 +74,7 @@ public class PicTests {
         InitializePic();
         ActivateIrq(HighestPrioIrq);
 
-        byte? result = _pic.ComputeVectorNumber();
+        byte? result = _pic.ComputeVectorNumber()?.VectorNumber;
 
         result.Should().Be(ExpectedVectorNumberFromIrq(HighestPrioIrq));
         HasPendingRequest().Should().BeFalse();
@@ -86,7 +86,7 @@ public class PicTests {
         ActivateIrq(HighPrioIrq);
         ActivateIrq(LowPrioIrq);
 
-        byte? result = _pic.ComputeVectorNumber();
+        byte? result = _pic.ComputeVectorNumber()?.VectorNumber;
 
         result.Should().Be(ExpectedVectorNumberFromIrq(HighPrioIrq));
         HasPendingRequest().Should().BeTrue();
@@ -98,7 +98,7 @@ public class PicTests {
         ActivateIrq(LowPrioIrq);
         ActivateIrq(HighPrioIrq);
 
-        byte? result = _pic.ComputeVectorNumber();
+        byte? result = _pic.ComputeVectorNumber()?.VectorNumber;
 
         result.Should().Be(ExpectedVectorNumberFromIrq(HighPrioIrq));
         HasPendingRequest().Should().BeTrue();
@@ -111,7 +111,7 @@ public class PicTests {
         ActivateIrq(LowPrioIrq);
         ActivateIrq(HighPrioIrq);
 
-        byte? result = _pic.ComputeVectorNumber();
+        byte? result = _pic.ComputeVectorNumber()?.VectorNumber;
 
         result.Should().Be(ExpectedVectorNumberFromIrq(LowPrioIrq));
         HasPendingRequest().Should()
@@ -138,7 +138,7 @@ public class PicTests {
         _pic.ComputeVectorNumber();
 
         ActivateIrq(LowPrioIrq);
-        byte? result = _pic.ComputeVectorNumber();
+        byte? result = _pic.ComputeVectorNumber()?.VectorNumber;
 
         result.Should().Be(ExpectedVectorNumberFromIrq(LowPrioIrq));
         AssertInServiceRegister((1 << LowPrioIrq) | (1 << HighPrioIrq));
@@ -200,9 +200,9 @@ public class PicTests {
         InitializePic();
 
         ActivateIrq(LowPrioIrq);
-        byte? vector1 = _pic.ComputeVectorNumber();
+        byte? vector1 = _pic.ComputeVectorNumber()?.VectorNumber;
         ActivateIrq(HighPrioIrq);
-        byte? vector2 = _pic.ComputeVectorNumber();
+        byte? vector2 = _pic.ComputeVectorNumber()?.VectorNumber;
 
         vector1.Should().Be(ExpectedVectorNumberFromIrq(LowPrioIrq));
         vector2.Should().Be(ExpectedVectorNumberFromIrq(HighPrioIrq));
@@ -215,9 +215,9 @@ public class PicTests {
         InitializePic();
 
         ActivateIrq(HighPrioIrq);
-        byte? vector1 = _pic.ComputeVectorNumber();
+        byte? vector1 = _pic.ComputeVectorNumber()?.VectorNumber;
         ActivateIrq(LowPrioIrq);
-        byte? vector2 = _pic.ComputeVectorNumber();
+        byte? vector2 = _pic.ComputeVectorNumber()?.VectorNumber;
 
         vector1.Should().Be(ExpectedVectorNumberFromIrq(HighPrioIrq));
         vector2.Should().BeNull();
@@ -256,7 +256,7 @@ public class PicTests {
         ActivateIrq(0);
         ActivateIrq(1);
 
-        byte? result = _pic.ComputeVectorNumber();
+        byte? result = _pic.ComputeVectorNumber()?.VectorNumber;
 
         result.Should().Be(ExpectedVectorNumberFromIrq(1));
     }
@@ -284,7 +284,7 @@ public class PicTests {
 
         WriteCommand(NonSpecificEoiCommand | RotatePriorityCommand | 0x5);
         ActivateIrq(4);
-        byte? result = _pic.ComputeVectorNumber();
+        byte? result = _pic.ComputeVectorNumber()?.VectorNumber;
 
         AssertInterruptRequestRegister(1 << 4);
         AssertInServiceRegister(1 << 6);

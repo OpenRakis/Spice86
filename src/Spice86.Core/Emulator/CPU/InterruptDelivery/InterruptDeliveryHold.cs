@@ -1,11 +1,11 @@
-namespace Spice86.Core.Emulator.Devices.ExternalInput;
+namespace Spice86.Core.Emulator.CPU.InterruptDelivery;
 
 /// <summary>
-///     Holds hardware interrupt delivery on a <see cref="DualPic" /> until it is disposed, and lists the requests
+///     Holds hardware interrupt delivery on a <see cref="HardwareInterruptGate" /> until it is disposed, and lists the requests
 ///     the CPU would have received meanwhile.
 /// </summary>
 /// <remarks>
-///     Created by <see cref="DualPic.HoldDelivery()" />. Requests stay latched in the controllers while the hold is
+///     Created by <see cref="HardwareInterruptGate.HoldDelivery" />. Requests stay latched in the controllers while the hold is
 ///     active, so the CPU receives them once the last hold is disposed. Create, read and dispose a hold on the
 ///     emulation thread, or while the emulation is paused.
 /// </remarks>
@@ -16,20 +16,20 @@ public sealed class InterruptDeliveryHold : IDisposable {
     /// </summary>
     public const int MaxRecordedDeliveries = 1024;
 
-    private readonly DualPic _dualPic;
-    private readonly List<HeldInterruptDelivery> _heldDeliveries = new();
+    private readonly HardwareInterruptGate _gate;
+    private readonly List<HardwareInterruptRequest> _heldDeliveries = new();
     private bool _released;
 
     // One bit per IRQ line (0 to 15) this hold has listed and whose request has stayed latched since.
     private ushort _listedLines;
 
     /// <summary>
-    ///     Initializes a hold on the given controller pair.
+    ///     Initializes a hold on the given gate.
     /// </summary>
-    /// <param name="dualPic">Controller pair whose delivery is held.</param>
+    /// <param name="gate">Gate whose delivery is held.</param>
     /// <param name="pointObserver">Observer told about each delivery point, or <see langword="null" /> for none.</param>
-    internal InterruptDeliveryHold(DualPic dualPic, IInterruptDeliveryPointObserver? pointObserver) {
-        _dualPic = dualPic;
+    internal InterruptDeliveryHold(HardwareInterruptGate gate, IInterruptDeliveryPointObserver? pointObserver) {
+        _gate = gate;
         PointObserver = pointObserver;
     }
 
@@ -44,7 +44,7 @@ public sealed class InterruptDeliveryHold : IDisposable {
     ///     A request is listed once, however many times the CPU asked while it stayed latched. A line that is
     ///     lowered and raised again is listed again.
     /// </summary>
-    public IReadOnlyList<HeldInterruptDelivery> HeldDeliveries => _heldDeliveries;
+    public IReadOnlyList<HardwareInterruptRequest> HeldDeliveries => _heldDeliveries;
 
     /// <summary>
     ///     Number of held requests left out of <see cref="HeldDeliveries" /> because it already had
@@ -76,8 +76,8 @@ public sealed class InterruptDeliveryHold : IDisposable {
     ///     </para>
     ///     <para>
     ///         A line let through once delivers one request. A request already latched on the line, for example
-    ///         one listed in <see cref="HeldDeliveries" />, is the one delivered. Any hold of the controller pair can
-    ///         let a line through all active holds. Lines not delivered when the last hold ends are delivered as
+    ///         one listed in <see cref="HeldDeliveries" />, is the one delivered. Any hold of the gate can let a line
+    ///         through all active holds. Lines not delivered when the last hold ends are delivered as
     ///         any latched request is then.
     ///     </para>
     /// </remarks>
@@ -86,7 +86,7 @@ public sealed class InterruptDeliveryHold : IDisposable {
     /// <exception cref="ObjectDisposedException">Thrown when this hold has been disposed.</exception>
     public void Deliver(byte irq) {
         ObjectDisposedException.ThrowIf(_released, this);
-        _dualPic.LetThrough(irq);
+        _gate.LetThrough(irq);
     }
 
     /// <summary>
@@ -102,8 +102,8 @@ public sealed class InterruptDeliveryHold : IDisposable {
     ///     Adds a held request to the list, or counts it when the list is full. Does nothing when this hold already
     ///     listed the request's line and the request has stayed latched since.
     /// </summary>
-    /// <param name="delivery">Request the controller held back.</param>
-    internal void Record(HeldInterruptDelivery delivery) {
+    /// <param name="delivery">Request the gate held back.</param>
+    internal void Record(HardwareInterruptRequest delivery) {
         ushort lineBit = (ushort)(1 << delivery.Irq);
         if ((_listedLines & lineBit) != 0) {
             return;
@@ -127,6 +127,6 @@ public sealed class InterruptDeliveryHold : IDisposable {
         }
 
         _released = true;
-        _dualPic.ReleaseDeliveryHold(this);
+        _gate.ReleaseDeliveryHold(this);
     }
 }
