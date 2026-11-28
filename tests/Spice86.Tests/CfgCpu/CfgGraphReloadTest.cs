@@ -19,6 +19,7 @@ using Spice86.Core.Emulator.StateSerialization.CfgReload;
 using Spice86.Core.Emulator.VM;
 using Spice86.Logging;
 using Spice86.Shared.Emulator.Memory;
+using Spice86.Tests.AsmFixtures;
 using Spice86.Tests.Utility;
 
 using System.Text.Json;
@@ -241,6 +242,252 @@ public class CfgGraphReloadTest {
         Assert.DoesNotContain(discovered.Id, reloadedIds);
         Assert.True(discovered.Id > maxReloadedId,
             $"newly discovered node id {discovered.Id} must be past the reloaded range (max {maxReloadedId})");
+    }
+
+    /// <summary>
+    /// A dump containing speculative call continuations (the unobserved arm of
+    /// speculative_call_continuation) restores its typed CallTo* evidence; stripping the
+    /// continuation edges of the two unobserved call sites before reloading proves the
+    /// reload-time rebuild pass wires them again from the observed evidence alone, without
+    /// executing the arm. The unaligned <c>call g</c> and the <c>mov ah,4Ch; int 21h</c>
+    /// termination site must stay continuation-free.
+    /// </summary>
+    [Fact]
+    public void ReloadRebuildsSpeculativeCallContinuationsFromTypedEdges() {
+        // The fixture settings need interrupt vectors installed away from the flat bin's segment.
+        AsmRunSettings settings = new() {
+            BinName = "speculative_call_continuation", MaxCycles = 200000,
+            InstallInterruptVectors = true, AsmHandlersSegment = 0xD000
+        };
+        CfgReloadDump dump;
+        byte[] memoryImage;
+        using (Spice86Creator creator = new(settings, JitMode.InterpretedOnly, null))
+        using (Spice86DependencyInjection di = creator.Create()) {
+            di.ProgramExecutor.Run();
+            Machine capture = di.Machine;
+            dump = new CfgReloadExporter().Export(capture.CfgCpu.ExecutionContextManager, null,
+                di.GeneratorInputsCollector.Capture(capture.CfgCpu.ExecutionContextManager).ChangedMemory, new RecordedRunFacts());
+            memoryImage = capture.Memory.ReadRam();
+        }
+
+        // The unobserved call/int sites (call f, call f2 and the AH=30h int 21h): strip their
+        // CallToReturn edges so the reload rebuild is the only thing that can restore them. The
+        // observed call edges - the evidence - stay.
+        const string callF = "F000:0034";
+        const string callF2 = "F000:003C";
+        const string int21 = "F000:0067";
+        HashSet<int> callSiteIds = new[] { callF, callF2, int21 }
+            .Select(addr => dump.Nodes.Where(n => n.Addr == addr).Select(n => n.Id).Single())
+            .ToHashSet();
+        CfgReloadEdgeInfo[] strippedEdges = dump.Edges
+            .Where(e => !(callSiteIds.Contains(e.From) && e.Type == nameof(InstructionSuccessorType.CallToReturn)))
+            .ToArray();
+        Assert.Equal(dump.Edges.Length - 3, strippedEdges.Length);
+        CfgReloadDump strippedDump = dump with { Edges = strippedEdges };
+
+        ILogger loggerService = Substitute.For<ILogger>();
+        using Spice86Creator reloadCreator = new(settings, JitMode.InterpretedOnly, null);
+        using Spice86DependencyInjection reloadDi = reloadCreator.Create();
+        Machine machine = reloadDi.Machine;
+        RestoreInstructionBytes(machine.Memory, memoryImage, strippedDump);
+        using CfgNodeExecutionCompiler compiler = NewCompiler(loggerService);
+        CfgGraphReloader reloader = new(machine.CfgCpu, machine.CpuState, compiler, reloadDi.CfgIdAllocator, new RecordedRunFacts());
+        reloader.Reload(strippedDump);
+        // The continuation pass decodes live memory, so on the DI path it runs after the image
+        // load; this machine already has the image in memory, so invoke it directly.
+        reloader.RebuildCallReturnEvidence();
+
+        CfgNodeIndex index = machine.CfgCpu.CfgNodeFeeder.NodeIndex;
+        AssertCallContinuation(index, callF, "F000:0037");
+        AssertCallContinuation(index, callF2, "F000:003F");
+        AssertCallContinuation(index, int21, "F000:0069");
+
+        // The callee of the never-taken call g only has redirected-return evidence: no continuation.
+        AssertNoCallContinuation(index, "F000:0070");
+        // The int 21h termination pattern: no continuation either.
+        AssertNoCallContinuation(index, "F000:007C");
+    }
+
+    /// <summary>
+    /// A reloaded graph carries no anchor dependents: they are registered lazily, the first time
+    /// each restored observed instruction executes its anchor walk. Stripping the Normal edge from
+    /// the speculative <c>call near DI</c> site to cb_a before reloading proves the second run
+    /// re-registers and re-evaluates the site's register dependent: the edge is rebuilt from the
+    /// anchor's walk, without which nothing would propose the target again. The observed arm of
+    /// speculative_anchor_values runs with the selector byte at its default, so the call arm stays
+    /// speculative and only anchor evaluations reach the callbacks.
+    /// </summary>
+    [Fact]
+    public void ReloadedAnchorRegistersItsSiteAgainAtFirstExecution() {
+        using TempFile recordedDataDirectory = new(nameof(ReloadedAnchorRegistersItsSiteAgainAtFirstExecution));
+
+        using (Spice86Creator creator = new(binName: "speculative_anchor_values", maxCycles: 0x4000,
+                   jitMode: JitMode.InterpretedOnly, recordedDataDirectory: recordedDataDirectory.Path,
+                   reloadCfgGraph: false))
+        using (Spice86DependencyInjection di = creator.Create()) {
+            di.ProgramExecutor.Run();
+        }
+
+        // S = F000:0132 `call near DI`, the s1_dispatch call arm: speculative on the observed arm.
+        // T = F000:01BD cb_a, proposed for S only by the anchor's register dependent (DI = cb_a
+        // when the second s1_dispatch call executes). Remove only that Normal edge, keep the nodes.
+        const string siteAddress = "F000:0132";
+        const string targetAddress = "F000:01BD";
+        // The recorded-data root is per-program: the dump lands in a subdirectory of it.
+        string dumpPath = Directory.GetFiles(recordedDataDirectory.Path,
+            "spice86dumpCfgReload.json", SearchOption.AllDirectories).Single();
+        CfgReloadDump dump = JsonSerializer.Deserialize<CfgReloadDump>(
+            File.ReadAllText(dumpPath), CfgReloadSerialization.Options)!;
+        int siteId = dump.Nodes.Where(n => n.Addr == siteAddress).Select(n => n.Id).Single();
+        int targetId = dump.Nodes.Where(n => n.Addr == targetAddress).Select(n => n.Id).Single();
+        CfgReloadEdgeInfo[] strippedEdges = dump.Edges
+            .Where(e => !(e.From == siteId && e.To == targetId
+                          && e.Type == nameof(InstructionSuccessorType.Normal)))
+            .ToArray();
+        Assert.Equal(dump.Edges.Length - 1, strippedEdges.Length);
+        File.WriteAllText(dumpPath, JsonSerializer.Serialize(
+            dump with { Edges = strippedEdges }, CfgReloadSerialization.Options));
+
+        using (Spice86Creator creator = new(binName: "speculative_anchor_values", maxCycles: 0x4000,
+                   jitMode: JitMode.InterpretedOnly, recordedDataDirectory: recordedDataDirectory.Path,
+                   reloadCfgGraph: true))
+        using (Spice86DependencyInjection di = creator.Create()) {
+            di.ProgramExecutor.Run();
+            CfgNodeIndex index = di.Machine.CfgCpu.CfgNodeFeeder.NodeIndex;
+
+            CfgInstruction site = index.GetAtAddress(ParseAddress(siteAddress)).Single();
+            Assert.True(site.IsSpeculative, $"site {siteAddress} must stay speculative on the observed arm");
+            Assert.True(
+                site.SuccessorsPerType.TryGetValue(InstructionSuccessorType.Normal, out ISet<ICfgNode>? successors)
+                && successors.Any(successor => successor.Address == ParseAddress(targetAddress)),
+                $"speculative site {siteAddress} must reach {targetAddress} again after reload");
+
+            // The first instruction of the image is a plain restored node before every anchor:
+            // its one-shot walk ran at first execution and found nothing, so the flag is cleared.
+            CfgInstruction first = index.GetAtAddress(new SegmentedAddress(0xF000, 0x0000)).Single();
+            Assert.False(first.HasDiscoveryDependents,
+                "a restored instruction whose walk found no dependents must not keep paying the per-execution test");
+        }
+    }
+
+    /// <summary>
+    /// A reloaded instruction is non-live until execution promotes it. The record-array walk must
+    /// still read a non-live restored node when every byte of its signature is fixed and equals
+    /// memory. Run 1 executes the selector-0 arm of speculative_record_array; the dump keeps only
+    /// the site's observed edge to h_c10. Run 2 selects arm2: find_c's arm1 nodes are restored and
+    /// never re-executed, yet the walk must read them (their bytes still equal memory) to propose
+    /// list_c1's records h_c11 and arm2's h_c20 when the site links its new observed target h_c21.
+    /// </summary>
+    [Fact]
+    public void ReloadedRecordListPathWhoseBytesEqualMemoryIsWalked() {
+        using TempFile recordedDataDirectory = new(nameof(ReloadedRecordListPathWhoseBytesEqualMemoryIsWalked));
+        StripRecordArraySiteEdges(recordedDataDirectory, out string siteAddress);
+
+        using (Spice86Creator creator = new(binName: "speculative_record_array", maxCycles: 0x8000,
+                   jitMode: JitMode.InterpretedOnly, recordedDataDirectory: recordedDataDirectory.Path,
+                   reloadCfgGraph: true))
+        using (Spice86DependencyInjection di = creator.Create()) {
+            Machine machine = di.Machine;
+            // Selector 1: run 2 takes arm2, so arm1's restored nodes never re-execute and stay
+            // non-live. Written after Create: the image is loaded and the graph reloaded already.
+            machine.Memory.UInt8[0, 0x0500] = 0x01;
+            di.ProgramExecutor.Run();
+
+            CfgNodeIndex index = machine.CfgCpu.CfgNodeFeeder.NodeIndex;
+            CfgInstruction site = index.GetAtAddress(ParseAddress(siteAddress)).Single();
+            Assert.True(
+                site.SuccessorsPerType.TryGetValue(InstructionSuccessorType.Normal, out ISet<ICfgNode>? successors)
+                && successors.Any(successor => successor.Address == ParseAddress("F000:804D"))
+                && successors.Any(successor => successor.Address == ParseAddress("F000:8052")),
+                $"site {siteAddress} must reach h_c11 and h_c20 again after reload: both record lists were walked");
+            // h_c10's restored edge and run 2's observed target h_c21 are in the record union.
+            Assert.Contains(successors, successor => successor.Address == ParseAddress("F000:8048"));
+            Assert.Contains(successors, successor => successor.Address == ParseAddress("F000:8057"));
+
+            CfgInstruction arm1MovDi = index.GetAtAddress(new SegmentedAddress(0xF000, 0x0234)).Single();
+            Assert.False(arm1MovDi.IsLive,
+                "arm1 was never executed in run 2: the walk used restored bytes without promoting them");
+        }
+    }
+
+    /// <summary>
+    /// Same reload scenario, but the low immediate byte of the restored <c>mov DI,0x03F8</c> no
+    /// longer equals memory: the node is not what it decoded as, so the walk must skip the arm1
+    /// path. The observed restored target h_c10 is then not among the records the arm2 list reads,
+    /// the site is refused and no new target edge is proposed.
+    /// </summary>
+    [Fact]
+    public void ReloadedRecordListPathWithAChangedByteIsNotWalked() {
+        using TempFile recordedDataDirectory = new(nameof(ReloadedRecordListPathWithAChangedByteIsNotWalked));
+        StripRecordArraySiteEdges(recordedDataDirectory, out string siteAddress);
+
+        using (Spice86Creator creator = new(binName: "speculative_record_array", maxCycles: 0x8000,
+                   jitMode: JitMode.InterpretedOnly, recordedDataDirectory: recordedDataDirectory.Path,
+                   reloadCfgGraph: true))
+        using (Spice86DependencyInjection di = creator.Create()) {
+            Machine machine = di.Machine;
+            machine.Memory.UInt8[0, 0x0500] = 0x01;
+            // Change the low immediate byte of F000:0234 (BF F8 03) without firing breakpoints.
+            machine.Memory.SneakilyWrite(0xF0235, 0xF9);
+            di.ProgramExecutor.Run();
+
+            CfgNodeIndex index = machine.CfgCpu.CfgNodeFeeder.NodeIndex;
+            CfgInstruction site = index.GetAtAddress(ParseAddress(siteAddress)).Single();
+            Assert.False(
+                site.SuccessorsPerType.TryGetValue(InstructionSuccessorType.Normal, out ISet<ICfgNode>? successors)
+                && (successors.Any(successor => successor.Address == ParseAddress("F000:804D"))
+                    || successors.Any(successor => successor.Address == ParseAddress("F000:8052"))),
+                $"site {siteAddress} must not gain record targets: the changed arm1 node kept the walk off list_c1");
+        }
+    }
+
+    /// <summary>
+    /// Runs speculative_record_array once on selector 0 to produce the reload dump, then strips
+    /// every Normal edge from the P3 site F000:00C6 except the observed one to h_c10 (F000:8048),
+    /// so run 2's record-array walk is the only thing that can re-propose h_c11, h_c20 and h_c21.
+    /// </summary>
+    private static void StripRecordArraySiteEdges(TempFile recordedDataDirectory, out string siteAddress) {
+        using (Spice86Creator creator = new(binName: "speculative_record_array", maxCycles: 0x8000,
+                   jitMode: JitMode.InterpretedOnly, recordedDataDirectory: recordedDataDirectory.Path,
+                   reloadCfgGraph: false))
+        using (Spice86DependencyInjection di = creator.Create()) {
+            di.ProgramExecutor.Run();
+        }
+
+        const string site = "F000:00C6";
+        siteAddress = site;
+        const string keptTargetAddress = "F000:8048";
+        // The recorded-data root is per-program: the dump lands in a subdirectory of it.
+        string dumpPath = Directory.GetFiles(recordedDataDirectory.Path,
+            "spice86dumpCfgReload.json", SearchOption.AllDirectories).Single();
+        CfgReloadDump dump = JsonSerializer.Deserialize<CfgReloadDump>(
+            File.ReadAllText(dumpPath), CfgReloadSerialization.Options)
+            ?? throw new InvalidOperationException("the cfg reload dump must deserialize");
+        int siteId = dump.Nodes.Where(n => n.Addr == site).Select(n => n.Id).Single();
+        int keptTargetId = dump.Nodes.Where(n => n.Addr == keptTargetAddress).Select(n => n.Id).Single();
+        CfgReloadEdgeInfo[] strippedEdges = dump.Edges
+            .Where(e => !(e.From == siteId && e.Type == nameof(InstructionSuccessorType.Normal)
+                          && e.To != keptTargetId))
+            .ToArray();
+        // h_c11, h_c20 and h_c21 edges removed; h_c10's observed edge kept.
+        Assert.Equal(dump.Edges.Length - 3, strippedEdges.Length);
+        File.WriteAllText(dumpPath, JsonSerializer.Serialize(
+            dump with { Edges = strippedEdges }, CfgReloadSerialization.Options));
+    }
+
+    private static void AssertCallContinuation(CfgNodeIndex index, string callSiteAddr, string continuationAddr) {
+        CfgInstruction callSite = index.GetAtAddress(ParseAddress(callSiteAddr)).Single();
+        SegmentedAddress continuation = ParseAddress(continuationAddr);
+        Assert.True(callSite.SuccessorsPerType.TryGetValue(InstructionSuccessorType.CallToReturn, out ISet<ICfgNode>? targets)
+            && targets.Any(target => target.Address == continuation),
+            $"call site {callSiteAddr} must have a CallToReturn edge to {continuationAddr} after reload");
+    }
+
+    private static void AssertNoCallContinuation(CfgNodeIndex index, string callSiteAddr) {
+        CfgInstruction callSite = index.GetAtAddress(ParseAddress(callSiteAddr)).Single();
+        Assert.False(callSite.SuccessorsPerType.TryGetValue(InstructionSuccessorType.CallToReturn, out ISet<ICfgNode>? targets)
+            && targets.Count > 0,
+            $"call site {callSiteAddr} must not have a CallToReturn edge after reload");
     }
 
     /// <summary>

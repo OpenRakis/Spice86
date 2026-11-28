@@ -3,6 +3,7 @@ namespace Spice86.Tests.CfgCpu;
 using NSubstitute;
 
 using Spice86.Core.CLI;
+using Spice86.Core.Emulator.Function;
 using Spice86.Core.Emulator.CPU;
 using Spice86.Core.Emulator.CPU.Exceptions;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Instruction.ControlFlow;
@@ -12,6 +13,8 @@ using Spice86.Core.Emulator.CPU.CfgCpu.Feeder;
 using Spice86.Core.Emulator.CPU.CfgCpu.InstructionExecutor.Expressions;
 using Spice86.Core.Emulator.CPU.CfgCpu.InstructionRenderer;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
+using Spice86.Core.Emulator.InterruptHandlers.Common.Contracts;
+using Spice86.Core.Emulator.LoadableFile;
 using Spice86.Core.Emulator.Memory;
 using Spice86.Core.Emulator.Memory.Mmu;
 using Spice86.Core.Emulator.VM;
@@ -52,7 +55,9 @@ public class InstructionsFeederTest : IDisposable {
         _compiler = new CfgNodeExecutionCompiler(new CfgNodeExecutionCompilerMonitor(loggerService), loggerService, JitMode.InterpretedOnly, TestJitSettings.Rewriter, TestJitSettings.GeneratorIr);
 
         return new InstructionsFeeder(emulatorBreakpointsManager, _memory, state, _instructionReplacer,
-            _compiler, new SequentialIdAllocator(), nodeLinker: null);
+            _compiler, new SequentialIdAllocator(), nodeLinker: null, new ChangedMemoryMap(_memory, memoryBreakpoints, new LoadedImageRegistry()),
+            new InstalledInterruptHandlers([]), new InterruptVectorTable(_memory), new FunctionCatalogue(),
+            new WatchedPointerCells(_memory, memoryBreakpoints), loggerService);
     }
 
     private void WriteJumpNear(SegmentedAddress address) {
