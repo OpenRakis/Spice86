@@ -50,18 +50,18 @@ internal static class GeneratedCodeChecks {
 
     /// <summary>Concatenates the program files of <paramref name="program"/>, dropping the support
     /// wiring files (<c>CfgGeneratedOverrides.Support.*.cs</c>) and the segment globals classes
-    /// (<c>*Globals.cs</c>).</summary>
+    /// (<c>*Globals.cs</c>). The text uses LF line endings on every OS.</summary>
     internal static string ProgramOnlyText(GeneratedCSharpProgram program) {
         const string marker = "// ==== file: ";
         StringBuilder builder = new();
         bool keep = true;
-        foreach (string line in program.SourceText.Split('\n')) {
+        foreach (string line in program.SourceText.ReplaceLineEndings("\n").Split('\n')) {
             if (line.StartsWith(marker, StringComparison.Ordinal)) {
                 keep = IsProgramFile(line[marker.Length..].TrimEnd('=', ' ').TrimEnd());
                 continue;
             }
             if (keep) {
-                builder.AppendLine(line);
+                builder.Append(line).Append('\n');
             }
         }
         return builder.ToString();

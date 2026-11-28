@@ -64,13 +64,14 @@ public sealed class CodegenIdiomsDocTest {
             return;
         }
         string committed = File.Exists(path) ? File.ReadAllText(path) : "";
-        committed.Should().Be(rendered,
+        committed.ReplaceLineEndings("\n").Should().Be(rendered,
             "doc/codegenIdioms.md differs from the rendering; regenerate it with: "
             + "SPICE86_WRITE_CODEGEN_IDIOMS=1 dotnet test --project tests/Spice86.Tests -- --filter-class '*CodegenIdiomsDocTest*'");
     }
 
     private static string Render() {
         using StringWriter writer = new();
+        writer.NewLine = "\n";
         writer.WriteLine("# Generated code idioms");
         writer.WriteLine();
         writer.WriteLine("Each section shows one small ASM fixture and the program-only C# the code generator");
@@ -153,13 +154,13 @@ public sealed class CodegenIdiomsDocTest {
                 continue;
             }
             previousBlank = blank;
-            builder.AppendLine(line);
+            builder.Append(line).Append('\n');
         }
-        return builder.ToString().Trim() + Environment.NewLine;
+        return builder.ToString().Trim() + "\n";
     }
 
     private static string ReadAsm(string asmFile) {
-        return File.ReadAllText(Path.Join(MachineGoldens.SourceResourcesDirectory(), "cpuTests", "asmsrc", asmFile));
+        return File.ReadAllText(Path.Join(MachineGoldens.SourceResourcesDirectory(), "cpuTests", "asmsrc", asmFile)).ReplaceLineEndings("\n");
     }
 
     private static string DocPath() {
