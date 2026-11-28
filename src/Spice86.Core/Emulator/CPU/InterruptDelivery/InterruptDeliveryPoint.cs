@@ -1,4 +1,4 @@
-namespace Spice86.Core.Emulator.Devices.ExternalInput;
+namespace Spice86.Core.Emulator.CPU.InterruptDelivery;
 
 using Spice86.Shared.Emulator.Memory;
 

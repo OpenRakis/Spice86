@@ -9,6 +9,7 @@ using Spice86.Core.Emulator.CPU.CfgCpu.Feeder;
 using Spice86.Core.Emulator.CPU.CfgCpu.Linker;
 using Spice86.Core.Emulator.CPU.CfgCpu.Logging;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
+using Spice86.Core.Emulator.CPU.InterruptDelivery;
 using Spice86.Core.Emulator.Function;
 using Spice86.Core.Emulator.Memory;
 using Spice86.Shared.Emulator.Memory;
@@ -61,8 +62,9 @@ public class ExecutionContextManager : InstructionReplacer, IClearable {
     /// </summary>
     public Dictionary<SegmentedAddress, ISet<CfgInstruction>> ExecutionContextEntryPoints { get; } = new();
 
-    /// <summary>The (vector, handler) pair of every hardware interrupt delivered during the run:
-    /// a program can re-hook a vector, so a vector's delivery targets are not recoverable from the
+    /// <summary>The distinct (vector, handler) pairs of the hardware interrupts delivered during the run, in the
+    /// interpreter and in generated code, filled from <see cref="HardwareInterruptGate.InterruptDelivered" /> and saved
+    /// with the CFG dump: a program can re-hook a vector, so a vector's delivery targets are not recoverable from the
     /// final IVT alone.</summary>
     public HashSet<(byte Vector, SegmentedAddress Target)> HardwareInterruptDeliveries { get; } = new();
 
@@ -85,10 +87,9 @@ public class ExecutionContextManager : InstructionReplacer, IClearable {
     }
 
     /// <summary>
-    /// Records the delivery of a hardware interrupt and opens the execution context its handler runs in.
+    /// Opens the execution context a delivered hardware interrupt's handler runs in.
     /// </summary>
-    public void SignalHardwareInterrupt(byte vector, SegmentedAddress target, SegmentedAddress expectedReturn) {
-        HardwareInterruptDeliveries.Add((vector, target));
+    public void SignalHardwareInterrupt(SegmentedAddress target, SegmentedAddress expectedReturn) {
         SignalNewExecutionContext(target, expectedReturn);
     }
 

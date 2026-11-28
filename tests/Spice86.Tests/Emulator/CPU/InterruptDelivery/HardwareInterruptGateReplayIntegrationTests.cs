@@ -1,8 +1,9 @@
-namespace Spice86.Tests.Emulator.Devices.ExternalInput;
+namespace Spice86.Tests.Emulator.CPU.InterruptDelivery;
 
 using FluentAssertions;
 
 using Spice86.Core.CLI;
+using Spice86.Core.Emulator.CPU.InterruptDelivery;
 using Spice86.Core.Emulator.Devices.ExternalInput;
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Model;
 using Spice86.Shared.Emulator.Memory;
@@ -14,7 +15,7 @@ using Xunit;
 /// Replays a timer interrupt under a delivery hold on the <c>tickwait</c> program, whose function at F000:002F
 /// spins at F000:0032 until the IRQ 0 handler increments the tick counter at 0:0000, then stores 1 at 0:0001.
 /// </summary>
-public sealed class DualPicInterruptReplayIntegrationTests {
+public sealed class HardwareInterruptGateReplayIntegrationTests {
     private const byte TimerIrq = 0;
     private const byte TimerVector = 0x08;
     private const int PassToDeliverAt = 3;
@@ -26,7 +27,7 @@ public sealed class DualPicInterruptReplayIntegrationTests {
         // Arrange
         DeliveryRecorder deliveries = new();
         AsmRunSettings settings = AsmFixtureCatalog.TickWait().Settings with {
-            ConfigureMachine = machine => machine.DualPic.DeliveryObserver = deliveries
+            ConfigureMachine = machine => machine.CfgCpu.InterruptGate.InterruptDelivered += deliveries.Add
         };
 
         // Act
@@ -79,8 +80,8 @@ public sealed class DualPicInterruptReplayIntegrationTests {
         return settings with {
             EnablePit = false,
             ConfigureMachine = machine => {
-                machine.DualPic.DeliveryObserver = deliveries;
-                holdCreated(machine.DualPic.HoldDelivery(replay));
+                machine.CfgCpu.InterruptGate.InterruptDelivered += deliveries.Add;
+                holdCreated(machine.CfgCpu.InterruptGate.HoldDelivery(replay));
             }
         };
     }
@@ -93,6 +94,8 @@ public sealed class DualPicInterruptReplayIntegrationTests {
 
         // The only interrupt taken is the replayed one, at the loop head
         deliveries.Deliveries.Should().Equal((TimerIrq, TimerVector, LoopHead));
+        run.Machine.CfgCpu.ExecutionContextManager.HardwareInterruptDeliveries
+            .Select(pair => pair.Vector).Should().Equal(TimerVector);
         hold.Should().NotBeNull();
         hold?.HeldDeliveries.Should().BeEmpty();
 
@@ -119,11 +122,11 @@ public sealed class DualPicInterruptReplayIntegrationTests {
         }
     }
 
-    private sealed class DeliveryRecorder : IInterruptDeliveryObserver {
+    private sealed class DeliveryRecorder {
         public List<(byte Irq, byte Vector, SegmentedAddress Address)> Deliveries { get; } = new();
 
-        public void OnInterruptDelivered(byte irq, byte vectorNumber, InterruptDeliveryPoint point) {
-            Deliveries.Add((irq, vectorNumber, point.Address));
+        public void Add(HardwareInterruptDelivery delivery) {
+            Deliveries.Add((delivery.Request.Irq, delivery.Request.VectorNumber, delivery.Request.Point.Address));
         }
     }
 }

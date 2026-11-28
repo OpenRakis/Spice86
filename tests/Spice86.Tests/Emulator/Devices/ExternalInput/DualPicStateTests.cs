@@ -116,14 +116,14 @@ public sealed class DualPicStateTests {
         // Arrange: a latched timer request, captured before the CPU takes it
         _pic.ActivateIrq(0);
         DualPicState captured = _pic.CaptureState();
-        byte? firstVector = _pic.ComputeVectorNumber();
+        byte? firstVector = _pic.ComputeVectorNumber()?.VectorNumber;
         _ioPortDispatcher.WriteByte(PrimaryCommandPort, NonSpecificEoi);
         _pic.DeactivateIrq(0);
-        _pic.ComputeVectorNumber().Should().BeNull();
+        (_pic.ComputeVectorNumber()?.VectorNumber).Should().BeNull();
 
         // Act
         _pic.RestoreState(captured);
-        byte? secondVector = _pic.ComputeVectorNumber();
+        byte? secondVector = _pic.ComputeVectorNumber()?.VectorNumber;
 
         // Assert
         firstVector.Should().Be(0x08);

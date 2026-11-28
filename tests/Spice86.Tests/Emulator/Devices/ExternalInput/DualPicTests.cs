@@ -20,7 +20,7 @@ public sealed class DualPicTests {
     [Fact]
     public void ActivateIrq0DeliversExpectedVector() {
         _fixture.DualPic.ActivateIrq(0);
-        byte? vector = _fixture.DualPic.ComputeVectorNumber();
+        byte? vector = _fixture.DualPic.ComputeVectorNumber()?.VectorNumber;
 
         vector.Should().Be(0x08);
     }
@@ -29,7 +29,7 @@ public sealed class DualPicTests {
     public void MaskedIrqDoesNotDeliverVector() {
         _fixture.DualPic.SetIrqMask(0, true);
         _fixture.DualPic.ActivateIrq(0);
-        byte? vector = _fixture.DualPic.ComputeVectorNumber();
+        byte? vector = _fixture.DualPic.ComputeVectorNumber()?.VectorNumber;
 
         vector.Should().BeNull();
         _fixture.DualPic.IrqCheck.Should().BeFalse();
@@ -40,7 +40,7 @@ public sealed class DualPicTests {
         _fixture.DualPic.SetIrqMask(10, false);
 
         _fixture.DualPic.ActivateIrq(10);
-        byte? vector = _fixture.DualPic.ComputeVectorNumber();
+        byte? vector = _fixture.DualPic.ComputeVectorNumber()?.VectorNumber;
 
         vector.Should().Be(0x72);
 
