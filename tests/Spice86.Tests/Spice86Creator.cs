@@ -1,6 +1,9 @@
 namespace Spice86.Tests;
 
+using System.Security.Cryptography;
+
 using Spice86.Core.CLI;
+using Spice86.Shared.Utils;
 using Spice86.Core.Emulator.CPU;
 using Spice86.Core.Emulator.Devices.Input.Mouse;
 using Spice86.Core.Emulator.Devices.Sound;
@@ -63,7 +66,7 @@ public sealed class Spice86Creator : IDisposable {
             settings.RecordedDataDirectory, settings.ReloadCfgGraph,
             settings.RenderingMode, settings.AsmHandlersSegment, settings.CpuModel,
             settings.EnableSpeculativeCfgExploration, TestClockStartTime,
-            settings.CheckBuild) {
+            settings.CheckBuild, settings.GhidraSymbols) {
         EnableUmb = settings.EnableUmb;
         HltStopsEmulation = settings.HltStopsEmulation;
         _settings = settings;
@@ -81,7 +84,7 @@ public sealed class Spice86Creator : IDisposable {
         bool failOnInvalidOpcode, string? recordedDataDirectory, bool reloadCfgGraph,
         RenderingMode renderingMode, ushort asmHandlersSegment, CpuModel? cpuModel,
         bool enableSpeculativeCfgExploration, DateTimeOffset? clockStartTime,
-        bool checkBuild) {
+        bool checkBuild, string? ghidraSymbols = null) {
         string executablePath = Path.IsPathRooted(binName) ? binName : $"Resources/cpuTests/{binName}.bin";
         if (overrideSupplierClassName != null && overrideSupplier != null) {
             throw new ArgumentException("Provide either an override supplier instance or an override supplier class name, not both.");
@@ -99,6 +102,15 @@ public sealed class Spice86Creator : IDisposable {
             Guid.NewGuid().ToString()
         );
         _exportFolder = exportFolder;
+        if (ghidraSymbols is not null) {
+            // The recorded-data root is per-program: EmulatorStateSerializationFolderFactory appends
+            // the exe's SHA-256 as a subdirectory before the symbols file is read.
+            string programHash = ConvertUtils.ByteArrayToHexString(
+                SHA256.HashData(File.ReadAllBytes(executablePath)));
+            string dataDirectory = Path.Join(exportFolder, programHash);
+            Directory.CreateDirectory(dataDirectory);
+            File.WriteAllText(Path.Join(dataDirectory, "spice86dumpGhidraSymbols.txt"), ghidraSymbols);
+        }
         _configuration = new Configuration {
             Exe = executablePath,
             CpuModel = cpuModel ?? CpuModel.ZET_86,

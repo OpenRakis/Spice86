@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 
 using Spice86.Logging;
 
+using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Instruction.ControlFlow;
 using Spice86.Core.Emulator.CPU.CfgCpu.ControlFlowGraph;
 using Spice86.Core.Emulator.CPU.CfgCpu.Feeder;
 using Spice86.Core.Emulator.CPU.CfgCpu.Linker;
@@ -11,6 +12,7 @@ using Spice86.Core.Emulator.CPU.CfgCpu.Logging;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 using Spice86.Core.Emulator.CPU.InterruptDelivery;
 using Spice86.Core.Emulator.Function;
+using Spice86.Core.Emulator.InterruptHandlers.Common.Contracts;
 using Spice86.Core.Emulator.Memory;
 using Spice86.Shared.Emulator.Memory;
 using Spice86.Shared.Utils;
@@ -27,12 +29,25 @@ public class ExecutionContextManager : InstructionReplacer, IClearable {
     private readonly bool _useCodeOverride;
     private readonly ExecutionContextReturns _executionContextReturns = new();
     private readonly CpuHeavyLogger? _cpuHeavyLogger;
+    private readonly InstalledInterruptHandlers _installedInterruptHandlers;
+    // Addresses of program-installed handlers on machine-invokable vectors that are still waiting
+    // for their entry node to be decoded (first decode is pending on untrusted bytes, or the
+    // install call came before the bytes held their loaded values).
+    private readonly HashSet<SegmentedAddress> _pendingEntryPoints = new();
+
+    // DOS vectors the emulator itself routes to program code, so a handler the program installs on
+    // one can be invoked by the machine: terminate (22h, via the patched frame the terminate path
+    // writes), break (1Bh) and Ctrl-C (23h), critical error (24h), and the idle call (28h) the
+    // int 21h stdin-wait stub raises. Hardware vectors and the chained vectors the installed
+    // handlers declare are covered through InstalledInterruptHandlers instead.
+    private static readonly HashSet<byte> MachineInvocableDosVectors = [0x1B, 0x22, 0x23, 0x24, 0x28];
 
     public ExecutionContextManager(IMemory memory,
         State state,
         CfgNodeFeeder cfgNodeFeeder,
         InstructionReplacerRegistry replacerRegistry,
         FunctionCatalogue functionCatalogue,
+        InstalledInterruptHandlers installedInterruptHandlers,
         bool useCodeOverride,
         ILogger loggerService,
         Spice86LoggerState loggerState,
@@ -43,10 +58,15 @@ public class ExecutionContextManager : InstructionReplacer, IClearable {
         _memory = memory;
         _state = state;
         _functionCatalogue = functionCatalogue;
+        _installedInterruptHandlers = installedInterruptHandlers;
+        WatchMachineInvocableVectorCells();
         _useCodeOverride = useCodeOverride;
         _cpuHeavyLogger = cpuHeavyLogger;
         // Initial fake but non-null context at init
         CurrentExecutionContext = NewExecutionContext(SegmentedAddress.ZERO);
+        // Predecessorless speculative seeds (catalogue entries, handler seeds) only become visible
+        // to the block-graph export through the entry-point set.
+        _cfgNodeFeeder.SpeculativeSeedCreated += OnSpeculativeSeedCreated;
     }
 
     private int CurrentDepth {
@@ -63,9 +83,9 @@ public class ExecutionContextManager : InstructionReplacer, IClearable {
     public Dictionary<SegmentedAddress, ISet<CfgInstruction>> ExecutionContextEntryPoints { get; } = new();
 
     /// <summary>The distinct (vector, handler) pairs of the hardware interrupts delivered during the run, in the
-    /// interpreter and in generated code, filled from <see cref="HardwareInterruptGate.InterruptDelivered" /> and saved
-    /// with the CFG dump: a program can re-hook a vector, so a vector's delivery targets are not recoverable from the
-    /// final IVT alone.</summary>
+    /// interpreter and in generated code, filled from <see cref="HardwareInterruptGate.InterruptDelivered" />, plus every
+    /// handler the program installed on a hardware vector (delivered or not). Saved with the CFG dump: a program can
+    /// re-hook a vector, so a vector's delivery targets are not recoverable from the final IVT alone.</summary>
     public HashSet<(byte Vector, SegmentedAddress Target)> HardwareInterruptDeliveries { get; } = new();
 
     public ExecutionContext CurrentExecutionContext { get; private set; }
@@ -181,6 +201,102 @@ public class ExecutionContextManager : InstructionReplacer, IClearable {
         ICallTargetRegistry callTargetRegistry = _cfgNodeFeeder.InstructionsFeeder.CallTargetRegistry;
         foreach (SwitchableCall call in switchableCalls) {
             callTargetRegistry.RegisterCallTarget(call.CallSite, call.Target);
+        }
+    }
+
+    /// <summary>
+    /// Explores an interrupt handler the program just installed through <c>int 21h AH=25h</c> and,
+    /// when <paramref name="vector"/> is one the machine can invoke on its own (hardware IRQs,
+    /// chained vectors the installed handlers raise, and the DOS vectors the emulator routes to
+    /// program code), registers the handler entry node as a generation root once it exists with a
+    /// block. Handlers on other vectors are explored but not registered: nothing outside the
+    /// program can invoke them. No-op for the exploration itself when speculation is off.
+    /// </summary>
+    /// <param name="vector">The interrupt vector the handler was installed on.</param>
+    /// <param name="handler">The installed handler's entry address.</param>
+    /// <param name="trigger">The <c>int 21h</c> node that invoked the install; pending candidates
+    /// are keyed on it and retried at the start of each of its executions.</param>
+    public void ExploreInstalledHandler(byte vector, SegmentedAddress handler, CfgInstruction? trigger) {
+        if (!IsMachineInvocableVector(vector)) {
+            _cfgNodeFeeder.ExploreInstalledHandler(handler, trigger);
+            return;
+        }
+        // Registered before the exploration call: the seed event fires synchronously when the
+        // handler decodes and needs this marker to turn the new node into an entry point.
+        _pendingEntryPoints.Add(handler);
+        _cfgNodeFeeder.ExploreInstalledHandler(handler, trigger);
+        TryRegisterPendingEntryPoint(handler);
+        if (_installedInterruptHandlers.HardwareVectorNumbers.Contains(vector)) {
+            // A hardware vector can deliver to this handler whether or not a delivery was
+            // observed; the generated dispatch only emits an arm when the handler entry was
+            // registered, so a handler that never decoded keeps failing as untested.
+            HardwareInterruptDeliveries.Add((vector, handler));
+        }
+    }
+
+    /// <summary>
+    /// Dump-time completion of speculative discovery: retries every data-sourced candidate still
+    /// pending on its trigger and evaluates every half-written far watched cell on the memory
+    /// state as it is now. Called before the CFG snapshot so a handler whose bytes the program
+    /// restored to their loaded values, or a far pointer completed late, still lands in the dump.
+    /// </summary>
+    public void CompleteSpeculativeDiscovery() => _cfgNodeFeeder.RetryAllPending();
+
+    private bool IsMachineInvocableVector(byte vector) =>
+        _installedInterruptHandlers.HardwareVectorNumbers.Contains(vector)
+        || _installedInterruptHandlers.ChainedVectorNumbers.Contains(vector)
+        || MachineInvocableDosVectors.Contains(vector);
+
+    /// <summary>
+    /// Watches the four-byte IVT entry of every vector <see cref="ExploreInstalledHandler"/> can
+    /// register: hardware vectors, chained vectors, and the DOS vectors the emulator routes to
+    /// program code. A program that writes a handler directly into the table (no int 21h call)
+    /// gets the same exploration as one that installs through AH=25h: each write re-evaluates the
+    /// far pointer at the next instruction boundary and the new handler is explored with the
+    /// writing instruction as trigger. The IVT always sits at physical 0, so watching can start at
+    /// construction.
+    /// </summary>
+    private void WatchMachineInvocableVectorCells() {
+        IEnumerable<byte> vectors = _installedInterruptHandlers.HardwareVectorNumbers
+            .Concat(_installedInterruptHandlers.ChainedVectorNumbers)
+            .Concat(MachineInvocableDosVectors);
+        foreach (byte vector in vectors) {
+            _cfgNodeFeeder.WatchedPointerCells.Watch((uint)vector * 4, 4,
+                new WatchedPointerCells.WatchedCellDependent(
+                    (value, trigger) => OnIvtVectorValue(vector, value, trigger)));
+        }
+    }
+
+    private void OnIvtVectorValue(byte vector, uint value, CfgInstruction? trigger) {
+        SegmentedAddress handler = new((ushort)(value >> 16), (ushort)value);
+        if (_installedInterruptHandlers.IsInstalledHandler(handler)) {
+            // The emulator's own installs write these cells too; their handlers are already
+            // seeded known-safe and must not be explored again.
+            return;
+        }
+        if (trigger is null || trigger.ExecutionAst is InterruptCallNode or CallbackNode) {
+            // Only a program instruction that stores to memory is a real install: writes made
+            // inside an emulated interrupt service or callback (the BIOS installs, DOS exec
+            // recording a child's vectors, the int 21h AH=25h path the handler seam already
+            // reports) would otherwise seed DOS bookkeeping as handlers.
+            return;
+        }
+        ExploreInstalledHandler(vector, handler, trigger);
+    }
+
+    private void TryRegisterPendingEntryPoint(SegmentedAddress address) {
+        CfgInstruction? node = _cfgNodeFeeder.NodeIndex.GetAtAddress(address)
+            .FirstOrDefault(n => n.ContainingBlock is not null);
+        if (node is not null) {
+            RegisterEntryPoint(node);
+            _pendingEntryPoints.Remove(address);
+        }
+    }
+
+    private void OnSpeculativeSeedCreated(CfgInstruction node) {
+        if (node.DiscoverySource == ExploreSource.CatalogueEntry
+            || _pendingEntryPoints.Remove(node.Address)) {
+            RegisterEntryPoint(node);
         }
     }
 
