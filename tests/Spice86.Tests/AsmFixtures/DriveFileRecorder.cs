@@ -33,12 +33,20 @@ internal sealed class DriveFileRecorder {
         }
     }
 
+    private static byte[] ReadShared(string filePath) {
+        using FileStream stream = new(filePath, FileMode.Open, FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete);
+        using MemoryStream copy = new();
+        stream.CopyTo(copy);
+        return copy.ToArray();
+    }
+
     private static Dictionary<string, byte[]> Snapshot(string driveDirectory) {
         Dictionary<string, byte[]> snapshot = new(StringComparer.Ordinal);
         foreach (string filePath in Directory.EnumerateFiles(driveDirectory, "*", SearchOption.AllDirectories)) {
             string relativePath = Path.GetRelativePath(driveDirectory, filePath)
                 .Replace(Path.DirectorySeparatorChar, '/');
-            snapshot[relativePath] = File.ReadAllBytes(filePath);
+            snapshot[relativePath] = ReadShared(filePath);
         }
         return snapshot.OrderBy(pair => pair.Key, StringComparer.Ordinal)
             .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
