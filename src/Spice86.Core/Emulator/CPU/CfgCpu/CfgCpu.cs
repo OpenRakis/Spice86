@@ -16,7 +16,9 @@ using Spice86.Core.Emulator.CPU.InterruptDelivery;
 using Spice86.Core.Emulator.Devices.ExternalInput;
 using Spice86.Core.Emulator.Function;
 using Spice86.Core.Emulator.InterruptHandlers.Common.Callback;
+using Spice86.Core.Emulator.InterruptHandlers.Common.Contracts;
 using Spice86.Core.Emulator.IOPorts;
+using Spice86.Core.Emulator.LoadableFile;
 using Spice86.Core.Emulator.Memory;
 using Spice86.Core.Emulator.VM;
 using Spice86.Core.Emulator.VM.Breakpoint;
@@ -33,24 +35,28 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
     private readonly CpuHeavyLogger? _cpuHeavyLogger;
     private readonly EmulatorBreakpointsManager _emulatorBreakpointsManager;
     private readonly IPauseHandler _pauseHandler;
+    private readonly ObservedCallPreservation? _callPreservation;
+    private const InstructionKind CallOrReturn = InstructionKind.Call | InstructionKind.Return;
 
     public CfgCpu(IMemory memory, State state, IOPortDispatcher ioPortDispatcher, CallbackHandler callbackHandler,
         DualPic dualPic, EmulatorBreakpointsManager emulatorBreakpointsManager,
         IPauseHandler pauseHandler,
         FunctionCatalogue functionCatalogue,
-        bool useCodeOverride, bool failOnInvalidOpcode, bool allowIvtAddress0, bool hltStopsEmulation, bool enableSpeculativeExploration, ILogger loggerService, Spice86LoggerState loggerState, CfgNodeExecutionCompiler executionCompiler, SequentialIdAllocator idAllocator, CpuHeavyLogger? cpuHeavyLogger = null) {
+        bool useCodeOverride, bool failOnInvalidOpcode, bool allowIvtAddress0, bool hltStopsEmulation, bool enableSpeculativeExploration, ILogger loggerService, Spice86LoggerState loggerState, CfgNodeExecutionCompiler executionCompiler, SequentialIdAllocator idAllocator, ChangedMemoryMap changedMemoryMap,
+        InstalledInterruptHandlers installedInterruptHandlers, InterruptVectorTable interruptVectorTable, CpuHeavyLogger? cpuHeavyLogger = null) {
         _loggerService = loggerService;
         _loggerState = loggerState;
         _state = state;
         _cpuHeavyLogger = cpuHeavyLogger;
         _emulatorBreakpointsManager = emulatorBreakpointsManager;
         _pauseHandler = pauseHandler;
-        CfgNodeFeeder = new(memory, state, emulatorBreakpointsManager, _replacerRegistry, executionCompiler, idAllocator, enableSpeculativeExploration);
+        CfgNodeFeeder = new(memory, state, emulatorBreakpointsManager, _replacerRegistry, executionCompiler, idAllocator, enableSpeculativeExploration, changedMemoryMap, installedInterruptHandlers, interruptVectorTable, functionCatalogue, loggerService);
         CallTargetRegistry = CfgNodeFeeder.InstructionsFeeder.CallTargetRegistry;
-        _executionContextManager = new(memory, state, CfgNodeFeeder, _replacerRegistry, functionCatalogue, useCodeOverride, loggerService, loggerState, cpuHeavyLogger);
+        _executionContextManager = new(memory, state, CfgNodeFeeder, _replacerRegistry, functionCatalogue, installedInterruptHandlers, useCodeOverride, loggerService, loggerState, cpuHeavyLogger);
         _instructionExecutionHelper = new(state, memory, ioPortDispatcher, callbackHandler, emulatorBreakpointsManager, _executionContextManager, failOnInvalidOpcode, allowIvtAddress0, hltStopsEmulation, loggerService);
         InterruptGate = new(dualPic, state, _instructionExecutionHelper.InterruptVectorTable);
         InterruptGate.InterruptDelivered += RecordHardwareInterruptDelivery;
+        _callPreservation = CfgNodeFeeder.InstructionsFeeder.ObservedCallPreservation;
     }
 
     /// <summary>
@@ -157,6 +163,16 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
             // Only an instruction that runs ends the previous one's shadow: a selector or a redirect does not.
             _state.InterruptShadowing = false;
         }
+        if (node is CfgInstruction { HasDiscoveryDependents: true } anchor) {
+            CfgNodeFeeder.InstructionsFeeder.EvaluateAnchorDependents(anchor);
+        }
+        CfgInstruction? transfer = node as CfgInstruction;
+        if (transfer is not null && (transfer.Kind & CallOrReturn) == 0) {
+            transfer = null;
+        }
+        if (transfer is not null) {
+            _callPreservation?.BeforeTransfer(transfer);
+        }
 
         bool faulted = false;
         try {
@@ -169,6 +185,9 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
             }
             faulted = true;
         }
+        if (transfer is not null) {
+            _callPreservation?.AfterTransfer(transfer, faulted);
+        }
 
         ICfgNode? nextToExecute = node.GetNextSuccessor(_instructionExecutionHelper);
 
@@ -176,6 +195,8 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
 
         CurrentExecutionContext.LastExecuted = node;
         CurrentExecutionContext.NodeToExecuteNextAccordingToGraph = nextToExecute;
+
+        CfgNodeFeeder.WatchedPointerCells.EvaluateQueued(node as CfgInstruction);
 
         return !faulted;
     }

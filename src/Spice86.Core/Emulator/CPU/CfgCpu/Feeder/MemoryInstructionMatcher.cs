@@ -12,6 +12,10 @@ public class MemoryInstructionMatcher {
         this._memory = memory;
     }
 
+    /// <summary>True when every byte of the instruction's signature is fixed (no wildcard) and equals memory now.</summary>
+    public bool IsExactMatchWithCurrentMemory(CfgInstruction instruction) =>
+        instruction.Signature.SignatureValue.All(value => value is not null) && IsMatchingWithCurrentMemory(instruction);
+
     public CfgInstruction? MatchExistingInstructionWithMemory(IEnumerable<CfgInstruction> instructions) {
         return instructions.FirstOrDefault(i => IsMatchingWithCurrentMemory(i));
     }

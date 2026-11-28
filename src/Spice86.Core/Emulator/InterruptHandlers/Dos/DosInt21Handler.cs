@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 namespace Spice86.Core.Emulator.InterruptHandlers.Dos;
 
 using Spice86.Core.Emulator.CPU;
+using Spice86.Core.Emulator.CPU.CfgCpu;
 using Spice86.Core.Emulator.Errors;
 using Spice86.Core.Emulator.Function;
 using Spice86.Core.Emulator.InterruptHandlers.Common.Callback;
@@ -47,6 +48,7 @@ public class DosInt21Handler : InterruptHandler {
     private readonly DosJobFileTable _jobFileTable;
     private readonly DosDateTime _dosDateTime;
     private readonly RecordedRunFacts _recordedRunFacts;
+    private readonly ExecutionContextManager _executionContextManager;
     private uint _stdinReadyFlagLinearAddress;
     private SegmentedAddress? _stdinWaitLoopAddress;
     private bool _isCtrlCFlag;
@@ -84,6 +86,7 @@ public class DosInt21Handler : InterruptHandler {
     /// <param name="dosFcbManager">FCB manager shared with the process manager for cleanup.</param>
     /// <param name="dosDateTime">The DOS date and time model shared with the batch commands.</param>
     /// <param name="recordedRunFacts">Records that the program set or created the current PSP itself.</param>
+    /// <param name="executionContextManager">Tracks execution contexts for speculative exploration.</param>
     public DosInt21Handler(IMemory memory,
         IFunctionHandlerProvider functionHandlerProvider, Stack stack, State state, ServiceCallEvents serviceCallEvents,
         KeyboardInt16Handler keyboardInt16Handler, CountryInfo countryInfo,
@@ -91,7 +94,7 @@ public class DosInt21Handler : InterruptHandler {
         DosFileManager dosFileManager, DosDriveManager dosDriveManager,
         DosProcessManager dosProcessManager,
         DosTables dosTables, DosSysVars dosSysVars, ILogger loggerService, DosFcbManager dosFcbManager,
-        DosDateTime dosDateTime, RecordedRunFacts recordedRunFacts)
+        DosDateTime dosDateTime, RecordedRunFacts recordedRunFacts, ExecutionContextManager executionContextManager)
             : base(memory, functionHandlerProvider, stack, state, serviceCallEvents, loggerService) {
         _sda = new(memory, MemoryUtils.ToPhysicalAddress(DosSwappableDataArea.BaseSegment, 0));
         _countryInfo = countryInfo;
@@ -108,6 +111,7 @@ public class DosInt21Handler : InterruptHandler {
         _dosFcbManager = dosFcbManager;
         _dosDateTime = dosDateTime;
         _recordedRunFacts = recordedRunFacts;
+        _executionContextManager = executionContextManager;
         _jobFileTable = new DosJobFileTable(memory);
     }
 
@@ -2451,6 +2455,13 @@ public class DosInt21Handler : InterruptHandler {
                     segment, offset));
         }
         _interruptVectorTable[vectorNumber] = new(segment, offset);
+        // The int 21h node that invoked this service is the current function call's initiator:
+        // a software int keeps the caller's execution context and pushes its FunctionCall with the
+        // int instruction as Initiator, and no call has been pushed since. Pending candidates are
+        // keyed on it so they are retried at the start of each of its executions. When speculative
+        // exploration is off the call is a no-op inside the feeder.
+        _executionContextManager.ExploreInstalledHandler(vectorNumber, new SegmentedAddress(segment, offset),
+            FunctionHandlerProvider.FunctionHandlerInUse.CurrentCallInitiator);
     }
 
     /// <summary>

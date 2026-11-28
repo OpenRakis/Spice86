@@ -292,11 +292,11 @@ internal static class GeneratedCodeFeatureChecks {
         new(Contains, "(AX, CarryFlag) = ServiceCall(cs1, 0x01E3, Dos, () => Dos.LoadProgramOnly(Dos.StringDecoder.GetDosString(DS, 0x02F1, '\\0'), ES, 0x0371, 0x4B01), r => CarryOnInterruptStack(r.failed));"),
         new(Contains, "return Returned;"),
         new(Contains, "InterruptCall(cs1, 0x01C0, 0x60, cs2, 0x0118, unknown_01D9_0118_01EA8Entry);"),
-        new(Contains, "NearCall(cs1, 0x0126, unknown_016F_02E0_019D0_AsmEntry);")
+        new(Contains, "NearCall(cs1, 0x0126, () => unknown_016F_02E0_019D0(0x73));")
     ];
 
     public static readonly GeneratedCodeCheck[] DosFcbChild = [
-        new(Contains, "NearCall(cs1, 0x01B5, unknown_016F_01C0_018B0_AsmEntry);")
+        new(Contains, "BX = NearCall(cs1, 0x01B5, () => unknown_016F_01C0_018B0(AX, BX));")
     ];
 
     public static readonly GeneratedCodeCheck[] EnvironmentBlockContainsProgramPath = [
@@ -369,7 +369,7 @@ internal static class GeneratedCodeFeatureChecks {
     ];
 
     public static readonly GeneratedCodeCheck[] SpeculativeCallEntry = [
-        new(Contains, "throw FailAsUntested(\"Untested return from call at F000:0013\");")
+        new(Contains, "AL = NearCall(biosSegment, 0x0016, () => unknown_F000_001B_F001B());")
     ];
 
     public static readonly GeneratedCodeCheck[] SpeculativeInvalidOpcode = [
