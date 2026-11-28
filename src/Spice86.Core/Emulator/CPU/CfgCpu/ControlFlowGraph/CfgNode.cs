@@ -35,11 +35,17 @@ public abstract class CfgNode : ICfgNode, IEquatable<CfgNode> {
     /// <inheritdoc />
     public long IncrementCompilationGeneration() => Interlocked.Increment(ref _compilationGeneration);
 
-    private volatile CfgNodeExecutionAction<InstructionExecutionHelper> _compiledExecution;
+    private CfgNodeExecutionAction<InstructionExecutionHelper> _compiledExecution;
 
     public CfgNodeExecutionAction<InstructionExecutionHelper> CompiledExecution {
-        get => _compiledExecution;
-        set => _compiledExecution = value;
+        get => Volatile.Read(ref _compiledExecution);
+        set => Volatile.Write(ref _compiledExecution, value);
+    }
+
+    /// <inheritdoc />
+    public bool TryReplaceCompiledExecution(CfgNodeExecutionAction<InstructionExecutionHelper> expected,
+        CfgNodeExecutionAction<InstructionExecutionHelper> replacement) {
+        return ReferenceEquals(Interlocked.CompareExchange(ref _compiledExecution, replacement, expected), expected);
     }
 
     public abstract bool IsLive { get; }

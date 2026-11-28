@@ -33,7 +33,7 @@ public class CfgNodeExecutionCompiler : IDisposable {
     private readonly bool _inlineAluAndStackCalls;
 
     private readonly BlockingCollection<(Expression<CfgNodeExecutionAction<InstructionExecutionHelper>> Expression,
-        ICfgNode Node, long Generation)> _compilationQueue = new();
+        ICfgNode Node, CfgNodeExecutionAction<InstructionExecutionHelper> Assigned)> _compilationQueue = new();
 
     private readonly CancellationTokenSource _cts = new();
     private readonly Thread[] _backgroundThreads;
@@ -83,11 +83,13 @@ public class CfgNodeExecutionCompiler : IDisposable {
     private void RunBackgroundCompiler(CancellationToken cancellationToken) {
         try {
             foreach ((Expression<CfgNodeExecutionAction<InstructionExecutionHelper>> Expression,
-                ICfgNode Node, long Generation) item
+                ICfgNode Node, CfgNodeExecutionAction<InstructionExecutionHelper> Assigned) item
                 in _compilationQueue.GetConsumingEnumerable(cancellationToken)) {
                 try {
                     CfgNodeExecutionAction<InstructionExecutionHelper> optimized = CompileExpression(item.Expression);
-                    TrySwapCompiledExecution(item.Node, item.Generation, optimized);
+                    if (item.Node.TryReplaceCompiledExecution(item.Assigned, Wrap(item.Node, optimized))) {
+                        _monitor.RecordSwapped();
+                    }
                 } catch (InvalidOperationException ex) {
                     _logger.LogError(ex, "CfgNodeExecutionCompiler: background compile error: {Message}", ex.Message);
                 } finally {
@@ -121,8 +123,9 @@ public class CfgNodeExecutionCompiler : IDisposable {
     /// <summary>
     /// Assigns an execution delegate to <see cref="ICfgNode.CompiledExecution"/> according to the
     /// configured <see cref="JitMode"/>. Compiled delegates are not shared; each AST produces its own task.
+    /// Returns the delegate stored on the node.
     /// </summary>
-    public void Compile(ICfgNode node) {
+    public CfgNodeExecutionAction<InstructionExecutionHelper> Compile(ICfgNode node) {
         IVisitableAstNode executionAst = _rewriter.Rewrite(node, node.ExecutionAst);
         AstExpressionBuilder expressionBuilder = new(_inlineAluAndStackCalls);
         Expression expression = executionAst.Accept(expressionBuilder);
@@ -130,53 +133,49 @@ public class CfgNodeExecutionCompiler : IDisposable {
             expressionBuilder.ToActionWithHelper(expression);
 
         if (_jitMode == JitMode.InterpretedOnly) {
-            CompileInterpreted(node, exprWithHelper);
+            return CompileInterpreted(node, exprWithHelper);
         } else if (_jitMode == JitMode.CompiledOnly) {
-            CompileNow(node, exprWithHelper);
+            return CompileNow(node, exprWithHelper);
         } else {
-            CompileInterpretedThenBackground(node, exprWithHelper);
+            return CompileInterpretedThenBackground(node, exprWithHelper);
         }
     }
 
-    private long CompileInterpreted(ICfgNode node,
+    private CfgNodeExecutionAction<InstructionExecutionHelper> CompileInterpreted(ICfgNode node,
         Expression<CfgNodeExecutionAction<InstructionExecutionHelper>> exprWithHelper) {
         CfgNodeExecutionAction<InstructionExecutionHelper> interpreted =
             exprWithHelper.Compile(preferInterpretation: true);
-        long generation = node.IncrementCompilationGeneration();
-        AssignExecution(node, interpreted);
-        return generation;
+        node.IncrementCompilationGeneration();
+        CfgNodeExecutionAction<InstructionExecutionHelper> stored = Wrap(node, interpreted);
+        node.CompiledExecution = stored;
+        return stored;
     }
 
-    private void CompileNow(ICfgNode node,
+    private CfgNodeExecutionAction<InstructionExecutionHelper> CompileNow(ICfgNode node,
         Expression<CfgNodeExecutionAction<InstructionExecutionHelper>> exprWithHelper) {
         CfgNodeExecutionAction<InstructionExecutionHelper> compiled = CompileExpression(exprWithHelper);
         node.IncrementCompilationGeneration();
-        AssignExecution(node, compiled);
+        CfgNodeExecutionAction<InstructionExecutionHelper> stored = Wrap(node, compiled);
+        node.CompiledExecution = stored;
+        return stored;
     }
 
-    private void CompileInterpretedThenBackground(ICfgNode node,
+    private CfgNodeExecutionAction<InstructionExecutionHelper> CompileInterpretedThenBackground(ICfgNode node,
         Expression<CfgNodeExecutionAction<InstructionExecutionHelper>> exprWithHelper) {
         // Assign interpreted delegate immediately for low-latency first execution.
-        // The returned generation is used below to detect stale background compilations.
-        long generation = CompileInterpreted(node, exprWithHelper);
+        // The stored delegate is used below to detect stale background compilations.
+        CfgNodeExecutionAction<InstructionExecutionHelper> stored = CompileInterpreted(node, exprWithHelper);
         _monitor.RecordInterpreted();
         _monitor.RecordQueuePushed();
-        _compilationQueue.TryAdd((exprWithHelper, node, generation));
+        _compilationQueue.TryAdd((exprWithHelper, node, stored));
+        return stored;
     }
 
-    private void TrySwapCompiledExecution(ICfgNode node, long generation,
-        CfgNodeExecutionAction<InstructionExecutionHelper> optimized) {
-        if (node.CompilationGeneration == generation) {
-            AssignExecution(node, optimized);
-            _monitor.RecordSwapped();
-        }
-    }
-
-    private void AssignExecution(ICfgNode node, CfgNodeExecutionAction<InstructionExecutionHelper> action) {
+    private CfgNodeExecutionAction<InstructionExecutionHelper> Wrap(ICfgNode node, CfgNodeExecutionAction<InstructionExecutionHelper> action) {
 #if DEBUG
-        node.CompiledExecution = WrapWithDebugContext(node, action);
+        return WrapWithDebugContext(node, action);
 #else
-        node.CompiledExecution = action;
+        return action;
 #endif
     }
 
