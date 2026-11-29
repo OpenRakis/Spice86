@@ -28,6 +28,9 @@
 ;   T2: call framebad on a never-taken arm - the write through [bp+2] inside its
 ;       push bp; mov bp,sp frame may hit the return address and refuses the
 ;       proof; the marker stays unexplored (golden only).
+;   S7: call q on the executed unobserved path - q is never called anywhere, so no
+;       return evidence exists; the scan proves it returns through its cmp/je shape
+;       (statements with no stack effect) and the continuation runs its marker.
 ;
 ; Expected memory:
 ;   [0x0400] = 0x01
@@ -37,6 +40,7 @@
 ;   [0x0405] = 0xAA (done marker, both runs)
 ;   [0x0406] = 0x00 (discovery) or 0x44 (unobserved: S6 marker)
 ;   [0x040B]/[0x040C] = 0x00 (the T1/T2 markers are never explored)
+;   [0x040D] = 0x00 (discovery) or 0x55 (unobserved: S7 marker)
 
 use16
 
@@ -79,6 +83,8 @@ unobserved_arm:
     mov byte [0x0402], 0x33
     call p                  ; S6: never called - proven to return by the subgraph scan
     mov byte [0x0406], 0x44
+    call q                  ; S7: cmp/je callee - proven to return by the subgraph scan
+    mov byte [0x040D], 0x55
     ; Never-taken branches keep the int sites and the negative twins in the graph
     ; without running them: a never-delivered int lowers to an untested abort, and
     ; code after a call without a known return is not explored, so every site needs
@@ -143,6 +149,13 @@ p:
     mov word [bp-2], 5      ; local frame store, below the return address
     mov sp, bp
     pop bp
+    ret
+
+q:
+    cmp ax, 1
+    je q_skip
+    inc ax
+q_skip:
     ret
 
 unbal:
