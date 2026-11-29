@@ -248,7 +248,7 @@ the item is closed as skipped with the numbers.
 | 10 | D9 | dump-time retry of pending candidates whose bytes are still as loaded (done, e86463c17) | all | D1 |
 | 11 | D10 | if: table bounds beyond the fixed patterns (scaled index registers, masks, byte indexes) (done, 646b14409) | 1, 2 | D3 |
 | 12 | D11 | if: code after calls to callees proved to return by their own scan (done, b27b3587b) | 3 | D2 |
-| 13 | D12 | if: code variants the program writes but never executes (approved 2026-11-15: call targets and continuations do not condemn a guess; step 6 split out and done first) | 5 | D1 |
+| 13 | D12 | REJECTED 2026-11-29, do not implement: code variants the program writes but never executes (a write over code is not a variant: Dune overwrites init code with data; CfgCpu records variants only when executed) | 5 | D1 |
 | 14 | D13 | trusted bytes for code images (skipped: needs `overlayCodeImages.md`) | all | `overlayCodeImages.md` |
 | 15 | D14 | final census, benchmark, pending report, doc updates (done: docs 40287b634 (pre-rebase); completed on Dune with census, benchmark and pending report, 183c50663) | - | all |
 | 16 | R0 | rebase on `feature/codegen-round2`, regenerate goldens, Dune generation completes (done, 9ee4b0d81; older hashes above are pre-rebase, see `feature/code-discovery-pre-rebase`) | - | - |
@@ -628,7 +628,10 @@ Tests: a callee never called in the run, reached from an unexecuted arm, with a 
 explored. Twins: an unbalanced `pop`, a write to `[bp+2]` in a `push bp; mov bp, sp` frame. Mutation: skip the
 return-address write check; the second twin's continuation appears (golden-only).
 
-### D12. If: code variants the program writes but never executes
+### D12. REJECTED (2026-11-29, maintainer): code variants the program writes but never executes
+
+Do not implement. A write over code is not evidence of a new variant: Dune, for example, overwrites init code with
+data once it is no longer needed. `CfgCpu` records a variant only when it executes, never when code is overwritten.
 
 Source: `tasks/codeDiscoveryTechniques.md` 4.8. Today a variant the run executed becomes a selector case
 (`SelectorSignatureMatches`); a variant the program writes but the run never executes fails as
