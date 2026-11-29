@@ -330,6 +330,36 @@ public sealed class SpeculativeExplorerEdgeWiringTest : SpeculativeTestBase {
             message.StartsWith("Callee ") || message.StartsWith("Record array at"));
     }
 
+    [Fact]
+    public void BlockedNestedCalleeProofUsesTheInnerCallDistance() {
+        // Near call A at 0x700; A makes a direct far call to the provable B at 0100:0040
+        // and returns near. The retry gate must use the inner far-call distance, not the
+        // outer near-call distance.
+        SegmentedAddress callAddress = new(0, 0x700);
+        SegmentedAddress continuationAddress = new(0, 0x703);
+        SegmentedAddress calleeA = new(0, 0x720);
+        SegmentedAddress calleeB = new(0x100, 0x40);
+        uint physCall = MemoryUtils.ToPhysicalAddress(callAddress.Segment, callAddress.Offset);
+        Memory.UInt8[physCall] = 0xE8;
+        Memory.UInt16[physCall + 1] = 0x001D; // 0x703 + 0x1d = 0x720
+        WriteRet(continuationAddress);
+        uint physA = MemoryUtils.ToPhysicalAddress(calleeA.Segment, calleeA.Offset);
+        Memory.UInt8[physA] = 0x9A;
+        Memory.UInt16[physA + 1] = calleeB.Offset;
+        Memory.UInt16[physA + 3] = calleeB.Segment;
+        WriteRet(new SegmentedAddress(0, 0x725));
+        uint physB = MemoryUtils.ToPhysicalAddress(calleeB.Segment, calleeB.Offset);
+        Memory.UInt8[physB] = 0xCB; // retf
+        CfgInstruction observedCall = Parser.ParseInstructionAt(callAddress);
+        NodeIndex.Insert(observedCall);
+
+        _explorer.ExploreFrom(observedCall);
+
+        observedCall.SuccessorsPerType.TryGetValue(InstructionSuccessorType.CallToReturn, out ISet<ICfgNode>? continuations)
+            .Should().BeTrue("the outer callee must prove when its inner far callee proves Far");
+        continuations!.Select(node => node.Address).Should().Contain(continuationAddress);
+    }
+
     /// <summary>
     /// Explorer must not converge across a different opcode at the same address.
     /// Two predecessors X and Y both target Z. Between explorations the byte at Z is rewritten with
