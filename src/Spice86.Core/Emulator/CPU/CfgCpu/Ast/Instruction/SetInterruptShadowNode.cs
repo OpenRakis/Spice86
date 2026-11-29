@@ -2,7 +2,7 @@ namespace Spice86.Core.Emulator.CPU.CfgCpu.Ast.Instruction;
 
 /// <summary>
 /// Sets <c>State.InterruptShadowing</c> to true: interrupts are inhibited for one instruction cycle
-/// after <c>sti</c>, <c>mov ss</c> or <c>lss</c>.
+/// after <c>sti</c>, <c>mov ss</c>, <c>pop ss</c> or <c>lss</c>.
 /// </summary>
 public sealed record SetInterruptShadowNode : IVisitableAstNode {
     /// <inheritdoc />

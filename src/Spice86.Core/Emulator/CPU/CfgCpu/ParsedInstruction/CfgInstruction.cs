@@ -52,7 +52,8 @@ public sealed class CfgInstruction : CfgNode {
 
     /// <summary>
     /// Attaches pre-built ASTs produced by the parser.
-    /// Must be called exactly once per instruction, immediately after all fields are registered.
+    /// Each specific parser calls it once, immediately after all fields are registered.
+    /// <see cref="Parser.InstructionParser"/> calls it again to add the interrupt shadow to an SS write.
     /// </summary>
     internal void AttachAsts(InstructionNode instructionAst, IVisitableAstNode executionAst) {
         _instructionAst = instructionAst;

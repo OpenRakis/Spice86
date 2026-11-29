@@ -29,13 +29,7 @@ public class MovSregRm16Parser : BaseInstructionParser {
         ValueNode rmNode = _astBuilder.ModRm.RmToNode(DataType.UINT16, modRmContext);
         BinaryOperationNode assignment = _astBuilder.Assign(DataType.UINT16, sregNode, rmNode);
         InstructionNode displayAst = new InstructionNode(InstructionOperation.MOV, sregNode, rmNode);
-        IVisitableAstNode execAst;
-        if (modRmContext.RegisterIndex == (uint)SegmentRegisterIndex.SsIndex) {
-            IVisitableAstNode setInterruptShadowing = _astBuilder.Flag.SetInterruptShadowing();
-            execAst = _astBuilder.WithIpAdvancement(instr, assignment, setInterruptShadowing);
-        } else {
-            execAst = _astBuilder.WithIpAdvancement(instr, assignment);
-        }
+        IVisitableAstNode execAst = _astBuilder.WithIpAdvancement(instr, assignment);
         instr.AttachAsts(displayAst, execAst);
         return instr;
     }

@@ -8,7 +8,7 @@ using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Operations;
 /// Visitor that detects whether an AST starts the interrupt shadow: it contains a
 /// <see cref="SetInterruptShadowNode"/>. Combined with <see cref="InterruptEnableDetectorVisitor"/>
 /// this identifies <c>sti</c>, the only instruction that both enables interrupts and shadows
-/// the next one (<c>mov ss</c> and <c>lss</c> shadow without enabling).
+/// the next one (<c>mov ss</c>, <c>pop ss</c> and <c>lss</c> shadow without enabling).
 /// </summary>
 internal sealed class InterruptShadowDetectorVisitor : StatementPredicateVisitor {
     private static readonly InterruptShadowDetectorVisitor Instance = new();

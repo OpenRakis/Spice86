@@ -618,8 +618,39 @@ internal static class AsmFixtureCatalog {
     /// the header's first instruction.</summary>
     public static AsmFixture IrqShadowStiLoop() => IrqShadow("cc_irq_shadow.sti_loop", 0x02);
 
-    private static AsmFixture IrqShadow(string scenarioName, byte variantFlag) {
-        AsmRunSettings settings = new() {
+    /// <summary>Runs cc_irq_shadow with sti, then pop ss: the delivery comes after mov sp, on the
+    /// new stack.</summary>
+    public static AsmFixture IrqShadowPopSs() => IrqShadow("cc_irq_shadow.pop_ss", 0x03);
+
+    /// <summary>Runs cc_irq_shadow with a ten-pass loop whose block contains mov ss: the IRQ 12 that
+    /// pass 6 unmasks is delivered before pass 7.</summary>
+    public static AsmFixture IrqShadowSsBlock() {
+        AsmFixture frame = IrqShadow("cc_irq_shadow.ss_block", 0x04);
+        return ResultFixture(frame.Settings, result => {
+            frame.AssertResult(result);
+            result.Memory.UInt16[0x3000E].Should().Be(10, "the loop ran all its passes");
+            result.Memory.UInt16[0x30010].Should().Be(6,
+                "the delivery comes at the end of the pass that unmasked IRQ 12, whose mov ss shadow was over");
+        });
+    }
+
+    /// <summary>Runs cc_irq_shadow with IRQ 12 masked and two ten-pass loops that modify the instruction
+    /// after mov ss, then the one after sti.</summary>
+    public static AsmFixture IrqShadowModified() => IrqShadowMasked("cc_irq_shadow.modified", 0x05, 20);
+
+    /// <summary>Runs cc_irq_shadow with IRQ 12 masked and a ten-pass loop in which a breakpoint can jump to
+    /// another mov sp after mov ss.</summary>
+    public static AsmFixture IrqShadowRedirect() => IrqShadowMasked("cc_irq_shadow.redirect", 0x06, 10);
+
+    private static AsmFixture IrqShadowMasked(string scenarioName, byte variantFlag, ushort expectedPasses) {
+        return ResultFixture(IrqShadowSettings(scenarioName, variantFlag), result => {
+            result.Memory.UInt16[0x30000].Should().Be(0, "IRQ 12 stayed masked");
+            result.Memory.UInt16[0x3000E].Should().Be(expectedPasses, "the loops ran all their passes");
+        });
+    }
+
+    private static AsmRunSettings IrqShadowSettings(string scenarioName, byte variantFlag) {
+        return new AsmRunSettings {
             BinName = "cc_irq_shadow",
             ScenarioName = scenarioName,
             MaxCycles = 0x400000,
@@ -630,7 +661,10 @@ internal static class AsmFixtureCatalog {
                 RaiseMouseIrq12(machine);
             }
         };
-        return ResultFixture(settings, result => {
+    }
+
+    private static AsmFixture IrqShadow(string scenarioName, byte variantFlag) {
+        return ResultFixture(IrqShadowSettings(scenarioName, variantFlag), result => {
             result.Memory.UInt16[0x30000].Should().Be(1, "the posted IRQ 12 was delivered once");
             result.Memory.UInt16[0x30002].Should().Be(result.Memory.UInt16[0x30008],
                 "the delivery comes after the instruction the interrupt shadow covers, so SS is the expected one");

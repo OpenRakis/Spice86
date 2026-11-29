@@ -412,7 +412,7 @@ public class State(CpuModel cpuModel) {
     /// Gets or sets a value indicating whether interrupt shadowing is enabled for the current CPU state.
     /// <para>
     /// Interrupt shadowing temporarily prevents external interrupts from being handled for a limited duration,
-    /// typically during the execution of certain critical instructions such as POP SS, MOV SS/sreg, or STI.
+    /// typically during the execution of certain critical instructions such as POP SS, MOV SS/sreg, LSS, or STI.
     /// Once the shadowing period ends, external interrupts can be processed as usual.
     ///
     /// More details in the Intel Manual Volume 3A, 6.8.3 - Masking Exceptions and Interrupts When Switching Stacks
