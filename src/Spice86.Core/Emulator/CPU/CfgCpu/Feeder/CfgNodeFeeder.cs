@@ -68,6 +68,10 @@ public class CfgNodeFeeder {
     internal void RetryAllPending() =>
         InstructionsFeeder.RetryAllPending();
 
+    /// <summary>Forwards <see cref="InstructionsFeeder.CreateDiscoveryReport"/>.</summary>
+    internal SpeculativeDiscoveryReport? CreateDiscoveryReport() =>
+        InstructionsFeeder.CreateDiscoveryReport();
+
     /// <summary>Forwards the feeder's <see cref="InstructionsFeeder.SpeculativeSeedCreated"/>.</summary>
     internal event Action<CfgInstruction>? SpeculativeSeedCreated {
         add => InstructionsFeeder.SpeculativeSeedCreated += value;
