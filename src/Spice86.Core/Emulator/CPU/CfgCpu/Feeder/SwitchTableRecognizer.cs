@@ -54,8 +54,11 @@ internal class SwitchTableRecognizer {
 
     /// <summary>The outcome of one recognition attempt: the shape when the site is a bounded
     /// table, else the step that stopped the backward walk (<see cref="UnhandledStep"/>) or no
-    /// step when the walk completed without a bound (<see cref="NoBoundFound"/>).</summary>
-    internal sealed record SwitchResult(TableShape? Shape, CfgInstruction? StopStep, string? StopReason);
+    /// step when the walk completed without a bound (<see cref="NoBoundFound"/>). Without a shape,
+    /// <paramref name="Scale"/> and <paramref name="Bias"/> describe the index as <c>Scale*v + Bias</c>
+    /// where the walk stopped, or are 0 when that is not known.</summary>
+    internal sealed record SwitchResult(TableShape? Shape, CfgInstruction? StopStep, string? StopReason,
+        int Scale = 0, int Bias = 0);
 
     private readonly Dictionary<CfgInstruction, SwitchResult> _cache = new();
     private readonly CfgNodeIndex? _nodeIndex;
@@ -200,7 +203,7 @@ internal class SwitchTableRecognizer {
             if (PushedAddressMatcher.TouchesStack(node)) {
                 if (!AcceptStackStep(node, chain, chainIndex, tracked, byteWidth)
                     && !pendingBounds.ContainsKey(BoundKey(tracked, byteWidth))) {
-                    return new SwitchResult(null, node, UnhandledStep);
+                    return new SwitchResult(null, node, UnhandledStep, scale, bias);
                 }
                 continue;
             }
@@ -231,7 +234,7 @@ internal class SwitchTableRecognizer {
                 // value at the compare was already found it still enumerates every index the
                 // transfer can take; without one there is no bound at all.
                 if (!pendingBounds.ContainsKey(BoundKey(tracked, byteWidth))) {
-                    return new SwitchResult(null, node, UnhandledStep);
+                    return new SwitchResult(null, node, UnhandledStep, scale, bias);
                 }
                 break;
             }
@@ -242,7 +245,7 @@ internal class SwitchTableRecognizer {
         if (!pendingBounds.TryGetValue(BoundKey(tracked, byteWidth), out IndexBound bound)
             || bound.Hi is not long high || high > ushort.MaxValue
             || (cbwWidened && byteWidth && high > 0x7F)) {
-            return new SwitchResult(null, null, NoBoundFound);
+            return new SwitchResult(null, null, NoBoundFound, scale, bias);
         }
         long low = bound.Lo ?? 0;
         if (low < 0) {
