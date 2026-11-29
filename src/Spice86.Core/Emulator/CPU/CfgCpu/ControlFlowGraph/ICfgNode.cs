@@ -81,6 +81,10 @@ public interface ICfgNode : IEquatable<ICfgNode> {
     /// </summary>
     CfgNodeExecutionAction<InstructionExecutionHelper> CompiledExecution { get; set; }
 
+    /// <summary>Replaces <see cref="CompiledExecution"/> only if it still is <paramref name="expected"/>; returns whether it did.</summary>
+    bool TryReplaceCompiledExecution(CfgNodeExecutionAction<InstructionExecutionHelper> expected,
+        CfgNodeExecutionAction<InstructionExecutionHelper> replacement);
+
     /// <summary>
     /// Determines the next successor node to execute based on current CPU / Memory state.
     /// </summary>
