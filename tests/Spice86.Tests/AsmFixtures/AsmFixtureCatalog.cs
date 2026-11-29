@@ -625,6 +625,25 @@ internal static class AsmFixtureCatalog {
         });
     }
 
+    /// <summary>Runs ssshadow with IRQ 0 and IRQ 1 pending: each was taken one instruction after an SS load's
+    /// interrupt shadow ended.</summary>
+    public static AsmFixture SsShadow() {
+        AsmRunSettings settings = new() {
+            BinName = "ssshadow",
+            ConfigureMachine = machine => {
+                machine.DualPic.ActivateIrq(0);
+                machine.DualPic.ActivateIrq(1);
+            }
+        };
+        return ResultFixture(settings, result => {
+            result.Memory.UInt8[0, 0x0000].Should().Be(10, "ssshadow: the loop ran all its passes");
+            result.Memory.UInt8[0, 0x0001].Should().Be(6,
+                "ssshadow: IRQ 0 was taken at the end of the pass that unmasked it, whose mov ss shadow was over");
+            result.Memory.UInt16[0, 0x0002].Should().Be(0x200 - 6,
+                "ssshadow: IRQ 1 was taken after the mov sp that the shadow of pop ss covers");
+        });
+    }
+
     /// <summary>Runs divfaultloop: the fault handler retried once and the division produced 2.</summary>
     public static AsmFixture DivFaultLoop() {
         byte[] expectedMemory = new byte[10];

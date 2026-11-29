@@ -1021,6 +1021,8 @@ speculative_transfer_into_data.spec	program	0	0	0	0	0	0	0	1	4	2	0	0	21	1	-
 speculative_transfer_into_data.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
 speculative_zero_memory.spec	program	0	0	0	0	3	0	0	1	3	2	0	0	24	1	-
 speculative_zero_memory.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	6	0	-
+ssshadow.spec	program	0	0	5	0	9	14	13	3	5	7	0	0	54	3	-
+ssshadow.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
 stack_esp_high_bits.spec	program	0	0	0	0	12	18	18	16	45	27	10	0	76	10	-
 stack_esp_high_bits.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
 stalestackframes.spec	program	0	0	0	0	1	6	6	1	2	2	0	0	40	1	-

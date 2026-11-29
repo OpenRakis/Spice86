@@ -646,6 +646,10 @@ internal static class AsmScenarioCatalog {
             AsmScenario.FromFixture("cc_irq_shadow.sti_loop", AsmFixtureCatalog.IrqShadowStiLoop)
                 .WithUncomparedRam(0x20FFE, 2,
                     "the IRQ 12 delivery pushes the interrupted code's FLAGS here; generated code does not compute status flags nothing reads, and the handler reads only the pushed IP"),
+            // ssshadow: the shadow of mov ss ends inside the loop's block, and pop ss starts one.
+            AsmScenario.FromFixture("ssshadow", AsmFixtureCatalog.SsShadow)
+                .WithUncomparedRam(0x101FE, 2,
+                    "the IRQ 1 delivery pushes the interrupted code's FLAGS here; generated code does not compute status flags nothing reads, and the handler only records SP"),
             AsmScenario.FromFixture("divfaultloop", () => AsmFixtureCatalog.DivFaultLoop()
                 .WithEngineAssertions(AsmScenarioEngineAssertions.DivFaultLoop)),
             AsmScenario.FromFixture("flagconditions", AsmFixtureCatalog.FlagConditions),
