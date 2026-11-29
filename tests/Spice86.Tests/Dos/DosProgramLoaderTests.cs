@@ -28,7 +28,6 @@ public class DosProgramLoaderTests {
             // Act
             using Spice86Creator creator = new(
                 binName: programPath,
-                enablePit: false,
                 maxCycles: 1000L,
                 installInterruptVectors: true,
                 cDrive: relativeCDrive);
@@ -62,7 +61,6 @@ public class DosProgramLoaderTests {
             // Act
             using Spice86Creator creator = new(
                 binName: programPath,
-                enablePit: false,
                 maxCycles: 1000L,
                 installInterruptVectors: true,
                 cDrive: cDrive);

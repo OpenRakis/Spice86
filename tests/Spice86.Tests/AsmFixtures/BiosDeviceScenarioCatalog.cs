@@ -86,7 +86,6 @@ internal static class BiosDeviceScenarioCatalog {
             AsmRunSettings settings = new() {
                 BinName = programPath,
                 ScenarioName = identity,
-                EnablePit = true,
                 MaxCycles = VgaMaxCycles,
                 InstallInterruptVectors = true,
                 CDrive = directory
@@ -110,7 +109,6 @@ internal static class BiosDeviceScenarioCatalog {
             AsmRunSettings settings = new() {
                 BinName = programPath,
                 ScenarioName = identity,
-                EnablePit = true,
                 MaxCycles = VgaMaxCycles,
                 InstallInterruptVectors = true,
                 CDrive = directory,
@@ -142,7 +140,6 @@ internal static class BiosDeviceScenarioCatalog {
             AsmRunSettings settings = new() {
                 BinName = programPath,
                 ScenarioName = identity,
-                EnablePit = true,
                 MaxCycles = VgaMaxCycles,
                 InstallInterruptVectors = true,
                 CDrive = directory,
@@ -255,7 +252,6 @@ internal static class BiosDeviceScenarioCatalog {
             AsmRunSettings settings = new() {
                 BinName = programPath,
                 ScenarioName = identity,
-                EnablePit = true,
                 MaxCycles = maxCycles,
                 InstallInterruptVectors = true,
                 EnableA20Gate = false,
@@ -283,7 +279,6 @@ internal static class BiosDeviceScenarioCatalog {
             AsmRunSettings settings = new() {
                 BinName = programPath,
                 ScenarioName = identity,
-                EnablePit = true,
                 MaxCycles = SoundMaxCycles,
                 InstallInterruptVectors = true,
                 EnableA20Gate = true,

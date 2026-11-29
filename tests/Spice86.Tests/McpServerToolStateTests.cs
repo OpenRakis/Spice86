@@ -1404,7 +1404,7 @@ public class McpServerToolStateTests {
     [Fact]
     public void DiscoverTools_ShouldMatchServiceToolNames() {
         // Arrange
-        Spice86Creator creator = new(TestProgramName, false);
+        Spice86Creator creator = new(TestProgramName);
         using Spice86DependencyInjection spice86 = creator.Create();
         EmulatorMcpServices services = spice86.McpServices;
 

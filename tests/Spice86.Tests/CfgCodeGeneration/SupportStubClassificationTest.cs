@@ -29,9 +29,9 @@ public class SupportStubClassificationTest {
 
     [Fact]
     public void EmulatorStubsLandInTheSupportStubFile() {
-        // dos_int21h.pit.ivt installs the interrupt vector table: the F000 vectors are routines
+        // dos_int21h.ivt.spec installs the interrupt vector table: the F000 vectors are routines
         // the emulator wrote itself, covered by no loaded image.
-        GeneratedCSharpProgram program = Generate("dos_int21h.pit.ivt.spec");
+        GeneratedCSharpProgram program = Generate("dos_int21h.ivt.spec");
 
         FileNameHolding(program, "unknown_F000_0006_").Should().Be("CfgGeneratedOverrides.Support.Stubs.cs");
         FileNameHolding(program, "unknown_F000_0017_").Should().Be("CfgGeneratedOverrides.Support.Stubs.cs");

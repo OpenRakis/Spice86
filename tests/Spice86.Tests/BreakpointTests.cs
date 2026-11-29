@@ -153,7 +153,7 @@ public class BreakpointTests {
 
     [Fact]
     public void TestIoBreakpoints() {
-        using Spice86Creator creator = new Spice86Creator("externalint", maxCycles: 0xFFFFFFF, enablePit: true);
+        using Spice86Creator creator = new Spice86Creator("externalint", maxCycles: 0xFFFFFFF);
         using Spice86DependencyInjection spice86DependencyInjection = creator.Create();
         State state = spice86DependencyInjection.Machine.CpuState;
         EmulatorBreakpointsManager emulatorBreakpointsManager = spice86DependencyInjection.Machine.EmulatorBreakpointsManager;
@@ -172,7 +172,7 @@ public class BreakpointTests {
 
     [Fact]
     public void TestExternalInterruptBreakpoints() {
-        using Spice86Creator creator = new Spice86Creator("externalint", maxCycles: 0xFFFFFFF, enablePit: true);
+        using Spice86Creator creator = new Spice86Creator("externalint", maxCycles: 0xFFFFFFF);
         using Spice86DependencyInjection spice86DependencyInjection = creator.Create();
         EmulatorBreakpointsManager emulatorBreakpointsManager = spice86DependencyInjection.Machine.EmulatorBreakpointsManager;
         ProgramExecutor programExecutor = spice86DependencyInjection.ProgramExecutor;

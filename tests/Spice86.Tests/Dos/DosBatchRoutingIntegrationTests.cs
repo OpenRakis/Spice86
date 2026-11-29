@@ -92,7 +92,6 @@ public class DosBatchRoutingIntegrationTests {
 
         using Spice86Creator creator = new(
             binName: startBatchPath,
-            enablePit: false,
             maxCycles: 1000L,
             installInterruptVectors: true,
             cDrive: tempDir);
@@ -122,7 +121,6 @@ public class DosBatchRoutingIntegrationTests {
         File.WriteAllText(startBatchPath, "VER > OUT.TXT\r\n");
         using Spice86Creator creator = new(
             binName: startBatchPath,
-            enablePit: false,
             maxCycles: 1000L,
             installInterruptVectors: true,
             cDrive: tempDir);
@@ -156,7 +154,6 @@ public class DosBatchRoutingIntegrationTests {
         File.WriteAllText(startBatchPath, "if not errorlevel 1 CALL PROG.COM >> OUT.TXT\r\n");
         using Spice86Creator creator = new(
             binName: startBatchPath,
-            enablePit: false,
             maxCycles: 100000L,
             installInterruptVectors: true,
             cDrive: tempDir);

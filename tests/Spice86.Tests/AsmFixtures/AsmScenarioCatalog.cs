@@ -237,7 +237,6 @@ internal static class AsmScenarioCatalog {
             AsmRunSettings settings = new() {
                 BinName = startBatch,
                 ScenarioName = identity,
-                EnablePit = true,
                 MaxCycles = 300000L,
                 InstallInterruptVectors = true,
                 CDrive = directory
@@ -291,7 +290,6 @@ internal static class AsmScenarioCatalog {
         return new AsmRunSettings {
             BinName = Path.Join(cDrive, programName),
             ScenarioName = scenarioName,
-            EnablePit = true,
             MaxCycles = 300000L,
             InstallInterruptVectors = true,
             EnableXms = true,
@@ -358,7 +356,6 @@ internal static class AsmScenarioCatalog {
             AsmRunSettings settings = new() {
                 BinName = target,
                 ScenarioName = identity,
-                EnablePit = true,
                 MaxCycles = 100000L,
                 InstallInterruptVectors = true,
                 EnableEms = enableEms,
@@ -385,7 +382,7 @@ internal static class AsmScenarioCatalog {
             DosProgramRun run = new(scope, "compiled_compiler_idioms");
             run.ResourceCopy("NativeDosTests", "compiler_idioms.exe", "IDIOMS.EXE");
             AsmRunSettings settings = run.Settings("IDIOMS.EXE") with {
-                EnablePit = false, ExeArgs = "7", MaxCycles = 3000000,
+                ExeArgs = "7", MaxCycles = 3000000,
                 GenerationPolicy = policy
             };
             return run.RunCustomSettings(settings, result =>

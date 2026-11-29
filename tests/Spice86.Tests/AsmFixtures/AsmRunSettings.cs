@@ -38,9 +38,6 @@ internal sealed record AsmRunSettings {
     /// <summary>Cycle failsafe: reaching it fails the test. Not a bound on a healthy run.</summary>
     public long MaxCycles { get; init; } = 100000;
 
-    /// <summary>Whether the PIT runs during the program.</summary>
-    public bool EnablePit { get; init; }
-
     /// <summary>Whether the A20 gate is open.</summary>
     public bool EnableA20Gate { get; init; }
 

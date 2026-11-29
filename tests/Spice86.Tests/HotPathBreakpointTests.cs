@@ -21,7 +21,7 @@ public class HotPathBreakpointTests {
         uint expectedPhysicalAddress = MemoryUtils.ToPhysicalAddress(segment, movBxAxOffset);
 
         using Spice86DependencyInjection spice86DependencyInjection = new Spice86Creator(
-            "externalint", maxCycles: 0xFFFFFFF, enablePit: true).Create();
+            "externalint", maxCycles: 0xFFFFFFF).Create();
 
         Machine machine = spice86DependencyInjection.Machine;
         State state = machine.CpuState;
@@ -78,7 +78,7 @@ public class HotPathBreakpointTests {
         const uint shrBx1Address = 0xF002F;
 
         using Spice86DependencyInjection spice86DependencyInjection = new Spice86Creator(
-            "externalint", maxCycles: 0xFFFFFFF, enablePit: true).Create();
+            "externalint", maxCycles: 0xFFFFFFF).Create();
 
         Machine machine = spice86DependencyInjection.Machine;
         State state = machine.CpuState;
@@ -132,7 +132,7 @@ public class HotPathBreakpointTests {
         const uint incAxAddress = 0xF002C;
 
         using Spice86DependencyInjection spice86DependencyInjection = new Spice86Creator(
-            "externalint", maxCycles: 0xFFFFFFF, enablePit: true).Create();
+            "externalint", maxCycles: 0xFFFFFFF).Create();
 
         Machine machine = spice86DependencyInjection.Machine;
         State state = machine.CpuState;
@@ -167,7 +167,7 @@ public class HotPathBreakpointTests {
     public void CycleBreakpoint_DuringHotPathExecution_TriggersAtExpectedCycle() {
         const long targetCycle = 100;
         using Spice86DependencyInjection spice86DependencyInjection = new Spice86Creator(
-            "externalint", maxCycles: 0xFFFFFFF, enablePit: true).Create();
+            "externalint", maxCycles: 0xFFFFFFF).Create();
 
         Machine machine = spice86DependencyInjection.Machine;
         State state = machine.CpuState;
