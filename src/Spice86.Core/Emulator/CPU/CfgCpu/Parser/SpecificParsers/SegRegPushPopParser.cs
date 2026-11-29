@@ -38,13 +38,7 @@ public class SegRegPushPopParser : BaseInstructionParser {
         BinaryOperationNode assign = new BinaryOperationNode(DataType.UINT16, regNode, BinaryOperation.ASSIGN, popValue);
         BinaryOperationNode advanceStackPointer = _astBuilder.Assign(addressType, stackPointer, nextSp);
         InstructionNode displayAst = new InstructionNode(InstructionOperation.POP, regNode);
-        IVisitableAstNode execAst;
-        if (segRegIndex == (int)SegmentRegisterIndex.SsIndex) {
-            IVisitableAstNode setInterruptShadowing = _astBuilder.Flag.SetInterruptShadowing();
-            execAst = _astBuilder.WithIpAdvancement(instr, assign, advanceStackPointer, setInterruptShadowing);
-        } else {
-            execAst = _astBuilder.WithIpAdvancement(instr, assign, advanceStackPointer);
-        }
+        IVisitableAstNode execAst = _astBuilder.WithIpAdvancement(instr, assign, advanceStackPointer);
         instr.AttachAsts(displayAst, execAst);
         return instr;
     }

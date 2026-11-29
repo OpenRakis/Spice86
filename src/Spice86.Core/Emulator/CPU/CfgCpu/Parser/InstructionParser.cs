@@ -174,6 +174,9 @@ public class InstructionParser {
         ParsingContext context = new(address, opcodeField, prefixes);
         try {
             CfgInstruction parsed = ParseCfgInstruction(context);
+            if (SsWriteDetectorVisitor.WritesSs(parsed.ExecutionAst)) {
+                AddInterruptShadow(parsed);
+            }
             ValidateLockPrefix(parsed, prefixes);
             if (!parsed.IsBlockTerminator && parsed.StaticSuccessorAddresses.Count == 0) {
                 // Common case, falltrough to the next instruction in memory.
@@ -187,6 +190,19 @@ public class InstructionParser {
             // through the same invalid-node machinery as other invalid opcodes instead of crashing the decode.
             return BuildInvalidInstruction(address, prefixes, opcodeField, new CpuInvalidOpcodeException($"Invalid group index at {address}"));
         }
+    }
+
+    /// <summary>
+    /// Makes an instruction that writes SS start the interrupt shadow, right before it moves IP.
+    /// </summary>
+    private void AddInterruptShadow(CfgInstruction instruction) {
+        if (instruction.ExecutionAst is not BlockNode { Statements: [.., MoveIpNextNode moveIp] } root) {
+            throw new InvalidOperationException(
+                $"The instruction at {instruction.Address} writes SS, but its execution AST does not end by moving IP");
+        }
+        SetInterruptShadowNode setInterruptShadow = _parsingTools.AstBuilder.Flag.SetInterruptShadowing();
+        instruction.AttachAsts(instruction.DisplayAst,
+            new BlockNode([.. root.Statements.SkipLast(1), setInterruptShadow, moveIp]));
     }
 
     private CfgInstruction BuildInvalidInstruction(SegmentedAddress address, List<InstructionPrefix> prefixes,
