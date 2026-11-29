@@ -366,6 +366,22 @@ public sealed class SpeculativeExplorerCandidateTest : SpeculativeTestBase {
     }
 
 
+
+    [Fact]
+    public void ReplacementKeepsTheNewNodeDependents() {
+        // Arrange: an observed node and a same-address replacement that already has dependents.
+        CfgInstruction oldNode = CreateObservedNode(new SegmentedAddress(0x200, 0x10));
+        CfgInstruction replacement = Parser.ParseInstructionAt(oldNode.Address);
+        replacement.HasDiscoveryDependents = true;
+
+        // Act
+        ReplacerRegistry.ReplaceInstruction(oldNode, replacement);
+
+        // Assert
+        replacement.HasDiscoveryDependents.Should().BeTrue(
+            "replacement must never clear dependents the new node already had");
+    }
+
     [Fact]
     public void ReplacedTriggerKeepsItsPendingCandidates() {
         // Arrange: NOP;RET inside the image at 0x200:0x50, then overwrite the first byte.

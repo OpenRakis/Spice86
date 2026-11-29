@@ -212,7 +212,9 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         if (hadDependents) {
             _pendingAnchorWalks.Add(newInstruction);
         }
-        newInstruction.HasDiscoveryDependents = hadDependents || migratedPending;
+        if (hadDependents || migratedPending) {
+            newInstruction.HasDiscoveryDependents = true;
+        }
     }
 
     /// <inheritdoc />
