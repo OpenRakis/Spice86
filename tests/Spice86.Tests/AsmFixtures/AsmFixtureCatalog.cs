@@ -757,8 +757,9 @@ internal static class AsmFixtureCatalog {
     /// <summary>Runs speculative_switch_table on the observed (index 0) or unobserved (index 2)
     /// path: the unobserved markers live in switch-table entries discovered speculatively.</summary>
     public static AsmFixture SpeculativeSwitchTable(SpeculativeArm arm) {
-        byte[] expectedMemory = new byte[0x416];
+        byte[] expectedMemory = new byte[0x417];
         expectedMemory[0x400] = 0x01;
+        expectedMemory[0x416] = arm == SpeculativeArm.Unobserved ? (byte)0xCB : (byte)0xDD;
         expectedMemory[0x401] = arm == SpeculativeArm.Unobserved ? (byte)0x11 : (byte)0xDD;
         expectedMemory[0x402] = arm == SpeculativeArm.Unobserved ? (byte)0x22 : (byte)0xDD;
         expectedMemory[0x403] = arm == SpeculativeArm.Unobserved ? (byte)0x33 : (byte)0xDD;
@@ -782,7 +783,11 @@ internal static class AsmFixtureCatalog {
         if (arm == SpeculativeArm.Unobserved) {
             expectedMemory[0x40C] = 0x99;
         }
-        return SpeculativeFixture("speculative_switch_table", expectedMemory, arm);
+        return SpeculativeFixture("speculative_switch_table", expectedMemory, arm)
+            .WithEngineAssertions((scope, machine) => {
+                AsmScenarioEngineAssertions.SpeculativeSwitchTableCodeBoundedTableDecodesEveryGapEntry(scope, machine);
+                AsmScenarioEngineAssertions.SpeculativeSwitchTableCodeBoundedInsideEntryRefuses(scope, machine);
+            });
     }
 
     /// <summary>Runs speculative_call_table on the observed (entries 0 and 1, the second call

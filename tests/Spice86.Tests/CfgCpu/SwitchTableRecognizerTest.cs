@@ -539,5 +539,31 @@ public class SwitchTableRecognizerTest : SpeculativeTestBase {
         WireEdge(mov, transfer);
         Assert.Null(new SwitchTableRecognizer(NodeIndex).Recognize(transfer));
     }
-}
 
+    [Fact]
+    public void UnboundedDoubledIndexReportsScaleTwo() {
+        // mov bp,[si] ; shl bp,1 ; jmp [cs:bp+0x3A04]
+        // No bound, but the walk proves the index doubled with no offset: the code-bounded
+        // table fallback may read this table.
+        CfgInstruction transfer = Chain(0x100,
+            0x8B, 0x2C,
+            0xD1, 0xE5,
+            0x2E, 0xFF, 0xA6, 0x04, 0x3A);
+        SwitchTableRecognizer.SwitchResult result = new SwitchTableRecognizer().RecognizeDetailed(transfer);
+        Assert.Null(result.Shape);
+        Assert.Equal(2, result.Scale);
+        Assert.Equal(0, result.Bias);
+    }
+
+    [Fact]
+    public void RecordPointerIsNotADoubledIndex() {
+        // mov di,[si] ; call [cs:di+0x0C]
+        // A record pointer is never doubled, so the code-bounded table fallback must not read it.
+        CfgInstruction transfer = Chain(0x100,
+            0x8B, 0x3C,
+            0x2E, 0xFF, 0x55, 0x0C);
+        SwitchTableRecognizer.SwitchResult result = new SwitchTableRecognizer().RecognizeDetailed(transfer);
+        Assert.Null(result.Shape);
+        Assert.NotEqual(2, result.Scale);
+    }
+}

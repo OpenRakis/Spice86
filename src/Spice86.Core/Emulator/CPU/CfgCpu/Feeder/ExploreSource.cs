@@ -28,5 +28,9 @@ public enum ExploreSource {
     CodeVariant,
     /// <summary>A handler read from a record of an array a search loop walks, or from a constant
     /// record address.</summary>
-    RecordEntry
+    RecordEntry,
+    /// <summary>A word read from a table whose end is bounded only by the decoded code around it:
+    /// the fallback guess for an indirect transfer no recognizer bounded. A wrong guess is swept
+    /// like any other data-sourced one and must never poison.</summary>
+    CodeBoundedTable
 }
