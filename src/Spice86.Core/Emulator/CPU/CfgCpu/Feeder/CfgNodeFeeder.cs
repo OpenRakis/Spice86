@@ -115,6 +115,7 @@ public class CfgNodeFeeder {
                 }
                 if (newObservedTarget) {
                     InstructionsFeeder.ForgetScansThrough(transfer.Address);
+                    InstructionsFeeder.RetractContradictedRecordTargets(transfer);
                 }
                 return linked;
             }

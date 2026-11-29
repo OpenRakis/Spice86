@@ -1175,12 +1175,16 @@ internal static class AsmFixtureCatalog {
         }
         AsmRunSettings settings = new() { BinName = "speculative_record_array", MaxCycles = 0x8000 };
         if (arm == SpeculativeArm.Observed) {
-            return MemoryFixture(settings, expectedMemory)
-                .WithEngineAssertions(AsmScenarioEngineAssertions.SpeculativeRecordArrayNegativeSectionsKeepNoRecordHandler);
+            return MemoryFixture(settings, expectedMemory).WithEngineAssertions((scope, machine) => {
+                AsmScenarioEngineAssertions.SpeculativeRecordArrayNegativeSectionsKeepNoRecordHandler(scope, machine);
+                AsmScenarioEngineAssertions.SpeculativeRecordArrayN5RetractsContradictedRecordTarget(scope, machine);
+            });
         }
         settings = settings with { ConfigureMachine = SelectUnobservedArm, VariantName = "unobserved" };
-        return MemoryFixture(settings, expectedMemory)
-            .WithEngineAssertions(AsmScenarioEngineAssertions.SpeculativeRecordArrayNegativeSectionsKeepNoRecordHandler);
+        return MemoryFixture(settings, expectedMemory).WithEngineAssertions((scope, machine) => {
+            AsmScenarioEngineAssertions.SpeculativeRecordArrayNegativeSectionsKeepNoRecordHandler(scope, machine);
+            AsmScenarioEngineAssertions.SpeculativeRecordArrayN5RetractsContradictedRecordTarget(scope, machine);
+        });
     }
 
     /// <summary>Runs speculative_record_transitions: a chain of single-instruction

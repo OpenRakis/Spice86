@@ -4,6 +4,7 @@ using FluentAssertions;
 
 using Spice86.Core.Emulator.CPU.CfgCpu.Feeder;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
+using Spice86.Core.Emulator.CPU.Registers;
 using Spice86.Core.Emulator.LoadableFile;
 using Spice86.Shared.Emulator.Memory;
 using Spice86.Shared.Utils;
@@ -492,5 +493,117 @@ public sealed class SpeculativeExplorerCandidateTest : SpeculativeTestBase {
         int decoded = candidates.Count(c => NodeIndex.HasAddress(c.Target));
         decoded.Should().Be(32, "the per-site cap drops targets past 32 distinct ones");
         NodeIndex.HasAddress(candidates[32].Target).Should().BeFalse();
+    }
+
+    [Fact]
+    public void RetractKeepsATargetProposedByAnotherSource() {
+        // Arrange: a record list in memory holding two near targets, evaluated for the site.
+        // Target 0x50 is later proposed by PointerValue too; target 0x60 stays record-only.
+        SegmentedAddress siteAddress = new(0x200, 0x20);
+        SegmentedAddress sharedTarget = new(0x200, 0x50);
+        SegmentedAddress recordOnlyTarget = new(0x200, 0x60);
+        SegmentedAddress observedTarget = new(0x200, 0x70);
+        State.SegmentRegisters.UInt16[(uint)SegmentRegisterIndex.DsIndex] = 0x200;
+        uint recordsPhysical = MemoryUtils.ToPhysicalAddress(0x200, 0x100);
+        Memory.UInt16[recordsPhysical] = 0x50;
+        Memory.UInt16[recordsPhysical + 2] = 0x60;
+        WriteNop(sharedTarget);
+        WriteRet(new SegmentedAddress(0x200, 0x51));
+        WriteNop(recordOnlyTarget);
+        WriteRet(new SegmentedAddress(0x200, 0x61));
+        WriteNop(observedTarget);
+        WriteRet(new SegmentedAddress(0x200, 0x71));
+        RegisterImage();
+        CfgInstruction trigger = CreateTrigger();
+        CfgInstruction site = CreateObservedNode(siteAddress);
+        RecordArrayRecognizer.RecordArrayShape shape = new((int)SegmentRegisterIndex.DsIndex, 0, false,
+            [new RecordArrayRecognizer.RecordList(0x100, 2, 2, 0, 0)]);
+
+        // Act: the records propose both targets; PointerValue proposes the shared one again;
+        // then the site observes a target outside the records and the retraction runs.
+        _explorer.EvaluateRecordArray(site, shape, trigger);
+        _explorer.ExploreCandidates(trigger, [
+            new DiscoveryCandidate(sharedTarget, site, InstructionSuccessorType.Normal, ExploreSource.PointerValue)
+        ]);
+        CfgInstruction observed = CreateObservedNode(observedTarget);
+        NodeLinker.Link(InstructionSuccessorType.Normal, site, observed);
+        _explorer.RetractContradictedRecordTargets(site);
+
+        // Assert: the record-only target is taken back; the doubly-sourced one stays.
+        site.SuccessorsPerAddress.Should().NotContainKey(recordOnlyTarget,
+            "a target whose only source is the records is retracted once the observed target contradicts them");
+        site.SuccessorsPerAddress.Should().ContainKey(sharedTarget,
+            "a target another source also proposed is not the records' alone, so it stays");
+    }
+
+    [Fact]
+    public void RetractTakesBackALiveTargetTheRecordsWiredButNeverObserved() {
+        // Arrange: a record list holding one near target that is already live code. The records
+        // wire the edge speculatively while the site itself never executes it.
+        SegmentedAddress siteAddress = new(0x200, 0x20);
+        SegmentedAddress liveTargetAddress = new(0x200, 0x60);
+        SegmentedAddress observedTarget = new(0x200, 0x70);
+        State.SegmentRegisters.UInt16[(uint)SegmentRegisterIndex.DsIndex] = 0x200;
+        uint recordsPhysical = MemoryUtils.ToPhysicalAddress(0x200, 0x100);
+        Memory.UInt16[recordsPhysical] = 0x60;
+        WriteRet(new SegmentedAddress(0x200, 0x61));
+        WriteNop(observedTarget);
+        WriteRet(new SegmentedAddress(0x200, 0x71));
+        RegisterImage();
+        CfgInstruction trigger = CreateTrigger();
+        CfgInstruction site = CreateObservedNode(siteAddress);
+        CfgInstruction liveTarget = CreateObservedNode(liveTargetAddress);
+        RecordArrayRecognizer.RecordArrayShape shape = new((int)SegmentRegisterIndex.DsIndex, 0, false,
+            [new RecordArrayRecognizer.RecordList(0x100, 2, 1, 0, 0)]);
+
+        // Act: the records wire the live target, then the site observes a target outside the
+        // records and the retraction runs.
+        _explorer.EvaluateRecordArray(site, shape, trigger);
+        site.SpeculativelyWiredSuccessors.Should().Contain(liveTarget,
+            "an explorer-wired edge to live code is marked as not observed yet");
+        CfgInstruction observed = CreateObservedNode(observedTarget);
+        NodeLinker.Link(InstructionSuccessorType.Normal, site, observed);
+        _explorer.RetractContradictedRecordTargets(site);
+
+        // Assert: the edge is taken back even though the target is live; the node itself stays.
+        site.SuccessorsPerAddress.Should().NotContainKey(liveTargetAddress,
+            "the edge was never observed, so the retraction takes it back");
+        NodeIndex.HasAddress(liveTargetAddress).Should().BeTrue(
+            "a live node is never swept by the retraction");
+    }
+
+    [Fact]
+    public void RetractKeepsALiveTargetTheSiteObservedOnce() {
+        // Arrange: same shape as the live-target retraction, but the site really executes the
+        // record target once before the contradicting observation.
+        SegmentedAddress siteAddress = new(0x200, 0x20);
+        SegmentedAddress liveTargetAddress = new(0x200, 0x60);
+        SegmentedAddress observedTarget = new(0x200, 0x70);
+        State.SegmentRegisters.UInt16[(uint)SegmentRegisterIndex.DsIndex] = 0x200;
+        uint recordsPhysical = MemoryUtils.ToPhysicalAddress(0x200, 0x100);
+        Memory.UInt16[recordsPhysical] = 0x60;
+        WriteRet(new SegmentedAddress(0x200, 0x61));
+        WriteNop(observedTarget);
+        WriteRet(new SegmentedAddress(0x200, 0x71));
+        RegisterImage();
+        CfgInstruction trigger = CreateTrigger();
+        CfgInstruction site = CreateObservedNode(siteAddress);
+        CfgInstruction liveTarget = CreateObservedNode(liveTargetAddress);
+        RecordArrayRecognizer.RecordArrayShape shape = new((int)SegmentRegisterIndex.DsIndex, 0, false,
+            [new RecordArrayRecognizer.RecordList(0x100, 2, 1, 0, 0)]);
+
+        // Act: the records wire the live target; the site then observes that same edge once
+        // (the confirming link drops the speculative mark), then a contradicting target.
+        _explorer.EvaluateRecordArray(site, shape, trigger);
+        NodeLinker.Link(InstructionSuccessorType.Normal, site, liveTarget);
+        site.SpeculativelyWiredSuccessors.Should().NotContain(liveTarget,
+            "an observed execution of the edge confirms it and drops the speculative mark");
+        CfgInstruction observed = CreateObservedNode(observedTarget);
+        NodeLinker.Link(InstructionSuccessorType.Normal, site, observed);
+        _explorer.RetractContradictedRecordTargets(site);
+
+        // Assert: the confirmed edge stays.
+        site.SuccessorsPerAddress.Should().ContainKey(liveTargetAddress,
+            "an edge the site really observed once is confirmed and never retracted");
     }
 }
