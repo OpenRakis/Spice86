@@ -7,6 +7,7 @@ using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Operations;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Value;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Value.Constant;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Visitor;
+using Spice86.Core.Emulator.CPU.CfgCpu.ControlFlowGraph;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 using Spice86.Core.Emulator.CPU.Registers;
 using Spice86.Shared.Emulator.Memory;
@@ -32,8 +33,8 @@ internal enum CallDistance {
 /// pops of registers, segment registers and immediates, <c>sub/add sp,imm</c>, the
 /// <c>push bp; mov bp,sp ... mov sp,bp; pop bp</c> frame and <c>leave</c>; any other write to BP
 /// closes the tracked frame. The scan refuses on
-/// any other SP write (detected through <see cref="RegisterWriteSet"/>), any indirect transfer,
-/// any call or int the caller does not already know to return, any write through
+/// any other SP write (detected through <see cref="RegisterWriteSet"/>), an indirect transfer
+/// with no known target, any call or int the caller does not already know to return, any write through
 /// <c>SS:[BP+n]</c>/<c>SS:[SP+n]</c> that may hit the return address, any statement shape it
 /// and any subgraph over <see cref="MaxNodes"/> nodes. Statements of any other shape
 /// (comparisons and tests, arithmetic, string and port I/O, helper calls) carry no stack
@@ -64,7 +65,8 @@ internal sealed class CalleeReturnScanner {
     /// <c>mixed return distances</c>, <c>call to a callee not known to return</c>,
     /// <c>indirect transfer</c>, <c>over 512 nodes</c>; an incomplete scan names the missing
     /// address in its reason, for example <c>missing node at 017E:1234</c>.</summary>
-    public sealed record ScanResult(Outcome Outcome, SegmentedAddress? At, string? Reason);
+    public sealed record ScanResult(Outcome Outcome, SegmentedAddress? At, string? Reason,
+        SegmentedAddress? BlockedOn = null);
 
     private readonly CfgNodeIndex _nodeIndex;
 
@@ -78,9 +80,10 @@ internal sealed class CalleeReturnScanner {
     /// to return (CFG evidence, emulator handler or an earlier proof); its continuation is then
     /// followed at <see cref="CfgInstruction.NextInMemoryAddress32"/>.
     /// </summary>
-    public ScanResult Scan(SegmentedAddress calleeEntry, Func<CfgInstruction, bool> callMayReturn) {
+    public ScanResult Scan(SegmentedAddress calleeEntry, Func<CfgInstruction, bool> callMayReturn,
+        Func<CfgInstruction, SegmentedAddress, bool> targetMayReturn) {
         CallDistance? endings = null;
-        WalkStatus status = WalkCallee(calleeEntry, new StackPath(0, null), callMayReturn,
+        WalkStatus status = WalkCallee(calleeEntry, new StackPath(0, null), callMayReturn, targetMayReturn,
             (CfgInstruction node, ref StackPath state, out string? refusal) => {
                 if (node.IsCall) {
                     // A call stepped over at its continuation is balanced by construction.
@@ -107,12 +110,12 @@ internal sealed class CalleeReturnScanner {
                 refusal = null;
                 return true;
             },
-            out SegmentedAddress? failureAt, out string? failureReason);
+            out SegmentedAddress? failureAt, out string? failureReason, out SegmentedAddress? blockedOn);
         if (status == WalkStatus.Incomplete) {
             return new ScanResult(Outcome.Incomplete, null, failureReason);
         }
         if (status == WalkStatus.Refused) {
-            return new ScanResult(Outcome.Refused, failureAt, failureReason);
+            return new ScanResult(Outcome.Refused, failureAt, failureReason, blockedOn);
         }
         return endings switch {
             CallDistance.Near => new ScanResult(Outcome.Near, null, null),
@@ -131,9 +134,10 @@ internal sealed class CalleeReturnScanner {
     /// register. Returns false when the callee is not fully decoded or a path fails the rule.
     /// </summary>
     public bool TryScanReturnValueMask(SegmentedAddress calleeEntry, int registerIndex,
-        Func<CfgInstruction, bool> callMayReturn, out ushort mask) {
+        Func<CfgInstruction, bool> callMayReturn,
+        Func<CfgInstruction, SegmentedAddress, bool> targetMayReturn, out ushort mask) {
         int best = -1;
-        WalkStatus status = WalkCallee(calleeEntry, new MaskPath(-1), callMayReturn,
+        WalkStatus status = WalkCallee(calleeEntry, new MaskPath(-1), callMayReturn, targetMayReturn,
             (CfgInstruction node, ref MaskPath state, out string? refusal) => {
                 refusal = null;
                 if (node.IsCall) {
@@ -160,7 +164,7 @@ internal sealed class CalleeReturnScanner {
                 refusal = null;
                 return true;
             },
-            out _, out _);
+            out _, out _, out _);
         if (status != WalkStatus.Complete || best < 0) {
             mask = 0;
             return false;
@@ -199,12 +203,15 @@ internal sealed class CalleeReturnScanner {
         SegmentedAddress calleeEntry,
         TState initialState,
         Func<CfgInstruction, bool> callMayReturn,
+        Func<CfgInstruction, SegmentedAddress, bool> targetMayReturn,
         PlainInstructionEffect<TState> plainEffect,
         ReturnReached<TState> returnReached,
         out SegmentedAddress? failureAt,
-        out string? failureReason) where TState : notnull {
+        out string? failureReason,
+        out SegmentedAddress? blockedOn) where TState : notnull {
         failureAt = null;
         failureReason = null;
+        blockedOn = null;
         HashSet<(CfgInstruction, TState)> visited = new();
         HashSet<CfgInstruction> nodes = new();
         Stack<(CfgInstruction Node, TState State)> work = new();
@@ -227,12 +234,14 @@ internal sealed class CalleeReturnScanner {
                 failureReason = $"over {MaxNodes} nodes";
                 return WalkStatus.Refused;
             }
-            FlowKind flow = ClassifyFlow(node, callMayReturn,
+            FlowKind flow = ClassifyFlow(node, callMayReturn, targetMayReturn,
                 out CallDistance end, out SegmentedAddress? continuation,
-                out List<SegmentedAddress>? successors, out string? refusalReason);
+                out List<SegmentedAddress>? successors, out string? refusalReason,
+                out SegmentedAddress? flowBlockedOn);
             if (flow == FlowKind.Refuse) {
                 failureAt = node.Address;
                 failureReason = refusalReason;
+                blockedOn = flowBlockedOn;
                 return WalkStatus.Refused;
             }
             if (flow == FlowKind.Return) {
@@ -302,12 +311,15 @@ internal sealed class CalleeReturnScanner {
     /// unrecognized terminators refuse.
     /// </summary>
     private static FlowKind ClassifyFlow(CfgInstruction node, Func<CfgInstruction, bool> callMayReturn,
+        Func<CfgInstruction, SegmentedAddress, bool> targetMayReturn,
         out CallDistance end, out SegmentedAddress? continuation,
-        out List<SegmentedAddress>? successors, out string? refusalReason) {
+        out List<SegmentedAddress>? successors, out string? refusalReason,
+        out SegmentedAddress? blockedOn) {
         end = default;
         continuation = null;
         successors = null;
         refusalReason = null;
+        blockedOn = null;
         if (node.IsInvalid || node.ExecutionAst is null) {
             refusalReason = "invalid node";
             return FlowKind.Refuse;
@@ -333,26 +345,54 @@ internal sealed class CalleeReturnScanner {
                 refusalReason = "unhandled terminator shape";
                 return FlowKind.Refuse;
             }
-            // Indirect calls carry no static successor; a call or int to a callee not
-            // known to return cannot be proven either.
-            if (last is not InterruptCallNode && node.StaticSuccessorAddresses.Count == 0) {
-                refusalReason = "indirect transfer";
+            if (last is InterruptCallNode) {
+                if (!callMayReturn(node)) {
+                    refusalReason = "call to a callee not known to return";
+                    return FlowKind.Refuse;
+                }
+                continuation = node.NextInMemoryAddress32.ToSegmentedAddress();
+                return FlowKind.StepOverCall;
+            }
+            if (node.StaticSuccessorAddresses.Count > 0) {
+                if (!callMayReturn(node)) {
+                    refusalReason = "call to a callee not known to return";
+                    blockedOn = node.StaticSuccessorAddresses[0];
+                    return FlowKind.Refuse;
+                }
+                continuation = node.NextInMemoryAddress32.ToSegmentedAddress();
+                return FlowKind.StepOverCall;
+            }
+            List<SegmentedAddress> callTargets = KnownNormalTargets(node);
+            if (callTargets.Count == 0) {
+                refusalReason = "indirect transfer with no known target";
                 return FlowKind.Refuse;
             }
-            if (!callMayReturn(node)) {
-                refusalReason = "call to a callee not known to return";
-                return FlowKind.Refuse;
+            foreach (SegmentedAddress target in callTargets) {
+                if (!targetMayReturn(node, target)) {
+                    refusalReason = "call to a callee not known to return";
+                    blockedOn = target;
+                    return FlowKind.Refuse;
+                }
             }
             continuation = node.NextInMemoryAddress32.ToSegmentedAddress();
             return FlowKind.StepOverCall;
         }
         if (node.IsJump) {
-            if (last is JumpFarNode || node.StaticSuccessorAddresses.Count == 0) {
-                // A far jump leaves the callee; an indirect one cannot be proven to come back.
+            if (last is JumpFarNode) {
+                // A far jump leaves the callee.
                 refusalReason = "indirect transfer";
                 return FlowKind.Refuse;
             }
-            successors = [..node.StaticSuccessorAddresses];
+            if (node.StaticSuccessorAddresses.Count > 0) {
+                successors = [..node.StaticSuccessorAddresses];
+                return FlowKind.Branch;
+            }
+            List<SegmentedAddress> jumpTargets = KnownNormalTargets(node);
+            if (jumpTargets.Count == 0) {
+                refusalReason = "indirect transfer with no known target";
+                return FlowKind.Refuse;
+            }
+            successors = jumpTargets;
             return FlowKind.Branch;
         }
         if (node.StaticSuccessorAddresses.Count == 0) {
@@ -362,6 +402,15 @@ internal sealed class CalleeReturnScanner {
         }
         successors = [..node.StaticSuccessorAddresses];
         return FlowKind.Plain;
+    }
+
+    /// <summary>The distinct addresses of the current Normal successors, in address order.
+    /// CallToReturn continuations are never targets of the transfer itself.</summary>
+    private static List<SegmentedAddress> KnownNormalTargets(CfgInstruction node) {
+        if (!node.SuccessorsPerType.TryGetValue(InstructionSuccessorType.Normal, out ISet<ICfgNode>? targets)) {
+            return [];
+        }
+        return targets.Select(target => target.Address).Distinct().Order().ToList();
     }
 
     /// <summary>

@@ -872,7 +872,7 @@ internal class SwitchTableRecognizer {
             return false;
         }
         return new CalleeReturnScanner(nodeIndex).TryScanReturnValueMask(
-            call.StaticSuccessorAddresses[0], (int)RegisterIndex.AxIndex, _ => true, out mask);
+            call.StaticSuccessorAddresses[0], (int)RegisterIndex.AxIndex, _ => true, (_, _) => true, out mask);
     }
 
     /// <summary>The mask when <paramref name="node"/> is exactly <c>and R,mask</c> on the 16-bit

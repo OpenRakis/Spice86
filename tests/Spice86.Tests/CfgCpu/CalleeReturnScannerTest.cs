@@ -1,6 +1,9 @@
 namespace Spice86.Tests.CfgCpu;
 
+using Spice86.Core.Emulator.CPU.CfgCpu.ControlFlowGraph;
 using Spice86.Core.Emulator.CPU.CfgCpu.Feeder;
+using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
+using Spice86.Shared.Emulator.Memory;
 
 using Xunit;
 
@@ -9,8 +12,24 @@ using Xunit;
 /// restores the stack only while BP still holds the frame.
 /// </summary>
 public class CalleeReturnScannerTest : SpeculativeTestBase {
-    private CalleeReturnScanner.Outcome Scan(ushort entry) =>
-        new CalleeReturnScanner(NodeIndex).Scan(At(entry), _ => true).Outcome;
+    private CalleeReturnScanner.ScanResult ScanDetailed(ushort entry,
+        Func<CfgInstruction, bool>? callMayReturn = null,
+        Func<CfgInstruction, SegmentedAddress, bool>? targetMayReturn = null) =>
+        new CalleeReturnScanner(NodeIndex).Scan(At(entry),
+            callMayReturn ?? (_ => true),
+            targetMayReturn ?? ((_, _) => true));
+
+    private CalleeReturnScanner.Outcome Scan(ushort entry) => ScanDetailed(entry).Outcome;
+
+    private static void WireNormalEdge(CfgInstruction from,
+        CfgInstruction to) {
+        WireEdge(from, to);
+        if (!from.SuccessorsPerType.TryGetValue(InstructionSuccessorType.Normal, out ISet<ICfgNode>? targets)) {
+            targets = new HashSet<ICfgNode>();
+            from.SuccessorsPerType[InstructionSuccessorType.Normal] = targets;
+        }
+        targets.Add(to);
+    }
 
     [Fact]
     public void FrameRestoredFromBpReturnsBalanced() {
@@ -82,6 +101,7 @@ public class CalleeReturnScannerTest : SpeculativeTestBase {
         DecodeRoutine(0x100, 0xF6, 0xF1, 0xB4, 0x03, 0xC3);
         Assert.Equal(CalleeReturnScanner.Outcome.Near, Scan(0x100));
     }
+
     [Fact]
     public void AamThenRetReturnsBalanced() {
         // aam; ret - the division-error throw writes no register
@@ -89,4 +109,78 @@ public class CalleeReturnScannerTest : SpeculativeTestBase {
         Assert.Equal(CalleeReturnScanner.Outcome.Near, Scan(0x100));
     }
 
+    [Fact]
+    public void IndirectJumpFollowsEveryKnownTarget() {
+        // jmp bx, with two known targets that both end in ret
+        List<CfgInstruction> jump = DecodeRoutine(0x100, 0xFF, 0xE3);
+        CfgInstruction target1 = DecodeRoutine(0x200, 0xC3)[0];
+        CfgInstruction target2 = DecodeRoutine(0x201, 0xC3)[0];
+        WireNormalEdge(jump[0], target1);
+        WireNormalEdge(jump[0], target2);
+
+        Assert.Equal(CalleeReturnScanner.Outcome.Near, Scan(0x100));
+    }
+
+    [Fact]
+    public void IndirectJumpWithNoKnownTargetIsRefused() {
+        DecodeRoutine(0x100, 0xFF, 0xE3);
+
+        CalleeReturnScanner.ScanResult result = ScanDetailed(0x100);
+
+        Assert.Equal(CalleeReturnScanner.Outcome.Refused, result.Outcome);
+        Assert.Equal("indirect transfer with no known target", result.Reason);
+    }
+
+    [Fact]
+    public void IndirectJumpRefusesWhenOneTargetIsUnbalanced() {
+        List<CfgInstruction> jump = DecodeRoutine(0x100, 0xFF, 0xE3);
+        CfgInstruction balanced = DecodeRoutine(0x200, 0xC3)[0];
+        CfgInstruction unbalanced = DecodeRoutine(0x201, 0x50, 0xC3)[0];
+        WireNormalEdge(jump[0], balanced);
+        WireNormalEdge(jump[0], unbalanced);
+
+        CalleeReturnScanner.ScanResult result = ScanDetailed(0x100);
+
+        Assert.Equal(CalleeReturnScanner.Outcome.Refused, result.Outcome);
+        Assert.Equal("unbalanced path (+2)", result.Reason);
+    }
+
+    [Fact]
+    public void IndirectCallStepsOverWhenEveryKnownTargetReturns() {
+        // call bp; ret, with two known targets that both end in ret
+        List<CfgInstruction> routine = DecodeRoutine(0x100, 0xFF, 0xD5, 0xC3);
+        CfgInstruction target1 = DecodeRoutine(0x200, 0xC3)[0];
+        CfgInstruction target2 = DecodeRoutine(0x201, 0xC3)[0];
+        WireNormalEdge(routine[0], target1);
+        WireNormalEdge(routine[0], target2);
+
+        Assert.Equal(CalleeReturnScanner.Outcome.Near, Scan(0x100));
+    }
+
+    [Fact]
+    public void IndirectCallIsBlockedOnTheFirstTargetNotKnownToReturn() {
+        List<CfgInstruction> routine = DecodeRoutine(0x100, 0xFF, 0xD5, 0xC3);
+        CfgInstruction target1 = DecodeRoutine(0x200, 0xC3)[0];
+        CfgInstruction target2 = DecodeRoutine(0x201, 0xC3)[0];
+        WireNormalEdge(routine[0], target1);
+        WireNormalEdge(routine[0], target2);
+
+        CalleeReturnScanner.ScanResult result = ScanDetailed(0x100,
+            targetMayReturn: (_, target) => target != At(0x201));
+
+        Assert.Equal(CalleeReturnScanner.Outcome.Refused, result.Outcome);
+        Assert.Equal(At(0x201), result.BlockedOn);
+    }
+
+    [Fact]
+    public void DirectNestedCallIsBlockedOnItsCallee() {
+        // call 0x0200; ret
+        DecodeRoutine(0x100, 0xE8, 0xFD, 0x00, 0xC3);
+        DecodeRoutine(0x200, 0xC3);
+
+        CalleeReturnScanner.ScanResult result = ScanDetailed(0x100, callMayReturn: _ => false);
+
+        Assert.Equal(CalleeReturnScanner.Outcome.Refused, result.Outcome);
+        Assert.Equal(At(0x200), result.BlockedOn);
+    }
 }

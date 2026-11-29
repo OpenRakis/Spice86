@@ -489,10 +489,10 @@ cmpneg.spec	program	0	0	0	0	0	5	5	0	0	0	0	0	84	1	-
 cmpneg.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
 commit_file_buffers.a20.ivt.spec	program	0	0	0	1	15	16	14	3	20	21	7	0	78	5	StringServiceCalls>=1 serviceCalls.Dos>=13
 commit_file_buffers.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	138	1	-
-compiled_compiler_idioms.ivt.spec	program	1	0	0	0	2420	1449	910	279	891	629	119	0	4308	249	serviceCalls.Dos>=7
-compiled_compiler_idioms.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	298	1	-
-compiled_compiler_idioms.ivt.spec.sav	program	1	0	0	0	2391	1417	911	280	894	631	121	0	4306	249	serviceCalls.Dos>=7
-compiled_compiler_idioms.ivt.spec.sav	support	0	0	0	0	9	0	0	5	10	6	0	0	298	1	-
+compiled_compiler_idioms.ivt.spec	program	1	0	0	0	2588	1558	953	289	915	659	124	0	4574	260	serviceCalls.Dos>=7
+compiled_compiler_idioms.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	302	1	-
+compiled_compiler_idioms.ivt.spec.sav	program	1	0	0	0	2559	1524	954	290	918	661	126	0	4572	260	serviceCalls.Dos>=7
+compiled_compiler_idioms.ivt.spec.sav	support	0	0	0	0	9	0	0	5	10	6	0	0	302	1	-
 console_ah01_read_key.pit.ivt.spec	program	1	0	0	0	2	6	6	0	0	0	0	0	16	2	serviceCalls.Dos>=1
 console_ah01_read_key.pit.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	138	1	-
 console_ah02_ctrl_c_break.pit.ivt.spec	program	1	0	0	0	0	9	9	0	0	0	0	0	21	2	-
