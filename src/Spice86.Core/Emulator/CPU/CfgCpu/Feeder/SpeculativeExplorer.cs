@@ -421,7 +421,7 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
             RecordArrayRecognizer.WalkDiagnostics? diagnostics = !alreadyLogged ? new() : null;
             RecordArrayRecognizer.RecordArrayShape? shape =
                 _recordArrayRecognizer.Recognize(transfer, diagnostics);
-            if (shape is null && !alreadyLogged && diagnostics is not null) {
+            if (shape is null && diagnostics is not null) {
                 _recordArrayReportLines[transfer.Address] = RenderRecordArrayWalk(transfer, diagnostics, switchResult);
             }
             if (shape is not null) {
