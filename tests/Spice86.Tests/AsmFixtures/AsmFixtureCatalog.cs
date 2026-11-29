@@ -942,13 +942,17 @@ internal static class AsmFixtureCatalog {
     /// <summary>Runs speculative_switch_table on the observed (index 0) or unobserved (index 2)
     /// path: the unobserved markers live in switch-table entries discovered speculatively.</summary>
     public static AsmFixture SpeculativeSwitchTable(SpeculativeArm arm) {
-        byte[] expectedMemory = new byte[0x411];
+        byte[] expectedMemory = new byte[0x415];
         expectedMemory[0x400] = 0x01;
         expectedMemory[0x401] = arm == SpeculativeArm.Unobserved ? (byte)0x11 : (byte)0xDD;
         expectedMemory[0x402] = arm == SpeculativeArm.Unobserved ? (byte)0x22 : (byte)0xDD;
         expectedMemory[0x403] = arm == SpeculativeArm.Unobserved ? (byte)0x33 : (byte)0xDD;
         expectedMemory[0x404] = arm == SpeculativeArm.Unobserved ? (byte)0x44 : (byte)0xDD;
         expectedMemory[0x405] = arm == SpeculativeArm.Unobserved ? (byte)0x55 : (byte)0xDD;
+        expectedMemory[0x411] = arm == SpeculativeArm.Unobserved ? (byte)0x1A : (byte)0xDD;
+        expectedMemory[0x412] = arm == SpeculativeArm.Unobserved ? (byte)0x1B : (byte)0xDD;
+        expectedMemory[0x413] = arm == SpeculativeArm.Unobserved ? (byte)0x1C : (byte)0xDD;
+        expectedMemory[0x414] = arm == SpeculativeArm.Unobserved ? (byte)0x1D : (byte)0xDD;
         expectedMemory[0x406] = arm == SpeculativeArm.Unobserved ? (byte)0x77 : (byte)0xE8;
         expectedMemory[0x407] = 0xAA;
         expectedMemory[0x408] = arm == SpeculativeArm.Unobserved ? (byte)0x66 : (byte)0x01;

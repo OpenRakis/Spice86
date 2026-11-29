@@ -115,6 +115,9 @@ internal class SwitchTableRecognizer {
         bool byteWidth = false;
         int scale = 1;
         int bias = 0;
+        int pendingBaseRegister = -1;
+        int pendingBaseScale = 0;
+        bool zeroTestOnPath = false;
         Dictionary<int, IndexBound> pendingBounds = new();
         CfgInstruction? lastJump = null;
         GuardCondition? lastJumpCondition = null;
@@ -129,7 +132,23 @@ internal class SwitchTableRecognizer {
             // right after it is the element iterated just before it.
             CfgInstruction previousForward = afterJump;
             afterJump = node;
-            if (TryMatchConditionalJump(node, out GuardCondition condition)) {
+            if (node.DisplayAst is InstructionNode {
+                    Operation: InstructionOperation.JE_SHORT or InstructionOperation.JE_NEAR }) {
+                bool zeroFallthroughReaches = node.NextInMemoryAddress32.ToSegmentedAddress()
+                    .Equals(previousForward.Address);
+                bool zeroTakenReaches = node.StaticSuccessorAddresses.Count > 0
+                    && node.StaticSuccessorAddresses[0].Equals(previousForward.Address);
+                if (zeroFallthroughReaches && !zeroTakenReaches) {
+                    // je/jz whose taken edge leaves the switch: the value it tests is nonzero
+                    // on the path to the transfer. Consumed by an upstream `and v,mask` as a
+                    // lower bound of 1.
+                    zeroTestOnPath = true;
+                } else {
+                    lastJump = node;
+                    lastJumpCondition = null;
+                    jumpAfter = previousForward;
+                }
+            } else if (TryMatchConditionalJump(node, out GuardCondition condition)) {
                 lastJump = node;
                 lastJumpCondition = condition;
                 jumpAfter = previousForward;
@@ -150,7 +169,9 @@ internal class SwitchTableRecognizer {
                 continue;
             }
             if (TryMatchAnd(node, out int masked, out bool maskedByte, out ushort mask)) {
-                MergeBound(pendingBounds, BoundKey(masked, maskedByte), new IndexBound(null, mask));
+                MergeBound(pendingBounds, BoundKey(masked, maskedByte),
+                    new IndexBound(zeroTestOnPath ? 1 : null, mask));
+                zeroTestOnPath = false;
                 continue;
             }
             if (PushedAddressMatcher.TouchesStack(node)) {
@@ -161,14 +182,28 @@ internal class SwitchTableRecognizer {
                 continue;
             }
             ushort writes = RegisterWriteSet.MayWrite(node);
+            if (pendingBaseRegister >= 0 && (writes & (1 << pendingBaseRegister)) != 0) {
+                // The base register of an `add B,R` step must be fed by `mov B,imm` here;
+                // any other write to it makes the table base unknowable.
+                if (node.DisplayAst is InstructionNode {
+                        Operation: InstructionOperation.MOV, Parameters: [var baseTarget, var baseSource] }
+                    && AsRegister(baseTarget) is { RegisterIndex: var baseWritten, DataType.BitWidth: BitWidth.WORD_16 }
+                    && baseWritten == pendingBaseRegister
+                    && AsConstant(baseSource) is ulong baseImmediate) {
+                    bias += pendingBaseScale * (int)baseImmediate;
+                    pendingBaseRegister = -1;
+                    continue;
+                }
+                return new SwitchResult(null, node, UnhandledStep);
+            }
             if ((writes & (1 << TrackedParent(tracked, byteWidth))) == 0) {
                 // A write to another register erases its recorded bound: it cannot be related to
                 // the value the bound describes.
                 ClearBounds(pendingBounds, writes);
                 continue;
             }
-            if (!ApplyTransform(node, pendingBounds, ref tracked, ref byteWidth, ref scale, ref bias,
-                    ref cbwWidened)) {
+            if (!ApplyTransform(node, chain, chainIndex, pendingBounds, ref tracked, ref byteWidth,
+                    ref scale, ref bias, ref cbwWidened, ref pendingBaseRegister, ref pendingBaseScale)) {
                 // An unhandled write to the tracked register ends the walk: when a bound on the
                 // value at the compare was already found it still enumerates every index the
                 // transfer can take; without one there is no bound at all.
@@ -177,6 +212,9 @@ internal class SwitchTableRecognizer {
                 }
                 break;
             }
+        }
+        if (pendingBaseRegister >= 0) {
+            return new SwitchResult(null, null, NoBoundFound);
         }
         if (!pendingBounds.TryGetValue(BoundKey(tracked, byteWidth), out IndexBound bound)
             || bound.Hi is not long high || high > ushort.MaxValue
@@ -302,8 +340,10 @@ internal class SwitchTableRecognizer {
     /// <summary>Applies one accepted transformation to the tracked register and carries a bound
     /// recorded on it through the transform. Returns false when the instruction writes the
     /// tracked register in a way that is not an accepted step.</summary>
-    private static bool ApplyTransform(CfgInstruction node, Dictionary<int, IndexBound> pendingBounds,
-        ref int tracked, ref bool byteWidth, ref int scale, ref int bias, ref bool cbwWidened) {
+    private static bool ApplyTransform(CfgInstruction node, List<CfgInstruction> chain, int chainIndex,
+        Dictionary<int, IndexBound> pendingBounds,
+        ref int tracked, ref bool byteWidth, ref int scale, ref int bias, ref bool cbwWidened,
+        ref int pendingBaseRegister, ref int pendingBaseScale) {
         if (node.DisplayAst is not InstructionNode { Parameters: var parameters } display) {
             return false;
         }
@@ -383,8 +423,57 @@ internal class SwitchTableRecognizer {
                                 bound.Hi - (long)immediate));
                         return true;
                     }
+                    if (AsRegister(parameters[1]) is { DataType.BitWidth: var otherWidth, RegisterIndex: var source }
+                        && otherWidth == Width(byteWidth) && source != tracked) {
+                        // add B,R (or add R,B): one operand is the constant table base fed by
+                        // `mov B,imm` upstream, the other is the variable index. A bound recorded
+                        // on the post-add value cannot be re-expressed without knowing the
+                        // immediate yet, so the step refuses when one exists.
+                        if (pendingBounds.ContainsKey(BoundKey(tracked, byteWidth))) {
+                            return false;
+                        }
+                        int parentTracked = TrackedParent(tracked, byteWidth);
+                        int parentOther = TrackedParent(source, byteWidth);
+                        // add B,R: the destination's pre-add value is the constant base when its
+                        // first upstream write is mov B,imm; the variable index moves to the
+                        // source register. Writes to the source upstream are the variable's own
+                        // computation and do not decide the form.
+                        int destinationWriter = FirstUpstreamWriterPosition(chain, chainIndex + 1, parentTracked);
+                        if (destinationWriter >= 0
+                            && IsMovImmediateTo(chain[destinationWriter], parentTracked)) {
+                            pendingBaseRegister = parentTracked;
+                            pendingBaseScale = scale;
+                            tracked = source;
+                            return true;
+                        }
+                        // add R,B: the source is the constant base fed by mov B,imm; the tracked
+                        // destination stays the variable.
+                        int sourceWriter = FirstUpstreamWriterPosition(chain, chainIndex + 1, parentOther);
+                        if (sourceWriter >= 0
+                            && IsMovImmediateTo(chain[sourceWriter], parentOther)) {
+                            pendingBaseRegister = parentOther;
+                            pendingBaseScale = scale;
+                            return true;
+                        }
+                        return false;
+                    }
                     return false;
                 }
+            case InstructionOperation.INC or InstructionOperation.DEC
+                when parameters.Length == 1
+                     && AsRegister(parameters[0]) is { DataType.BitWidth: var w, RegisterIndex: var i }
+                     && w == Width(byteWidth) && i == tracked: {
+                int delta = display.Operation == InstructionOperation.INC ? 1 : -1;
+                bias += scale * delta;
+                AdjustBound(pendingBounds, BoundKey(tracked, byteWidth),
+                    bound => new IndexBound(bound.Lo - delta, bound.Hi - delta));
+                return true;
+            }
+            case InstructionOperation.MUL
+                when parameters.Length == 1
+                     && AsRegister(parameters[0]) is { DataType.BitWidth: var mulWidth, RegisterIndex: var mulRegister }:
+                return ApplyMul(chain, chainIndex, pendingBounds, ref tracked, ref byteWidth,
+                    ref scale, mulWidth, mulRegister);
             case InstructionOperation.XOR
                 when parameters.Length == 2 && !byteWidth && tracked <= 3
                      && AsRegister(parameters[0]) is { DataType.BitWidth: BitWidth.BYTE_8, RegisterIndex: var a }
@@ -403,6 +492,76 @@ internal class SwitchTableRecognizer {
             default:
                 return false;
         }
+    }
+
+    /// <summary>Position in <paramref name="chain"/> of the first instruction writing register
+    /// <paramref name="parent"/> at or after <paramref name="start"/>, or -1 when nothing writes
+    /// it before the chain ends.</summary>
+    private static int FirstUpstreamWriterPosition(List<CfgInstruction> chain, int start, int parent) {
+        for (int position = start; position < chain.Count; position++) {
+            if ((RegisterWriteSet.MayWrite(chain[position]) & (1 << parent)) != 0) {
+                return position;
+            }
+        }
+        return -1;
+    }
+
+    /// <summary>True when <paramref name="node"/> is <c>mov r16,imm</c> writing the given parent
+    /// register: the only setter that makes a register a constant table base.</summary>
+    private static bool IsMovImmediateTo(CfgInstruction node, int parent) =>
+        node.DisplayAst is InstructionNode {
+            Operation: InstructionOperation.MOV, Parameters: [var target, var source] }
+        && AsRegister(target) is { RegisterIndex: var written, DataType.BitWidth: BitWidth.WORD_16 }
+        && written == parent
+        && AsConstant(source) is not null;
+
+    /// <summary>Tracks a constant-times-operand multiplication: <c>mov AL,imm; mul r8</c> (or
+    /// <c>mov AX,imm; mul r16</c> when DX stays unused after it) re-tracks the operand and folds
+    /// the multiplier into the scale. Refuses when the tracked value is not the AX product or the
+    /// multiplier is not the immediate written by the instruction just before.</summary>
+    private static bool ApplyMul(List<CfgInstruction> chain, int chainIndex,
+        Dictionary<int, IndexBound> pendingBounds, ref int tracked, ref bool byteWidth,
+        ref int scale, BitWidth mulWidth, int mulRegister) {
+        bool byteMul = mulWidth == BitWidth.BYTE_8;
+        if (tracked != 0 || byteWidth) {
+            return false;
+        }
+        if (!byteMul && DxUsedAfterMul(chain, chainIndex)) {
+            return false;
+        }
+        if (chainIndex + 1 >= chain.Count
+            || chain[chainIndex + 1].DisplayAst is not InstructionNode {
+                Operation: InstructionOperation.MOV, Parameters: [var mulTarget, var mulSource] }
+            || AsRegister(mulTarget) is not { RegisterIndex: 0, DataType.BitWidth: var targetWidth }
+            || targetWidth != (byteMul ? BitWidth.BYTE_8 : BitWidth.WORD_16)
+            || AsConstant(mulSource) is not ulong multiplier
+            || multiplier is 0 or > ushort.MaxValue) {
+            return false;
+        }
+        scale *= (int)multiplier;
+        if (pendingBounds.Remove(BoundKey(0, false), out IndexBound productBound)) {
+            MergeBound(pendingBounds, BoundKey(mulRegister, byteMul),
+                ScaleBound(productBound, (long)multiplier));
+        }
+        tracked = mulRegister;
+        byteWidth = byteMul;
+        return true;
+    }
+
+    /// <summary>Conservative DX liveness scan for a word multiply: any mention of DX or DH in the
+    /// instructions between the transfer and the mul means DX:AX may matter as a pair.</summary>
+    private static bool DxUsedAfterMul(List<CfgInstruction> chain, int chainIndex) {
+        for (int position = 0; position < chainIndex; position++) {
+            if (chain[position].DisplayAst is not InstructionNode { Parameters: var parameters }) {
+                continue;
+            }
+            foreach (IVisitableAstNode parameter in parameters) {
+                if (AsRegister(parameter) is { RegisterIndex: var index } && index is 2 or 6) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static void MoveBound(Dictionary<int, IndexBound> pendingBounds, int from, int to) {

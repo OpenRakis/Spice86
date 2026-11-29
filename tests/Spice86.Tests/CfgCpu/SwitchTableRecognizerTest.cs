@@ -108,13 +108,13 @@ public class SwitchTableRecognizerTest : SpeculativeTestBase {
 
     [Fact]
     public void RefusesForeignWriteToTrackedRegister() {
-        // cmp ax,2 ; ja ; mov bx,ax ; inc bx ; shl bx,1 ; jmp
-        // inc writes the tracked index register and is not an accepted transformation.
+        // cmp ax,2 ; ja ; mov bx,ax ; not bx ; shl bx,1 ; jmp
+        // not writes the tracked index register and is not an accepted transformation.
         CfgInstruction transfer = Chain(0x100,
             0x83, 0xF8, 0x02,
             0x77, 0x07,
             0x89, 0xC3,
-            0x43,
+            0xF7, 0xD3,
             0xD1, 0xE3,
             0x2E, 0xFF, 0xA7, 0x24, 0x0E);
         Assert.Null(new SwitchTableRecognizer().Recognize(transfer));
@@ -318,6 +318,156 @@ public class SwitchTableRecognizerTest : SpeculativeTestBase {
             0x76, 0x00,
             0x26, 0xFF, 0xA4, 0x24, 0x0E);
         Assert.Null(new SwitchTableRecognizer().Recognize(transfer));
+    }
+
+    [Fact]
+    public void RecognizesRegisterBaseAddWithMovImm() {
+        // cmp ax,7 ; ja +7 ; shl ax,1 ; mov bx,0x0200 ; add bx,ax ; jmp [cs:bx]
+        // bx before the add is the constant base 0x0200; the variable index is ax scaled by 2.
+        CfgInstruction transfer = Chain(0x100,
+            0x83, 0xF8, 0x07,
+            0x77, 0x07,
+            0xD1, 0xE0,
+            0xBB, 0x00, 0x02,
+            0x01, 0xC3,
+            0x2E, 0xFF, 0x17);
+        SwitchTableRecognizer.TableShape? shape = new SwitchTableRecognizer().Recognize(transfer);
+        Assert.NotNull(shape);
+        Assert.Equal(7, shape.Bound);
+        Assert.Equal(2, shape.Step);
+        Assert.Equal(0x0200, shape.BaseOffset);
+    }
+
+    [Fact]
+    public void RefusesRegisterBaseAddWithUnknownBase() {
+        // cmp ax,7 ; ja +5 ; shl ax,1 ; add bx,ax ; jmp [cs:bx]
+        // bx is never written by mov bx,imm upstream: the table base is unknowable.
+        CfgInstruction transfer = Chain(0x100,
+            0x83, 0xF8, 0x07,
+            0x77, 0x05,
+            0xD1, 0xE0,
+            0x01, 0xC3,
+            0x2E, 0xFF, 0x17);
+        Assert.Null(new SwitchTableRecognizer().Recognize(transfer));
+    }
+
+    [Fact]
+    public void RefusesRegisterBaseAddWithNonImmediateBase() {
+        // cmp ax,7 ; ja +7 ; shl ax,1 ; mov bx,dx ; add bx,ax ; jmp [cs:bx]
+        // bx's first upstream write is not an immediate setter.
+        CfgInstruction transfer = Chain(0x100,
+            0x83, 0xF8, 0x07,
+            0x77, 0x07,
+            0xD1, 0xE0,
+            0x89, 0xD3,
+            0x01, 0xC3,
+            0x2E, 0xFF, 0x17);
+        Assert.Null(new SwitchTableRecognizer().Recognize(transfer));
+    }
+
+    [Fact]
+    public void RecognizesDecStep() {
+        // cmp ax,8 ; ja +6 ; mov bx,ax ; dec bx ; shl bx,1 ; jmp [cs:bx+T]
+        // The memory index is (ax-1)*2 + T: entries at T-2, step 2, bound 8.
+        CfgInstruction transfer = Chain(0x100,
+            0x83, 0xF8, 0x08,
+            0x77, 0x06,
+            0x89, 0xC3,
+            0x4B,
+            0xD1, 0xE3,
+            0x2E, 0xFF, 0xA7, 0x24, 0x0E);
+        SwitchTableRecognizer.TableShape? shape = new SwitchTableRecognizer().Recognize(transfer);
+        Assert.NotNull(shape);
+        Assert.Equal(8, shape.Bound);
+        Assert.Equal(2, shape.Step);
+        Assert.Equal(Table - 2, shape.BaseOffset);
+    }
+
+    [Fact]
+    public void RecognizesIncStep() {
+        // cmp ax,8 ; ja +6 ; mov bx,ax ; inc bx ; shl bx,1 ; jmp [cs:bx+T]
+        // The memory index is (ax+1)*2 + T: entries at T+2, step 2, bound 8.
+        CfgInstruction transfer = Chain(0x100,
+            0x83, 0xF8, 0x08,
+            0x77, 0x06,
+            0x89, 0xC3,
+            0x43,
+            0xD1, 0xE3,
+            0x2E, 0xFF, 0xA7, 0x24, 0x0E);
+        SwitchTableRecognizer.TableShape? shape = new SwitchTableRecognizer().Recognize(transfer);
+        Assert.NotNull(shape);
+        Assert.Equal(8, shape.Bound);
+        Assert.Equal(2, shape.Step);
+        Assert.Equal(Table + 2, shape.BaseOffset);
+    }
+
+    [Fact]
+    public void RecognizesMulByConstantWithDsTable() {
+        // cmp cl,0x0F ; jae +6 ; mov al,0x10 ; mul cl ; mov bx,ax ; jmp [bx+T]
+        // The index is 16*cl with cl in [0,14] through a DS table: step 16, bound 14.
+        CfgInstruction transfer = Chain(0x100,
+            0x80, 0xF9, 0x0F,
+            0x73, 0x06,
+            0xB0, 0x10,
+            0xF6, 0xE1,
+            0x89, 0xC3,
+            0xFF, 0xA7, 0x24, 0x0E);
+        SwitchTableRecognizer.TableShape? shape = new SwitchTableRecognizer().Recognize(transfer);
+        Assert.NotNull(shape);
+        Assert.Equal(14, shape.Bound);
+        Assert.Equal(16, shape.Step);
+        Assert.Equal(Table, shape.BaseOffset);
+        Assert.Equal(3, shape.SegmentRegisterIndex);
+    }
+
+    [Fact]
+    public void RefusesMulWithNonConstantMultiplier() {
+        // cmp cl,0x0F ; jae +6 ; mov al,bl ; mul cl ; mov bx,ax ; jmp [bx+T]
+        // AL is not an immediate: the scale of the multiplication is unknowable.
+        CfgInstruction transfer = Chain(0x100,
+            0x80, 0xF9, 0x0F,
+            0x73, 0x06,
+            0x88, 0xD8,
+            0xF6, 0xE1,
+            0x89, 0xC3,
+            0xFF, 0xA7, 0x24, 0x0E);
+        Assert.Null(new SwitchTableRecognizer().Recognize(transfer));
+    }
+
+    [Fact]
+    public void RecognizesAndJeLowerBound() {
+        // and ax,0x000F ; je +4 ; mov bx,ax ; shl bx,1 ; jmp [cs:bx+T]
+        // The je taken edge leaves the switch, so the masked index is nonzero on the path:
+        // entries start at index 1 - base T+2, 14 entries of step 2.
+        CfgInstruction transfer = Chain(0x100,
+            0x83, 0xE0, 0x0F,
+            0x74, 0x04,
+            0x89, 0xC3,
+            0xD1, 0xE3,
+            0x2E, 0xFF, 0xA7, 0x24, 0x0E);
+        SwitchTableRecognizer.TableShape? shape = new SwitchTableRecognizer().Recognize(transfer);
+        Assert.NotNull(shape);
+        Assert.Equal(14, shape.Bound);
+        Assert.Equal(2, shape.Step);
+        Assert.Equal(Table + 2, shape.BaseOffset);
+    }
+
+    [Fact]
+    public void AndJneKeepsNoLowerBound() {
+        // and ax,0x000F ; jne +4 ; mov bx,ax ; shl bx,1 ; jmp [cs:bx+T]
+        // jne is not the zero test the lower bound comes from: only the mask applies,
+        // so the entries start at index 0.
+        CfgInstruction transfer = Chain(0x100,
+            0x83, 0xE0, 0x0F,
+            0x75, 0x04,
+            0x89, 0xC3,
+            0xD1, 0xE3,
+            0x2E, 0xFF, 0xA7, 0x24, 0x0E);
+        SwitchTableRecognizer.TableShape? shape = new SwitchTableRecognizer().Recognize(transfer);
+        Assert.NotNull(shape);
+        Assert.Equal(15, shape.Bound);
+        Assert.Equal(2, shape.Step);
+        Assert.Equal(Table, shape.BaseOffset);
     }
 }
 
