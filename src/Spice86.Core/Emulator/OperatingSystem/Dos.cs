@@ -4,7 +4,6 @@ namespace Spice86.Core.Emulator.OperatingSystem;
 
 using Spice86.Core.CLI.RuntimeOptions;
 using Spice86.Core.Emulator.CPU;
-using Spice86.Core.Emulator.CPU.CfgCpu;
 using Spice86.Core.Emulator.Devices;
 using Spice86.Core.Emulator.Devices.ExternalInput;
 using Spice86.Core.Emulator.Devices.Sound;
@@ -229,8 +228,7 @@ public sealed class Dos : IStatefulDevice<DosState>, IDriveStatusProvider, IDisc
         LoadedImageRegistry loadedImageRegistry,
         IEmulatedClock emulatedClock,
         ServiceCallEvents serviceCallEvents,
-        RecordedRunFacts recordedRunFacts,
-        ExecutionContextManager executionContextManager) {
+        RecordedRunFacts recordedRunFacts) {
         _loggerService = loggerService;
         _biosKeyboardBuffer = biosKeyboardBuffer;
         _memory = memory;
@@ -292,8 +290,7 @@ public sealed class Dos : IStatefulDevice<DosState>, IDriveStatusProvider, IDisc
         DosInt21Handler = new DosInt21Handler(_memory, functionHandlerProvider, stack, state, serviceCallEvents,
             keyboardInt16Handler, CountryInfo, _codePageState, dosStringDecoder,
             MemoryManager, FileManager, DosDriveManager, ProcessManager,
-            ioPortDispatcher, DosTables, DosSysVars, _loggerService, FcbManager, emulatedClock, recordedRunFacts,
-            executionContextManager);
+            ioPortDispatcher, DosTables, DosSysVars, _loggerService, FcbManager, emulatedClock, recordedRunFacts);
         DosInt23Handler = new DosInt23Handler(_memory, functionHandlerProvider, stack, state, serviceCallEvents, ProcessManager, _loggerService);
         DosInt24Handler = new DosInt24Handler(_memory, functionHandlerProvider, stack, state, serviceCallEvents, _loggerService);
         DosInt20Handler = new DosInt20Handler(_memory, functionHandlerProvider, stack, state, serviceCallEvents, DosInt21Handler, _loggerService);

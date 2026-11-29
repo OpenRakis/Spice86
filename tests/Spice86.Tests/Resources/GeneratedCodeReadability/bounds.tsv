@@ -827,8 +827,8 @@ interrupt.spec	program	2	1	0	0	10	9	9	0	0	0	0	0	60	1	-
 interrupt.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	13	0	-
 interrupt_call_pushed_flags.spec	program	4	0	0	0	8	11	8	3	3	3	0	0	52	3	-
 interrupt_call_pushed_flags.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	12	0	-
-interrupt_contract_unseen_1c_handler.ivt.spec	program	0	0	0	0	21	13	12	0	0	0	0	0	41	1	-
-interrupt_contract_unseen_1c_handler.ivt.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	13	0	-
+interrupt_contract_unseen_1c_handler.ivt.spec	program	0	0	0	0	21	14	13	0	0	0	0	0	45	1	-
+interrupt_contract_unseen_1c_handler.ivt.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	15	0	-
 interrupt_contract_unseen_handler.spec	program	0	0	0	0	6	6	6	2	5	6	0	0	27	3	-
 interrupt_contract_unseen_handler.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	7	0	-
 interrupt_handler_chain_preserves_ax.pit.spec	program	0	0	2	0	8	11	11	2	3	4	0	0	51	4	deviceCalls.Pit>=1
