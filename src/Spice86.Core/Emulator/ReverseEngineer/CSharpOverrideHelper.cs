@@ -2106,14 +2106,13 @@ public class CSharpOverrideHelper {
             Machine.InputEventHub.ProcessAllPendingInputEvents();
             Machine.EmulationLoopScheduler.ProcessEvents();
         }
-        if (!InterruptFlag || !_interruptGate.MustAsk) {
-            return;
-        }
-        byte? vectorNumber = _interruptGate.AcceptInterrupt(new SegmentedAddress(expectedReturnCs, expectedReturnIp));
-        if (vectorNumber != null) {
+        // Like the interpreter after iret, ask again at the same address each time a handler returns.
+        SegmentedAddress resumeAddress = new(expectedReturnCs, expectedReturnIp);
+        while (InterruptFlag && _interruptGate.MustAsk
+            && _interruptGate.AcceptInterrupt(resumeAddress) is { } vectorNumber) {
             State.IsHalted = false;
-            SegmentedAddress target = Machine.InterruptVectorTable[vectorNumber.Value];
-            Func<int, Action> function = HardwareInterruptFunction(vectorNumber.Value, target);
+            SegmentedAddress target = Machine.InterruptVectorTable[vectorNumber];
+            Func<int, Action> function = HardwareInterruptFunction(vectorNumber, target);
             ExecuteInterruptCall(expectedReturnCs, expectedReturnIp, target.Segment, function, NoRedirectedReturns);
         }
     }
