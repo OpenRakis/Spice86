@@ -1016,16 +1016,18 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
                 // here would pre-empt it, so the walk converges onto the wired node instead.
                 existing = wiredInstruction;
             }
-            if (existing is not null && item.Predecessor is { } predecessorInstruction) {
-                bool edgeExisted = predecessorInstruction.SuccessorsPerAddress.ContainsKey(address);
-                _nodeLinker.Link(item.EdgeType, predecessorInstruction, existing);
-                if (!edgeExisted
-                    && !existing.IsSpeculative
-                    && IsDataSource(item.Source)) {
-                    // The explorer wired this edge to live code without executing it: the edge is
-                    // not observed yet. Marking it lets a later observed link confirm it (NodeLinker
-                    // drops the mark then) or a retraction take it back.
-                    predecessorInstruction.SpeculativelyWiredSuccessors.Add(existing);
+            if (existing is not null) {
+                if (item.Predecessor is { } predecessorInstruction) {
+                    bool edgeExisted = predecessorInstruction.SuccessorsPerAddress.ContainsKey(address);
+                    _nodeLinker.Link(item.EdgeType, predecessorInstruction, existing);
+                    if (!edgeExisted
+                        && !existing.IsSpeculative
+                        && IsDataSource(item.Source)) {
+                        // The explorer wired this edge to live code without executing it: the edge is
+                        // not observed yet. Marking it lets a later observed link confirm it (NodeLinker
+                        // drops the mark then) or a retraction take it back.
+                        predecessorInstruction.SpeculativelyWiredSuccessors.Add(existing);
+                    }
                 }
                 TryRegisterAnchorSite(item, existing);
                 // Anchored items keep walking through already-decoded speculative nodes so
