@@ -29,7 +29,7 @@ public sealed class SpeculativeSweepEntryPointTest : SpeculativeTestBase {
         _pruner = new SpeculativeReachabilityPruner(ReplacerRegistry);
         Spice86LoggerState loggerState = new();
         _contextManager = new ExecutionContextManager(Memory, State, BuildIsolatedFeeder(), ReplacerRegistry,
-            new FunctionCatalogue(), false, LoggerService, loggerState, null);
+            new FunctionCatalogue(), InstalledInterrupts, false, LoggerService, loggerState, null);
     }
 
     // The feeder is built on its own throwaway registry so the only subscriber joining the shared
@@ -40,7 +40,7 @@ public sealed class SpeculativeSweepEntryPointTest : SpeculativeTestBase {
         EmulatorBreakpointsManager breakpointsManager = new(new PauseHandler(LoggerService), State, Memory,
             MemoryBreakpoints, new AddressReadWriteBreakpoints());
         return new CfgNodeFeeder(Memory, State, breakpointsManager, isolatedRegistry, Compiler, IdAllocator,
-            enableSpeculativeExploration: false);
+            enableSpeculativeExploration: false, ChangedMemoryMap, InstalledInterrupts, InterruptVectors, Catalogue, LoggerService);
     }
 
     /// <summary>

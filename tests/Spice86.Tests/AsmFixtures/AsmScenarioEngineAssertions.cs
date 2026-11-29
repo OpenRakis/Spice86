@@ -937,10 +937,13 @@ internal static class AsmScenarioEngineAssertions {
     public static void SelfModifyRep(AsmRunScope scope, Machine machine) =>
         AssertDeadBlockAt(GraphOf(machine), "selfmodifyrep", new SegmentedAddress(0xF000, 0x001C));
 
-    /// <summary>selfmodifycalltarget: the shared call-target address is an entry of three partitions.</summary>
+    /// <summary>selfmodifycalltarget: the shared call-target address is an entry of one partition.
+    /// Speculative exploration decodes the stub before the first patch, so the three self-modified
+    /// variants reconcile inside one selector-dispatched region instead of forming three partitions
+    /// the way a purely observed run partitions them.</summary>
     public static void SelfModifyCallTarget(AsmRunScope scope, Machine machine) =>
         AssertPartitionEntryCountAt(GraphOf(machine), "selfmodifycalltarget",
-            new SegmentedAddress(0xF000, 0x0028), 3);
+            new SegmentedAddress(0xF000, 0x0028), 1);
 
     /// <summary>partition_jump_into_function_middle: a partition is entered in the middle of the routine.</summary>
     public static void PartitionJumpIntoFunctionMiddle(AsmRunScope scope, Machine machine) =>
@@ -1056,4 +1059,107 @@ internal static class AsmScenarioEngineAssertions {
         AssertPartitionEntryAt(graph, "partition_mutual_recursion_unwind", new SegmentedAddress(0xF000, 0x0025));
         AssertTransferKind(graph, "partition_mutual_recursion_unwind", "cyclicCrossPartitionFlow");
     }
+
+    /// <summary>The indirect site instruction has no successor at any of the forbidden addresses:
+    /// the negative twin's guard, which keeps the record or table handlers of the refused sections
+    /// out of the site's speculative targets.</summary>
+    private static void AssertSiteHasNoSuccessorTo(Machine machine, string key, SegmentedAddress site,
+        params SegmentedAddress[] forbidden) {
+        ICfgNode[] nodes = machine.CfgCpu.CfgNodeFeeder.NodeIndex.GetAtAddress(site).Cast<ICfgNode>().ToArray();
+        nodes.Should().NotBeEmpty($"{key}: the site {EntryOf(site)} must be in the CFG");
+        foreach (SegmentedAddress forbiddenTarget in forbidden) {
+            nodes.SelectMany(node => node.Successors)
+                .Should().NotContain(successor => successor.Address == forbiddenTarget,
+                    $"{key}: the site {EntryOf(site)} must not target {EntryOf(forbiddenTarget)}");
+        }
+    }
+
+    /// <summary>speculative_switch_table CB: bp is a value the backward walk cannot bound, so the
+    /// code-bounded fallback reads cb_table from the bytes: the site at F000:0290 must gain exactly
+    /// the three entries in the gap between cb_before's retf and cb_case0 - nothing past the gap -
+    /// and the unobserved run reaches cb_case1 (marker [0x0416]).</summary>
+    public static void SpeculativeSwitchTableCodeBoundedTableDecodesEveryGapEntry(AsmRunScope scope, Machine machine) {
+        const string key = "speculative_switch_table";
+        SegmentedAddress site = new(0xF000, 0x0290);
+        ICfgNode[] nodes = machine.CfgCpu.CfgNodeFeeder.NodeIndex.GetAtAddress(site).Cast<ICfgNode>().ToArray();
+        nodes.Should().NotBeEmpty($"{key}: the code-bounded site {EntryOf(site)} must be in the CFG");
+        HashSet<ushort> successors = nodes.SelectMany(node => node.Successors)
+            .Where(successor => successor.Address.Segment == 0xF000)
+            .Select(successor => successor.Address.Offset)
+            .ToHashSet();
+        successors.Should().BeEquivalentTo(new ushort[] { 0x08FA, 0x0902, 0x090A },
+            $"{key}: the code-bounded site must target exactly the three gap entries cb_case0/cb_case1/cb_case2");
+    }
+
+    /// <summary>speculative_switch_table CN: the table's last word points inside cn_transfer, a
+    /// decoded instruction, so the scan refuses the whole table instead of stopping after the valid
+    /// entries: the site at F000:0299 never targets cn_case2 (F000:091B).</summary>
+    public static void SpeculativeSwitchTableCodeBoundedInsideEntryRefuses(AsmRunScope scope, Machine machine) =>
+        AssertSiteHasNoSuccessorTo(machine, "speculative_switch_table", new SegmentedAddress(0xF000, 0x0299),
+            new SegmentedAddress(0xF000, 0x091B));
+
+    /// <summary>speculative_record_array negative sections: the recognizer refuses the dead-arm loops,
+    /// so their sites never gain the full record set the recognized loops read. N1 (DI written after the
+    /// return, F000:034F) and N2 (a DI-writing call, F000:0367) gain no record handler at all; N3 (a
+    /// register stride, F000:0379), N4 (an unrecognized count, F000:038B) and N6 (a CX-writing call,
+    /// F000:039D) gain only what the constant-cell dependent reads, never the whole list: h_a2
+    /// (F000:8034) stays unreachable from every negative site, and h_a1 (F000:802F) stays unreachable
+    /// from N3.</summary>
+    public static void SpeculativeRecordArrayNegativeSectionsKeepNoRecordHandler(AsmRunScope scope, Machine machine) {
+        SegmentedAddress hA0 = new(0xF000, 0x802A);
+        SegmentedAddress hA1 = new(0xF000, 0x802F);
+        SegmentedAddress hA2 = new(0xF000, 0x8034);
+        AssertSiteHasNoSuccessorTo(machine, "speculative_record_array", new SegmentedAddress(0xF000, 0x034F), hA0, hA1, hA2);
+        AssertSiteHasNoSuccessorTo(machine, "speculative_record_array", new SegmentedAddress(0xF000, 0x0367), hA0, hA1, hA2);
+        AssertSiteHasNoSuccessorTo(machine, "speculative_record_array", new SegmentedAddress(0xF000, 0x0379), hA1, hA2);
+        AssertSiteHasNoSuccessorTo(machine, "speculative_record_array", new SegmentedAddress(0xF000, 0x038B), hA2);
+        AssertSiteHasNoSuccessorTo(machine, "speculative_record_array", new SegmentedAddress(0xF000, 0x039D), hA2);
+    }
+
+    /// <summary>speculative_record_array N5: the site at F000:0127 executes only through a global-path
+    /// DI whose record is in no recognized list, so the observed-targets check refuses the site's record
+    /// targets and the site never keeps h_a0 (F000:802A): a RecordArrayDependent proposal made while the
+    /// site was still speculative is taken back once the observed target contradicts the records.</summary>
+    public static void SpeculativeRecordArrayN5RetractsContradictedRecordTarget(AsmRunScope scope, Machine machine) =>
+        AssertSiteHasNoSuccessorTo(machine, "speculative_record_array", new SegmentedAddress(0xF000, 0x0127),
+            new SegmentedAddress(0xF000, 0x802A));
+
+    /// <summary>speculative_record_transitions negative twin: the N site's chain crosses 17 block changes,
+    /// one past the transition bound, so the site at F000:007A keeps only its observed target h_n0 and
+    /// never targets the other records' handlers h_n1 (F000:00FA) or h_n2 (F000:00FF).</summary>
+    public static void SpeculativeRecordTransitionsNegativeSiteKeepsOnlyObservedTarget(AsmRunScope scope, Machine machine) =>
+        AssertSiteHasNoSuccessorTo(machine, "speculative_record_transitions", new SegmentedAddress(0xF000, 0x007A),
+            new SegmentedAddress(0xF000, 0x00FA), new SegmentedAddress(0xF000, 0x00FF));
+
+    /// <summary>speculative_observed_preservation N1: the driver changes DI on one of its observed returns,
+    /// so DI is not preserved, the walk cannot cross the leaf, and the site at F000:007B keeps only its
+    /// observed target h_n10 instead of the other records' handlers h_n11 (F000:0182) and h_n12
+    /// (F000:0187).</summary>
+    public static void SpeculativeObservedPreservationN1KeepsOnlyObservedTarget(AsmRunScope scope, Machine machine) =>
+        AssertSiteHasNoSuccessorTo(machine, "speculative_observed_preservation", new SegmentedAddress(0xF000, 0x007B),
+            new SegmentedAddress(0xF000, 0x0182), new SegmentedAddress(0xF000, 0x0187));
+
+    /// <summary>speculative_observed_preservation N2: leaf_n2 returns with ret 2, an unbalanced return
+    /// that records no preservation evidence, so the site at F000:0097 keeps only its observed target
+    /// h_n20 instead of the other records' handlers h_n21 (F000:0191) and h_n22 (F000:0196).</summary>
+    public static void SpeculativeObservedPreservationN2KeepsOnlyObservedTarget(AsmRunScope scope, Machine machine) =>
+        AssertSiteHasNoSuccessorTo(machine, "speculative_observed_preservation", new SegmentedAddress(0xF000, 0x0097),
+            new SegmentedAddress(0xF000, 0x0191), new SegmentedAddress(0xF000, 0x0196));
+
+    /// <summary>speculative_anchor_values N8: n8_leaf writes DI before its push on one path, so the
+    /// bracketed-save proof does not cover DI, the write scan keeps DI written, and the dead arm's
+    /// call di at F000:02B6 never targets cb_s5 (F000:01DB), the value DI holds when the anchor
+    /// evaluates: without the writer-coverage rule the continuation would wrongly keep that register
+    /// knowledge and the site would propose cb_s5.</summary>
+    public static void SpeculativeAnchorValuesN8KeepsNoBracketedTarget(AsmRunScope scope, Machine machine) =>
+        AssertSiteHasNoSuccessorTo(machine, "speculative_anchor_values", new SegmentedAddress(0xF000, 0x02B6),
+            new SegmentedAddress(0xF000, 0x01DB));
+
+    /// <summary>speculative_set_vector negative twin: the int 9h handler installed at 3000:0100 sits in
+    /// RAM outside the loaded image, so its candidate stays pending and no CFG node is ever decoded at
+    /// the handler address.</summary>
+    public static void SpeculativeSetVectorInt9CandidateNeverDecodes(AsmRunScope scope, Machine machine) =>
+        machine.CfgCpu.CfgNodeFeeder.NodeIndex.GetAtAddress(new SegmentedAddress(0x3000, 0x0100))
+            .Should().BeEmpty(
+                "speculative_set_vector: the int 9h handler bytes never held loaded values, so no node is decoded at 3000:0100");
 }

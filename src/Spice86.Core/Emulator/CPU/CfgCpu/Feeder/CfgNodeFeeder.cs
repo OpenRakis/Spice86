@@ -1,10 +1,15 @@
 namespace Spice86.Core.Emulator.CPU.CfgCpu.Feeder;
 
+using Microsoft.Extensions.Logging;
+
 using Spice86.Core.Emulator.CPU.CfgCpu.ControlFlowGraph;
 using Spice86.Core.Emulator.CPU.CfgCpu.Exceptions;
 using Spice86.Core.Emulator.CPU.CfgCpu.InstructionExecutor.Expressions;
 using Spice86.Core.Emulator.CPU.CfgCpu.Linker;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
+using Spice86.Core.Emulator.Function;
+using Spice86.Core.Emulator.InterruptHandlers.Common.Contracts;
+using Spice86.Core.Emulator.LoadableFile;
 using Spice86.Core.Emulator.Memory;
 using Spice86.Core.Emulator.VM.Breakpoint;
 
@@ -26,14 +31,21 @@ public class CfgNodeFeeder {
 
     public CfgNodeFeeder(IMemory memory, State state, EmulatorBreakpointsManager emulatorBreakpointsManager,
         InstructionReplacerRegistry replacerRegistry, CfgNodeExecutionCompiler executionCompiler, SequentialIdAllocator idAllocator,
-        bool enableSpeculativeExploration) {
+        bool enableSpeculativeExploration, ChangedMemoryMap changedMemoryMap,
+        InstalledInterruptHandlers installedInterruptHandlers, InterruptVectorTable interruptVectorTable,
+        FunctionCatalogue functionCatalogue, ILogger loggerService) {
         _state = state;
         _nodeLinker = new(replacerRegistry, executionCompiler, idAllocator);
+        WatchedPointerCells = new(memory, emulatorBreakpointsManager.MemoryReadWriteBreakpoints);
         InstructionsFeeder = new(emulatorBreakpointsManager, memory, state, replacerRegistry, executionCompiler, idAllocator,
-            enableSpeculativeExploration ? _nodeLinker : null);
+            enableSpeculativeExploration ? _nodeLinker : null, changedMemoryMap,
+            installedInterruptHandlers, interruptVectorTable, functionCatalogue, WatchedPointerCells, loggerService);
     }
 
     public InstructionsFeeder InstructionsFeeder { get; }
+
+    /// <summary>Pointer cells whose writes are re-evaluated at each instruction boundary.</summary>
+    internal WatchedPointerCells WatchedPointerCells { get; }
 
     /// <summary>Persistent graph index spanning all nodes (observed + speculative).</summary>
     public CfgNodeIndex NodeIndex => InstructionsFeeder.NodeIndex;
@@ -44,6 +56,27 @@ public class CfgNodeFeeder {
     /// </summary>
     public void SeedKnownSafeHandlers(IReadOnlyList<SegmentedAddress> handlerAddresses) =>
         InstructionsFeeder.SeedKnownSafeHandlers(handlerAddresses);
+
+    /// <summary>
+    /// Explores an interrupt handler the program just installed, keyed on the <c>int</c> node that
+    /// invoked the installation. No-op when speculative exploration is disabled.
+    /// </summary>
+    internal void ExploreInstalledHandler(SegmentedAddress handler, CfgInstruction? trigger) =>
+        InstructionsFeeder.ExploreInstalledHandler(handler, trigger);
+
+    /// <summary>Forwards <see cref="InstructionsFeeder.RetryAllPending"/>.</summary>
+    internal void RetryAllPending() =>
+        InstructionsFeeder.RetryAllPending();
+
+    /// <summary>Forwards <see cref="InstructionsFeeder.CreateDiscoveryReport"/>.</summary>
+    internal SpeculativeDiscoveryReport? CreateDiscoveryReport() =>
+        InstructionsFeeder.CreateDiscoveryReport();
+
+    /// <summary>Forwards the feeder's <see cref="InstructionsFeeder.SpeculativeSeedCreated"/>.</summary>
+    internal event Action<CfgInstruction>? SpeculativeSeedCreated {
+        add => InstructionsFeeder.SpeculativeSeedCreated += value;
+        remove => InstructionsFeeder.SpeculativeSeedCreated -= value;
+    }
 
     /// <summary>
     /// Parses or retrieves from cache the instruction at the current IP from memory.
@@ -66,8 +99,41 @@ public class CfgNodeFeeder {
         // Reset it
         executionContext.CpuFault = false;
 
+        if (lastExecuted is CfgInstruction transfer) {
+            bool isTableTransfer = SwitchTableRecognizer.IsIndirectTransfer(transfer);
+            bool isIndirectCallOrJump = IsIndirectCallOrJump(transfer);
+            if (isTableTransfer || isIndirectCallOrJump) {
+                // An observed indirect jmp/call through a word memory operand retries its
+                // pending table-entry candidates and resolves the table it may read when this
+                // execution links a target never seen before; an observed indirect call or
+                // jump linking a new observed target drops the callee write scans that crossed it.
+                bool newTargetEdge = type == InstructionSuccessorType.Normal
+                    && !transfer.SuccessorsPerAddress.ContainsKey(toExecute.Address);
+                bool newObservedTarget = isIndirectCallOrJump
+                    && type == InstructionSuccessorType.Normal
+                    && (!transfer.SuccessorsPerAddress.TryGetValue(toExecute.Address, out ICfgNode? existing)
+                        || transfer.SpeculativelyWiredSuccessors.Contains(existing));
+                ICfgNode linked = _nodeLinker.Link(type, lastExecuted, toExecute);
+                if (isTableTransfer) {
+                    InstructionsFeeder.ExploreIndirectTransfer(transfer, newTargetEdge);
+                }
+                if (newObservedTarget) {
+                    InstructionsFeeder.ForgetScansThrough(transfer.Address);
+                    InstructionsFeeder.RetractContradictedRecordTargets(transfer);
+                }
+                return linked;
+            }
+        }
+
         return _nodeLinker.Link(type, lastExecuted, toExecute);
     }
+
+    /// <summary>True when <paramref name="node"/> is an indirect call or jump: a call or jump
+    /// with no static successor that is not an <c>int</c>.</summary>
+    private static bool IsIndirectCallOrJump(CfgInstruction node) =>
+        (node.IsCall || node.IsJump)
+            && node.StaticSuccessorAddresses.Count == 0
+            && !InterruptCallFacts.TryGetInterruptVector(node, out _);
 
     private ICfgNode DetermineToExecute(ExecutionContext executionContext) {
         ICfgNode? currentFromGraph = executionContext.NodeToExecuteNextAccordingToGraph;
