@@ -1503,6 +1503,81 @@ public class DosDriveManager : IDictionary<char, DosDriveBase>, IReadOnlyDiction
         return content.TryOpenRead(fullDosPath[3..], out stream);
     }
 
+    /// <summary>
+    /// Gets the full DOS path that <see cref="Reopen"/> opens the file again from, or <see langword="null"/> when
+    /// no path on a mounted drive leads to it.
+    /// </summary>
+    /// <remarks>
+    /// The path of a host file comes from its host path: the name the program gave can depend on a current
+    /// directory that changed since, or be a short name that matches another file later.
+    /// </remarks>
+    internal string? GetDosPathToReopen(DosFile file) {
+        if (file.HostPath is { } hostPath) {
+            if (!file.IsStillAtHostPath()) {
+                return null;
+            }
+            foreach (FolderDrive folderDrive in Values.OfType<FolderDrive>()) {
+                if (GetPathBelowMount(folderDrive, hostPath) is { } relativePath) {
+                    string dosRelativePath = relativePath.Replace(Path.DirectorySeparatorChar, DirectorySeparatorChar);
+                    return $"{folderDrive.DriveLetter}{VolumeSeparatorChar}{DirectorySeparatorChar}{dosRelativePath}";
+                }
+            }
+            return null;
+        }
+        if (IsFullDosFilePath(file.Name) && TryGetDrive(file.Name[0], out DosDriveBase? drive) &&
+            drive is IDosPathContent content && content.FileExists(file.Name[DosRootPrefixLength..])) {
+            return file.Name;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Opens an existing file from a path given by <see cref="GetDosPathToReopen"/>. It never creates a file, and
+    /// never opens a host file outside the drive's mounted folder.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The file cannot be opened.</exception>
+    internal Stream Reopen(string fullDosPath, FileAccess access) {
+        if (!IsFullDosFilePath(fullDosPath) || !TryGetDrive(fullDosPath[0], out DosDriveBase? drive)) {
+            throw new InvalidOperationException($"'{fullDosPath}' is not a path on a mounted drive.");
+        }
+        string relativePath = fullDosPath[DosRootPrefixLength..];
+        try {
+            if (drive is FolderDrive folderDrive) {
+                string hostPath = Path.GetFullPath(Path.Join(folderDrive.MountedHostDirectory,
+                    relativePath.Replace(DirectorySeparatorChar, Path.DirectorySeparatorChar)));
+                if (GetPathBelowMount(folderDrive, hostPath) is null) {
+                    throw new InvalidOperationException($"'{fullDosPath}' leaves its drive.");
+                }
+                return File.Open(hostPath, FileMode.Open, access, FileShare.ReadWrite);
+            }
+            if (access == FileAccess.Read && drive is IDosPathContent content &&
+                content.TryOpenRead(relativePath, out Stream? stream) && stream is not null) {
+                return stream;
+            }
+        } catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) {
+            throw new InvalidOperationException($"'{fullDosPath}' cannot be opened: {e.Message}", e);
+        }
+        throw new InvalidOperationException($"'{fullDosPath}' cannot be opened with {access} access.");
+    }
+
+    /// <summary>Length of a drive letter, the volume separator and the root directory.</summary>
+    private const int DosRootPrefixLength = 3;
+
+    private static bool IsFullDosFilePath(string path) =>
+        path.Length > DosRootPrefixLength && path[1] == VolumeSeparatorChar && path[2] == DirectorySeparatorChar;
+
+    private static string? GetPathBelowMount(FolderDrive drive, string hostPath) {
+        if (string.IsNullOrWhiteSpace(drive.MountedHostDirectory)) {
+            return null;
+        }
+        string relativePath = Path.GetRelativePath(drive.MountedHostDirectory, hostPath);
+        if (Path.IsPathRooted(relativePath) || relativePath is "." or ".." ||
+            relativePath.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal)) {
+            return null;
+        }
+        return relativePath;
+    }
+
     private static List<DriveFileEntry> BuildFatEntries(FatFileSystem fs, bool isRoot, uint firstCluster) {
         IReadOnlyList<FatDirectoryEntry> raw = isRoot
             ? fs.ListRootDirectory()

@@ -364,6 +364,8 @@ public sealed class Machine : IDisposable {
     /// video memory planes and latches), the mouse device with the INT 33h mouse driver, the DMA controllers, the
     /// Sound Blaster, the A20 line, the XMS and EMS drivers when DOS loaded them, the state the DOS kernel keeps
     /// outside emulated memory, and the date and time of the emulated clock. The other devices are not covered.
+    /// <see cref="MachineDevices.DosOpenFiles"/> adds the DOS open file table. It is not in
+    /// <see cref="MachineDevices.All"/>, as it opens and closes host files.
     /// Call this on the emulation thread between two instructions, or while the emulation is paused.
     /// </remarks>
     /// <param name="devices">Devices to capture.</param>
@@ -386,6 +388,10 @@ public sealed class Machine : IDisposable {
         DosState? dos = null;
         if ((devices & MachineDevices.Dos) != 0) {
             dos = Dos.CaptureState();
+        }
+        DosOpenFilesState? dosOpenFiles = null;
+        if ((devices & MachineDevices.DosOpenFiles) != 0) {
+            dosOpenFiles = Dos.FileManager.CaptureOpenFiles();
         }
         MouseDeviceState? mouseDevice = null;
         MouseDriverState? mouseDriver = null;
@@ -419,7 +425,7 @@ public sealed class Machine : IDisposable {
             clock = RealTimeClock.Clock.CaptureState();
         }
         return new MachineDeviceState(pic, pit, vga, dos, mouseDevice, mouseDriver, dma, soundBlaster, a20Gate,
-            xms, ems, clock);
+            xms, ems, clock, dosOpenFiles);
     }
 
     /// <summary>
@@ -428,16 +434,25 @@ public sealed class Machine : IDisposable {
     /// <remarks>
     /// Call this on the emulation thread between two instructions, or while the emulation is paused. On a machine
     /// whose clock counts CPU cycles, a caller that also sets <see cref="State.Cycles"/> sets it first.
+    /// When the state holds the DOS open file table and the caller also restores host files, it follows the order
+    /// given for <see cref="DosFileManager.RestoreOpenFiles"/>. The table is restored first, so the other devices
+    /// stay as they are when a file cannot be opened.
     /// </remarks>
     /// <param name="state">State captured by <see cref="CaptureDeviceState"/>.</param>
     /// <exception cref="InvalidOperationException">
-    /// The state holds an XMS or EMS driver state and this machine's DOS did not load that driver, or
-    /// it holds the state of a clock with another speed or jitter setting. In the clock's case, no device is
-    /// changed.
+    /// The state holds an XMS or EMS driver state and this machine's DOS did not load that driver,
+    /// it holds the state of a clock with another speed or jitter setting, its DOS allocation strategy or code page
+    /// is refused, or its open files cannot be restored. No device is changed in these cases, but another problem in
+    /// a state that was changed after the capture can stop the restore partway.
+    /// </exception>
+    /// <exception cref="KeyNotFoundException">
+    /// A drive of the DOS state is not mounted. No device is changed.
     /// </exception>
     public void RestoreDeviceState(MachineDeviceState state) {
-        if (state.Clock is { } clockToCheck) {
-            RealTimeClock.Clock.EnsureCanRestore(clockToCheck);
+        EnsureCanRestore(state);
+        // Before the devices, as it can fail because of the host, and throws before it changes the table.
+        if (state.DosOpenFiles is { } dosOpenFiles) {
+            Dos.FileManager.RestoreOpenFiles(dosOpenFiles);
         }
         if (state.Pic is { } pic) {
             DualPic.RestoreState(pic);
@@ -467,18 +482,29 @@ public sealed class Machine : IDisposable {
             Memory.A20Gate.RestoreState(a20Gate);
         }
         if (state.Xms is { } xms) {
-            ExtendedMemoryManager driver = Dos.Xms ?? throw new InvalidOperationException(
-                "The state holds an XMS driver state and this machine has no XMS driver.");
-            driver.RestoreState(xms);
+            Dos.Xms?.RestoreState(xms);
         }
         if (state.Ems is { } ems) {
-            ExpandedMemoryManager driver = Dos.Ems ?? throw new InvalidOperationException(
-                "The state holds an EMS driver state and this machine has no EMS driver.");
-            driver.RestoreState(ems);
+            Dos.Ems?.RestoreState(ems);
         }
         // Last, as the other restores read the clock and each read moves its jitter on.
         if (state.Clock is { } clock) {
             RealTimeClock.Clock.RestoreState(clock);
+        }
+    }
+
+    private void EnsureCanRestore(MachineDeviceState state) {
+        if (state.Xms is not null && Dos.Xms is null) {
+            throw new InvalidOperationException("The state holds an XMS driver state and this machine has no XMS driver.");
+        }
+        if (state.Ems is not null && Dos.Ems is null) {
+            throw new InvalidOperationException("The state holds an EMS driver state and this machine has no EMS driver.");
+        }
+        if (state.Dos is { } dos) {
+            Dos.EnsureCanRestore(dos);
+        }
+        if (state.Clock is { } clock) {
+            RealTimeClock.Clock.EnsureCanRestore(clock);
         }
     }
 

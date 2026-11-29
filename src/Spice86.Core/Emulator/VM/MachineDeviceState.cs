@@ -36,6 +36,7 @@ using Spice86.Core.Emulator.VM.Clock;
 /// <param name="Xms">State of the XMS driver, or <see langword="null" />.</param>
 /// <param name="Ems">State of the EMS driver, or <see langword="null" />.</param>
 /// <param name="Clock">Date and time of the emulated clock, or <see langword="null" />.</param>
+/// <param name="DosOpenFiles">The DOS open file table, or <see langword="null" />.</param>
 public sealed record MachineDeviceState(
     DualPicState? Pic,
     PitTimerState? Pit,
@@ -48,4 +49,5 @@ public sealed record MachineDeviceState(
     A20GateState? A20Gate,
     XmsState? Xms,
     EmsState? Ems,
-    EmulatedClockState? Clock);
+    EmulatedClockState? Clock,
+    DosOpenFilesState? DosOpenFiles);

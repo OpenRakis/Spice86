@@ -1,6 +1,10 @@
 ﻿namespace Spice86.Core.Emulator.OperatingSystem.Structures;
 
+using Microsoft.Win32.SafeHandles;
+
 using Spice86.Core.Emulator.Memory;
+
+using System.Security.Cryptography;
 
 /// <summary>
 /// Represents a file that has been opened by DOS.
@@ -60,6 +64,58 @@ public class DosFile : VirtualFileBase {
     /// Gets a list of memory ranges that have been loaded for the file.
     /// </summary>
     public IList<MemoryRange> LoadedMemoryRanges => _loadedMemoryRanges;
+
+    /// <summary>
+    /// Full path of the host file, or <see langword="null"/> when the content does not come from one.
+    /// </summary>
+    internal string? HostPath => (_randomAccessStream as FileStream)?.Name;
+
+    /// <summary>
+    /// Returns whether the host file at <see cref="HostPath"/> is still the open one. It can be another one after
+    /// a rename or a deletion, which Windows refuses while the file is open and other systems allow. Linux tells
+    /// the two files apart when /proc is available. Otherwise, only their sizes and times do.
+    /// </summary>
+    internal bool IsStillAtHostPath() {
+        if (System.OperatingSystem.IsWindows() || _randomAccessStream is not FileStream fileStream) {
+            return true;
+        }
+        // First, as it writes pending data, which changes the size and the times.
+        SafeFileHandle handle = fileStream.SafeFileHandle;
+        try {
+            using SafeFileHandle current = File.OpenHandle(fileStream.Name, FileMode.Open,
+                fileStream.CanRead ? FileAccess.Read : FileAccess.Write, FileShare.ReadWrite);
+            if (System.OperatingSystem.IsLinux() && GetLinuxPath(handle) is { } path) {
+                return GetLinuxPath(current) == path;
+            }
+            return RandomAccess.GetLength(current) == RandomAccess.GetLength(handle) &&
+                File.GetLastWriteTimeUtc(current) == File.GetLastWriteTimeUtc(handle) &&
+                File.GetCreationTimeUtc(current) == File.GetCreationTimeUtc(handle);
+        } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Returns where Linux says the open file is now, or <see langword="null"/> when /proc is not available. The
+    /// path of a deleted file ends with a mark.
+    /// </summary>
+    private static string? GetLinuxPath(SafeFileHandle handle) =>
+        new FileInfo($"/proc/self/fd/{handle.DangerousGetHandle()}").LinkTarget;
+
+    /// <summary>
+    /// Returns the SHA-256 of a content held in memory, or <see langword="null"/> for a host file. The position
+    /// does not change.
+    /// </summary>
+    internal string? ComputeContentHash() {
+        if (_randomAccessStream is FileStream) {
+            return null;
+        }
+        long position = _randomAccessStream.Position;
+        _randomAccessStream.Position = 0;
+        string hash = Convert.ToHexString(SHA256.HashData(_randomAccessStream));
+        _randomAccessStream.Position = position;
+        return hash;
+    }
 
     public virtual bool IsOnReadOnlyMedium { get; }
 

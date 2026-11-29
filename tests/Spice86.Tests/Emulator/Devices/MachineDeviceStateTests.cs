@@ -8,8 +8,11 @@ using Spice86.Core.Emulator.Devices.Timer;
 using Spice86.Core.Emulator.InterruptHandlers.Dos.Ems;
 using Spice86.Core.Emulator.InterruptHandlers.Dos.Xms;
 using Spice86.Core.Emulator.InterruptHandlers.Input.Mouse;
+using Spice86.Core.Emulator.OperatingSystem;
+using Spice86.Core.Emulator.OperatingSystem.Enums;
 using Spice86.Core.Emulator.VM;
 using Spice86.Core.Emulator.VM.Clock;
+using Spice86.Tests.Utility;
 
 using Xunit;
 
@@ -102,6 +105,40 @@ public sealed class MachineDeviceStateTests {
         none.Xms.Should().BeNull();
         none.Ems.Should().BeNull();
         none.Clock.Should().BeNull();
+        none.DosOpenFiles.Should().BeNull();
+    }
+
+    [Fact]
+    public void OpenFilesAreCapturedOnlyWhenAskedForAndAFileThatCannotBeOpenedLeavesTheOtherDevicesAsTheyAre() {
+        // Arrange
+        using TempFile directory = new("MachineOpenFiles");
+        string hostPath = directory.CreateTextFile("FILE.DAT", "0123456789");
+        using Spice86Creator creator = new("externalint", enablePit: true, installInterruptVectors: true,
+            cDrive: directory.Path);
+        using Spice86DependencyInjection dependencyInjection = creator.Create();
+        Machine machine = dependencyInjection.Machine;
+        DosFileManager files = machine.Dos.FileManager;
+        ushort slot = (ushort)(files.OpenFileOrDevice("FILE.DAT", FileAccessMode.ReadOnly).Value ?? 0);
+        files.MoveFilePointerUsingHandle(SeekOrigin.Begin, slot, 5);
+
+        // Act
+        MachineDeviceState withoutOpenFiles = machine.CaptureDeviceState();
+        MachineDeviceState captured = machine.CaptureDeviceState(MachineDevices.All | MachineDevices.DosOpenFiles);
+        files.CloseFileOrDevice(slot);
+        machine.RestoreDeviceState(captured);
+        long? positionAfterRestore = files.OpenFiles[slot]?.Position;
+        files.CloseFileOrDevice(slot);
+        File.Delete(hostPath);
+        ChangeDevicesThroughPorts(machine);
+        MachineDeviceState changed = machine.CaptureDeviceState(MachineDevices.Pic);
+        Action restoreWithoutTheFile = () => machine.RestoreDeviceState(captured);
+
+        // Assert
+        withoutOpenFiles.DosOpenFiles.Should().BeNull();
+        positionAfterRestore.Should().Be(5);
+        changed.Pic.Should().NotBe(captured.Pic);
+        restoreWithoutTheFile.Should().Throw<InvalidOperationException>();
+        machine.CaptureDeviceState(MachineDevices.Pic).Pic.Should().Be(changed.Pic);
     }
 
     [Fact]
@@ -144,6 +181,71 @@ public sealed class MachineDeviceStateTests {
         // Assert
         captured.Xms.Should().NotBeNull();
         restore.Should().Throw<InvalidOperationException>();
+    }
+
+    [Theory]
+    [InlineData("XMS driver", typeof(InvalidOperationException))]
+    [InlineData("EMS driver", typeof(InvalidOperationException))]
+    [InlineData("current drive", typeof(KeyNotFoundException))]
+    [InlineData("allocation strategy", typeof(InvalidOperationException))]
+    [InlineData("code page", typeof(InvalidOperationException))]
+    public void RestoreOfAStateThisMachineCannotTakeLeavesTheOpenFilesAsTheyAre(string problem, Type exception) {
+        // Arrange
+        using TempFile directory = new("MachineOpenFilesDrivers");
+        directory.CreateTextFile("FILE.DAT", "0123456789");
+        using Spice86Creator withDrivers = new("externalint", enableXms: true, enableEms: true);
+        using Spice86DependencyInjection withDriversInjection = withDrivers.Create();
+        MachineDeviceState drivers = withDriversInjection.Machine.CaptureDeviceState(
+            MachineDevices.Xms | MachineDevices.Ems);
+        using Spice86Creator creator = new("externalint", installInterruptVectors: true, cDrive: directory.Path);
+        using Spice86DependencyInjection dependencyInjection = creator.Create();
+        Machine machine = dependencyInjection.Machine;
+        DosFileManager files = machine.Dos.FileManager;
+        ushort slot = (ushort)(files.OpenFileOrDevice("FILE.DAT", FileAccessMode.ReadOnly).Value ?? 0);
+        MachineDeviceState captured = machine.CaptureDeviceState(MachineDevices.Dos | MachineDevices.DosOpenFiles);
+        DosState dos = captured.Dos ?? throw new InvalidOperationException("No DOS state.");
+        MachineDeviceState changed = problem switch {
+            "XMS driver" => captured with { Xms = drivers.Xms },
+            "EMS driver" => captured with { Ems = drivers.Ems },
+            "current drive" => captured with { Dos = dos with { CurrentDrive = 'Q' } },
+            "allocation strategy" => captured with { Dos = dos with { AllocationStrategy = 0x3F } },
+            _ => captured with { Dos = dos with { ActiveCodePage = 1 } }
+        };
+        files.MoveFilePointerUsingHandle(SeekOrigin.Begin, slot, 5);
+
+        // Act
+        Action restore = () => machine.RestoreDeviceState(changed);
+
+        // Assert
+        restore.Should().Throw<Exception>().Which.Should().BeOfType(exception);
+        files.OpenFiles[slot].Should().NotBeNull();
+        files.OpenFiles[slot]?.Position.Should().Be(5);
+    }
+
+    [Fact]
+    public void RestoreOfAStateFromAClockWithAnotherSpeedLeavesTheOpenFilesAsTheyAre() {
+        // Arrange
+        using TempFile directory = new("MachineOpenFilesClock");
+        directory.CreateTextFile("FILE.DAT", "0123456789");
+        using Spice86Creator creator = new("externalint", installInterruptVectors: true, cDrive: directory.Path);
+        using Spice86DependencyInjection dependencyInjection = creator.Create();
+        Machine machine = dependencyInjection.Machine;
+        DosFileManager files = machine.Dos.FileManager;
+        ushort slot = (ushort)(files.OpenFileOrDevice("FILE.DAT", FileAccessMode.ReadOnly).Value ?? 0);
+        MachineDeviceState captured = machine.CaptureDeviceState(MachineDevices.Clock | MachineDevices.DosOpenFiles);
+        EmulatedClockState clock = captured.Clock ?? throw new InvalidOperationException("No clock state.");
+        MachineDeviceState otherSpeed = captured with {
+            Clock = clock with { UnitsPerSecond = clock.UnitsPerSecond + 1 }
+        };
+        files.MoveFilePointerUsingHandle(SeekOrigin.Begin, slot, 5);
+
+        // Act
+        Action restore = () => machine.RestoreDeviceState(otherSpeed);
+
+        // Assert
+        restore.Should().Throw<InvalidOperationException>();
+        files.OpenFiles[slot]?.Position.Should().Be(5);
+        files.OpenFiles[slot].Should().NotBeNull();
     }
 
     [Fact]

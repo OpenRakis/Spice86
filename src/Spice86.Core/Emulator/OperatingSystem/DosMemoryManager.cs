@@ -183,13 +183,15 @@ public class DosMemoryManager {
     /// <param name="strategy">The strategy value from BX.</param>
     /// <returns>Whether the strategy was accepted.</returns>
     public bool TrySetAllocationStrategy(ushort strategy) {
-        // DOSBox accepts and preserves all bits outside the low six-bit fit-type field.
-        if ((strategy & 0x3F) > MaxValidFitType) {
+        if (!IsValidAllocationStrategy(strategy)) {
             return false;
         }
         _allocationStrategy = strategy;
         return true;
     }
+
+    // DOSBox accepts and preserves all bits outside the low six-bit fit-type field.
+    internal static bool IsValidAllocationStrategy(ushort strategy) => (strategy & 0x3F) <= MaxValidFitType;
 
     /// <summary>
     /// Allocates a memory block of the specified size. Returns <c>null</c> if no memory block could be found to fit the requested size.

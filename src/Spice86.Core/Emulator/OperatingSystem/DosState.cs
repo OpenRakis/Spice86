@@ -9,8 +9,8 @@ using System.Collections.Immutable;
 /// </summary>
 /// <remarks>
 ///     DOS state that lives in emulated memory (the current PSP, the memory control block chain, the SDA, the
-///     list of lists, the job file tables of the PSPs) is not part of it. Neither are the open file table, the
-///     mounted drives and the XMS and EMS drivers.
+///     list of lists, the job file tables of the PSPs) is not part of it. Neither are the mounted drives, the XMS
+///     and EMS drivers, and the open file table, which <see cref="DosFileManager.CaptureOpenFiles" /> captures.
 /// </remarks>
 /// <param name="DiskTransferAreaSegment">Segment of the disk transfer area address (INT 21h AH=1Ah and 2Fh).</param>
 /// <param name="DiskTransferAreaOffset">Offset of the disk transfer area address.</param>
