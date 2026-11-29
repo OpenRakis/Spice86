@@ -11,6 +11,7 @@ using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 using Spice86.Shared.Emulator.Memory;
 
 using System;
+using System.Linq;
 
 /// <summary>
 /// Recognizes the compiler-generated "bounds check + scale + indirect transfer" sequence in front
@@ -158,6 +159,12 @@ internal class SwitchTableRecognizer {
                 lastJump = node;
                 lastJumpCondition = null;
                 jumpAfter = previousForward;
+            }
+            if (zeroTestOnPath && !TryMatchAnd(node, out _, out _, out _) && WritesFlags(node)) {
+                // The je tests the flags of the most recent flag setter: a flag-writing
+                // instruction between the `and` and the je makes the zero test unrelated
+                // to the mask, so no lower bound applies.
+                zeroTestOnPath = false;
             }
             if (TryMatchGuard(node, out int compared, out bool comparedByte, out ushort immediate)) {
                 if (lastJump is null || lastJumpCondition is not GuardCondition jumpCondition
@@ -761,6 +768,26 @@ internal class SwitchTableRecognizer {
     }
 
     /// <summary>bound by mask: <c>and W, 2^n-1</c> on a register.</summary>
+    private static bool WritesFlags(CfgInstruction node) => AstWritesFlags(node.ExecutionAst);
+
+    private static bool AstWritesFlags(IVisitableAstNode node) => node switch {
+        AluCallNode or AluCallValueNode => true,
+        BinaryOperationNode { BinaryOperation: BinaryOperation.ASSIGN, Left: CpuFlagNode or FlagRegisterNode } => true,
+        BinaryOperationNode binary => AstWritesFlags(binary.Left) || AstWritesFlags(binary.Right),
+        UnaryOperationNode unary => AstWritesFlags(unary.Value),
+        BlockNode block => block.Statements.Any(AstWritesFlags),
+        IfElseNode ifElse => AstWritesFlags(ifElse.TrueCase) || AstWritesFlags(ifElse.FalseCase),
+        WhileNode whileNode => AstWritesFlags(whileNode.Body),
+        WhileWithExitNode whileWithExit => AstWritesFlags(whileWithExit.Body),
+        VariableDeclarationNode declaration => AstWritesFlags(declaration.Initializer),
+        TypeConversionNode conversion => AstWritesFlags(conversion.Value),
+        ConditionalValueNode conditional => AstWritesFlags(conditional.Condition)
+            || AstWritesFlags(conditional.WhenTrue) || AstWritesFlags(conditional.WhenFalse),
+        MethodCallNode call => call.Arguments.Any(AstWritesFlags),
+        MethodCallValueNode valueCall => valueCall.CallNode.Arguments.Any(AstWritesFlags),
+        _ => false
+    };
+
     private static bool TryMatchAnd(CfgInstruction node, out int register, out bool byteWidth,
         out ushort mask) {
         register = 0;

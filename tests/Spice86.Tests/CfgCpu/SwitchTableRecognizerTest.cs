@@ -469,5 +469,23 @@ public class SwitchTableRecognizerTest : SpeculativeTestBase {
         Assert.Equal(2, shape.Step);
         Assert.Equal(Table, shape.BaseOffset);
     }
+
+    [Fact]
+    public void AndJeWithInterveningFlagWriteKeepsNoLowerBound() {
+        // and ax,0x000F ; inc bx ; je +4 ; mov bx,ax ; shl bx,1 ; jmp [cs:bx+T]
+        // The je tests the inc's flags, not the and's: no lower bound applies,
+        // so the entries start at index 0.
+        CfgInstruction transfer = Chain(0x100,
+            0x83, 0xE0, 0x0F,
+            0x43,
+            0x74, 0x04,
+            0x89, 0xC3,
+            0xD1, 0xE3,
+            0x2E, 0xFF, 0xA7, 0x24, 0x0E);
+        SwitchTableRecognizer.TableShape? shape = new SwitchTableRecognizer().Recognize(transfer);
+        Assert.NotNull(shape);
+        Assert.Equal(15, shape.Bound);
+        Assert.Equal(Table, shape.BaseOffset);
+    }
 }
 
