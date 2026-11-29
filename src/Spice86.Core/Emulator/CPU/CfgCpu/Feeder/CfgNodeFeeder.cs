@@ -44,6 +44,8 @@ public class CfgNodeFeeder {
 
     public InstructionsFeeder InstructionsFeeder { get; }
 
+    internal bool IsSpeculativeExplorationEnabled => InstructionsFeeder.IsSpeculativeExplorationEnabled;
+
     /// <summary>Pointer cells whose writes are re-evaluated at each instruction boundary.</summary>
     internal WatchedPointerCells WatchedPointerCells { get; }
 
@@ -99,7 +101,7 @@ public class CfgNodeFeeder {
         // Reset it
         executionContext.CpuFault = false;
 
-        if (lastExecuted is CfgInstruction transfer) {
+        if (IsSpeculativeExplorationEnabled && lastExecuted is CfgInstruction transfer) {
             bool isTableTransfer = SwitchTableRecognizer.IsIndirectTransfer(transfer);
             bool isIndirectCallOrJump = IsIndirectCallOrJump(transfer);
             if (isTableTransfer || isIndirectCallOrJump) {

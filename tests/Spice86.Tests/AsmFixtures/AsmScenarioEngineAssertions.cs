@@ -7,6 +7,7 @@ using Spice86.Core.Emulator.CPU.CfgCpu.ControlFlowGraph;
 using Spice86.Core.Emulator.CPU.CfgCpu.Feeder;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction.SelfModifying;
+using Spice86.Core.Emulator.InterruptHandlers.Common.Contracts;
 using Spice86.Core.Emulator.Memory;
 using Spice86.Core.Emulator.StateSerialization;
 using Spice86.Core.Emulator.VM;
@@ -1154,6 +1155,15 @@ internal static class AsmScenarioEngineAssertions {
     public static void SpeculativeAnchorValuesN8KeepsNoBracketedTarget(AsmRunScope scope, Machine machine) =>
         AssertSiteHasNoSuccessorTo(machine, "speculative_anchor_values", new SegmentedAddress(0xF000, 0x02B6),
             new SegmentedAddress(0xF000, 0x01DB));
+
+    /// <summary>speculative_set_vector without speculation: installing a handler must not record a hardware
+    /// interrupt delivery pair.</summary>
+    public static void SpeculativeSetVectorNoSpec(AsmRunScope scope, Machine machine) {
+        InstalledInterruptHandlers installed = machine.InstalledInterruptHandlers;
+        machine.CfgCpu.ExecutionContextManager.HardwareInterruptDeliveries
+            .Should().OnlyContain(delivery => installed.IsInstalledHandler(delivery.Target),
+                "speculative_set_vector without speculation: an install must not record a delivery pair");
+    }
 
     /// <summary>speculative_set_vector negative twin: the int 9h handler installed at 3000:0100 sits in
     /// RAM outside the loaded image, so its candidate stays pending and no CFG node is ever decoded at

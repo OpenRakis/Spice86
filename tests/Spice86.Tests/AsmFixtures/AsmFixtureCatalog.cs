@@ -2122,6 +2122,14 @@ internal static class AsmFixtureCatalog {
             .WithEngineAssertions(AsmScenarioEngineAssertions.SpeculativeBranchNoSpec);
     }
 
+    /// <summary>Runs the observed arm of speculative_set_vector with speculative exploration off.</summary>
+    public static AsmFixture SpeculativeSetVectorWithoutSpeculation() {
+        AsmFixture fixture = SpeculativeSetVector(SpeculativeArm.Observed);
+        AsmRunSettings settings = fixture.Settings with { EnableSpeculativeCfgExploration = false };
+        return new AsmFixture(settings, fixture.ExpectedMemory, fixture.AssertResult)
+            .WithEngineAssertions(AsmScenarioEngineAssertions.SpeculativeSetVectorNoSpec);
+    }
+
     /// <summary>Runs intchain with interrupt vectors installed: the INT 8 handler increments the BIOS tick counter once.</summary>
     public static AsmFixture IntChain() {
         AsmRunSettings settings = new() {
