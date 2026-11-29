@@ -193,6 +193,8 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
                 return lastExecuted;
             }
 
+            // A shadow covers one instruction, so only the last one run can shadow the block's boundary.
+            _state.InterruptShadowing = false;
             bool ok = ExecuteOneNode(node);
             lastExecuted = node;
 
@@ -244,7 +246,7 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
     private void DeliverExternalInterrupt() {
         if (_state.InterruptShadowing) {
             // Interrupts are inhibited for this instruction only.
-            // Is set either via POP SS, MOV SS/sreg or STI.
+            // Is set either via POP SS, MOV SS/sreg, LSS or STI.
             _state.InterruptShadowing = false;
             return;
         }

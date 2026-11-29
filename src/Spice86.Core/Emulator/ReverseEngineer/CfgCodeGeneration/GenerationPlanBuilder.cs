@@ -214,7 +214,7 @@ internal static class GenerationPlanBuilder {
 
     /// <summary>
     /// Whether an <c>sti</c> gives up its own event check because of its interrupt shadow. The walk goes
-    /// through the next instructions while they start a shadow of their own (mov ss, lss): the check lands
+    /// through the next instructions while they start a shadow of their own (mov ss, pop ss, lss): the check lands
     /// after the first one that does not (<paramref name="target"/>), or drops (null target) when the walk
     /// reaches a checked block, whose own check covers it, or a hlt whose wait loop checks events. False
     /// when the walk meets an instruction that does not run to completion, or has no next instruction.
