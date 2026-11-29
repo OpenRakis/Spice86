@@ -3,6 +3,8 @@ namespace Spice86.Tests;
 using FluentAssertions;
 
 using Spice86.Core.Emulator.StateSerialization;
+using Spice86.Shared.Emulator.Memory;
+using Spice86.Shared.Utils;
 using Spice86.Tests.Utility;
 
 using Xunit;
@@ -82,6 +84,37 @@ public class DumpProgressTest {
         Directory.EnumerateDirectories(dumpDirectory.Path, "spice86dumpCfgGeneratedOverrides",
             SearchOption.AllDirectories).Should().NotBeEmpty(
             "the generated C# dump proves every dump step can run after device shutdown");
+    }
+
+    [Fact]
+    public void DumpWritesDiscoveryReportForABlockedCalleeChain() {
+        using TempFile dumpDirectory = new(nameof(DumpWritesDiscoveryReportForABlockedCalleeChain));
+        using Spice86Creator creator = new("add", recordedDataDirectory: dumpDirectory.Path);
+        using Spice86DependencyInjection di = creator.Create();
+        const ushort segment = 0x9000;
+        void WriteBytes(ushort offset, params byte[] bytes) {
+            uint physical = MemoryUtils.ToPhysicalAddress(segment, offset);
+            for (int i = 0; i < bytes.Length; i++) {
+                di.Machine.Memory.UInt8[physical + (uint)i] = bytes[i];
+            }
+        }
+        // 9000:0100 calls 9000:0120, which calls 9000:0140. The leaf ends in hlt, so the
+        // two nested callees stay blocked on it. Continuations are ret instructions.
+        WriteBytes(0x100, 0xE8, 0x1D, 0x00, 0xC3);
+        WriteBytes(0x120, 0xE8, 0x1D, 0x00, 0xC3);
+        WriteBytes(0x140, 0xF4);
+        di.Machine.CfgCpu.CfgNodeFeeder.InstructionsFeeder.ParseAndSetAsCurrent(new SegmentedAddress(segment, 0x100));
+
+        di.EmulatorStateSerializer.EmulationStateDataWriter.Write();
+
+        string reportPath = Directory.EnumerateFiles(dumpDirectory.Path,
+                "spice86dumpDiscoveryReport.txt", SearchOption.AllDirectories)
+            .Should().ContainSingle("speculative exploration is enabled in this run").Subject;
+        string report = File.ReadAllText(reportPath);
+        report.Should().Contain("Callees not proven to return");
+        report.Should().Contain("Root 9000:0140: refused at 9000:0140 hlt (unhandled terminator shape); blocks 2 pending calls");
+        report.Should().Contain("9000:0120 blocked by 9000:0140; pending calls 9000:0100");
+        report.Should().Contain("9000:0140; pending calls 9000:0120");
     }
 
     [Fact]

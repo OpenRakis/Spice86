@@ -126,6 +126,10 @@ public class InstructionsFeeder : IClearable {
     internal void RetryAllPending() =>
         _speculativeExplorer?.RetryAllPending();
 
+    /// <summary>Builds the speculative discovery report, or null when exploration is disabled.</summary>
+    internal SpeculativeDiscoveryReport? CreateDiscoveryReport() =>
+        _speculativeExplorer?.CreateDiscoveryReport();
+
     /// <summary>
     /// Rebuilds the speculative call-return evidence index after a CFG graph reload and re-runs the
     /// call-continuation rule on every reloaded call node. Also marks every restored observed
