@@ -432,9 +432,13 @@ public sealed class Machine : IDisposable {
     /// <param name="state">State captured by <see cref="CaptureDeviceState"/>.</param>
     /// <exception cref="InvalidOperationException">
     /// The state holds an XMS or EMS driver state and this machine's DOS did not load that driver, or
-    /// it holds the state of a clock with another speed or jitter setting.
+    /// it holds the state of a clock with another speed or jitter setting. In the clock's case, no device is
+    /// changed.
     /// </exception>
     public void RestoreDeviceState(MachineDeviceState state) {
+        if (state.Clock is { } clockToCheck) {
+            RealTimeClock.Clock.EnsureCanRestore(clockToCheck);
+        }
         if (state.Pic is { } pic) {
             DualPic.RestoreState(pic);
         }

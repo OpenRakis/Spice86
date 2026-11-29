@@ -9,6 +9,7 @@ using Spice86.Core.Emulator.InterruptHandlers.Dos.Ems;
 using Spice86.Core.Emulator.InterruptHandlers.Dos.Xms;
 using Spice86.Core.Emulator.InterruptHandlers.Input.Mouse;
 using Spice86.Core.Emulator.VM;
+using Spice86.Core.Emulator.VM.Clock;
 
 using Xunit;
 
@@ -143,6 +144,28 @@ public sealed class MachineDeviceStateTests {
         // Assert
         captured.Xms.Should().NotBeNull();
         restore.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void RestoreOfAStateFromAClockWithAnotherSpeedThrowsAndChangesNoDevice() {
+        // Arrange
+        using Spice86Creator creator = new("externalint");
+        using Spice86DependencyInjection dependencyInjection = creator.Create();
+        Machine machine = dependencyInjection.Machine;
+        bool a20AtCapture = IsA20Enabled(machine);
+        MachineDeviceState captured = machine.CaptureDeviceState();
+        EmulatedClockState clock = captured.Clock ?? throw new InvalidOperationException("No clock state.");
+        MachineDeviceState otherSpeed = captured with {
+            Clock = clock with { UnitsPerSecond = clock.UnitsPerSecond + 1 }
+        };
+        machine.IoPortDispatcher.WriteByte(KeyboardControllerCommandPort, a20AtCapture ? DisableA20 : EnableA20);
+
+        // Act
+        Action restore = () => machine.RestoreDeviceState(otherSpeed);
+
+        // Assert
+        restore.Should().Throw<InvalidOperationException>();
+        IsA20Enabled(machine).Should().Be(!a20AtCapture);
     }
 
     [Fact]

@@ -6,6 +6,7 @@ namespace Spice86.Core.Emulator.VM.Clock;
 public abstract class ClockBase : IEmulatedClock {
     private volatile bool _isPaused;
     private volatile bool _isDisposed;
+    private DateTimeOffset _startTime;
     private long _unitsAtStartTime;
 
     /// <summary>The jitter source for this clock instance.</summary>
@@ -23,21 +24,30 @@ public abstract class ClockBase : IEmulatedClock {
     public abstract double ElapsedTimeMs { get; }
 
     /// <inheritdoc/>
-    public DateTimeOffset StartTime { get; set; }
+    public DateTimeOffset StartTime {
+        get => _startTime;
+        set {
+            _startTime = value;
+            _unitsAtStartTime = 0;
+        }
+    }
 
     /// <inheritdoc/>
     public DateTimeOffset CurrentDateTime =>
-        StartTime.AddMilliseconds((double)(Units - _unitsAtStartTime) * 1000 / UnitsPerSecond + _jitter.Advance());
+        StartTime.AddMilliseconds(ToJitteredMs(Units - _unitsAtStartTime, UnitsPerSecond));
 
     /// <summary>
     /// Gets the whole number of units counted by the time source <see cref="ElapsedTimeMs"/> is computed from.
     /// </summary>
     private protected abstract long Units { get; }
 
-    /// <summary>
-    /// Gets the number of <see cref="Units"/> in a second.
-    /// </summary>
     private protected abstract long UnitsPerSecond { get; }
+
+    /// <summary>
+    /// Converts clock units to milliseconds and adds the next jitter offset.
+    /// </summary>
+    private protected double ToJitteredMs(long units, long unitsPerSecond) =>
+        (double)units * 1000 / unitsPerSecond + _jitter.Advance();
 
     /// <inheritdoc/>
     public bool IsPaused => _isPaused || _isDisposed;
@@ -68,12 +78,22 @@ public abstract class ClockBase : IEmulatedClock {
         new(StartTime, Units - _unitsAtStartTime, UnitsPerSecond, _jitter.CaptureState());
 
     /// <inheritdoc/>
-    public void RestoreState(EmulatedClockState state) {
+    public void EnsureCanRestore(EmulatedClockState state) {
         if (state.UnitsPerSecond != UnitsPerSecond) {
             throw new InvalidOperationException($"The state was captured from a clock with {state.UnitsPerSecond} "
                 + $"units per second and this clock has {UnitsPerSecond}.");
         }
-        _jitter.RestoreState(state.JitterState);
+        if (state.JitterState.HasValue != _jitter.CaptureState().HasValue) {
+            throw new InvalidOperationException("Only one of the state and this clock has clock jitter.");
+        }
+    }
+
+    /// <inheritdoc/>
+    public void RestoreState(EmulatedClockState state) {
+        EnsureCanRestore(state);
+        if (state.JitterState is { } jitterState) {
+            _jitter.RestoreState(jitterState);
+        }
         StartTime = state.StartTime;
         _unitsAtStartTime = Units - state.ElapsedUnits;
     }

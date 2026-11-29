@@ -66,8 +66,8 @@ public enum MachineDevices {
 
     /// <summary>
     ///     The date and time of the emulated clock (<see cref="Spice86.Core.Emulator.VM.Clock.IEmulatedClock" />),
-    ///     which the DOS, BIOS and RTC time services return. The elapsed time that devices are scheduled with is not
-    ///     part of it.
+    ///     which the DOS, BIOS and RTC time services return. The elapsed time that devices are scheduled with and
+    ///     the RTC registers are not part of it.
     /// </summary>
     Clock = 1024,
 

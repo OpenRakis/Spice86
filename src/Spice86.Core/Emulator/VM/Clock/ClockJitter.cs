@@ -26,8 +26,7 @@ internal abstract class ClockJitter {
     /// <summary>
     /// Puts back a state returned by <see cref="CaptureState"/>.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The state has jitter and this source has none, or the opposite.</exception>
-    internal abstract void RestoreState(ulong? state);
+    internal abstract void RestoreState(ulong state);
 
     /// <summary>Jitter implementation that always returns zero; used when no seed is configured.</summary>
     private sealed class NoOpClockJitter : ClockJitter {
@@ -35,11 +34,7 @@ internal abstract class ClockJitter {
 
         internal override ulong? CaptureState() => null;
 
-        internal override void RestoreState(ulong? state) {
-            if (state is not null) {
-                throw new InvalidOperationException("The state has clock jitter and this clock has none.");
-            }
-        }
+        internal override void RestoreState(ulong state) { }
     }
 
     /// <summary>
@@ -82,9 +77,6 @@ internal abstract class ClockJitter {
 
         internal override ulong? CaptureState() => _state;
 
-        internal override void RestoreState(ulong? state) {
-            _state = state ?? throw new InvalidOperationException(
-                "The state has no clock jitter and this clock has jitter.");
-        }
+        internal override void RestoreState(ulong state) => _state = state;
     }
 }
