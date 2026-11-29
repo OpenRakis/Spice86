@@ -1039,7 +1039,7 @@ speculative_smc_guard.spec	program	0	0	0	0	0	0	0	1	1	1	0	0	17	1	-
 speculative_smc_guard.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	6	0	-
 speculative_smc_lowram.spec	program	0	0	0	0	0	4	4	1	1	1	0	0	20	0	-
 speculative_smc_lowram.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	6	1	-
-speculative_switch_table.spec	program	0	0	0	0	121	72	55	4	7	5	2	0	336	11	-
+speculative_switch_table.spec	program	0	0	0	0	149	90	70	6	10	10	3	0	400	17	-
 speculative_switch_table.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	7	0	-
 speculative_transfer_into_data.spec	program	0	0	0	0	0	0	0	1	4	2	0	0	21	1	-
 speculative_transfer_into_data.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
