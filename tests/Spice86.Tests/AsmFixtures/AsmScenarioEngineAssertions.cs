@@ -1092,6 +1092,14 @@ internal static class AsmScenarioEngineAssertions {
         AssertSiteHasNoSuccessorTo(machine, "speculative_record_array", new SegmentedAddress(0xF000, 0x039D), hA2);
     }
 
+    /// <summary>speculative_record_array N5: the site at F000:0127 executes only through a global-path
+    /// DI whose record is in no recognized list, so the observed-targets check refuses the site's record
+    /// targets and the site never keeps h_a0 (F000:802A): a RecordArrayDependent proposal made while the
+    /// site was still speculative is taken back once the observed target contradicts the records.</summary>
+    public static void SpeculativeRecordArrayN5RetractsContradictedRecordTarget(AsmRunScope scope, Machine machine) =>
+        AssertSiteHasNoSuccessorTo(machine, "speculative_record_array", new SegmentedAddress(0xF000, 0x0127),
+            new SegmentedAddress(0xF000, 0x802A));
+
     /// <summary>speculative_record_transitions negative twin: the N site's chain crosses 17 block changes,
     /// one past the transition bound, so the site at F000:007A keeps only its observed target h_n0 and
     /// never targets the other records' handlers h_n1 (F000:00FA) or h_n2 (F000:00FF).</summary>
@@ -1116,10 +1124,12 @@ internal static class AsmScenarioEngineAssertions {
 
     /// <summary>speculative_anchor_values N8: n8_leaf writes DI before its push on one path, so the
     /// bracketed-save proof does not cover DI, the write scan keeps DI written, and the dead arm's
-    /// call di at F000:02B6 never targets cb_s9 (F000:02A6).</summary>
+    /// call di at F000:02B6 never targets cb_s5 (F000:01DB), the value DI holds when the anchor
+    /// evaluates: without the writer-coverage rule the continuation would wrongly keep that register
+    /// knowledge and the site would propose cb_s5.</summary>
     public static void SpeculativeAnchorValuesN8KeepsNoBracketedTarget(AsmRunScope scope, Machine machine) =>
         AssertSiteHasNoSuccessorTo(machine, "speculative_anchor_values", new SegmentedAddress(0xF000, 0x02B6),
-            new SegmentedAddress(0xF000, 0x02A6));
+            new SegmentedAddress(0xF000, 0x01DB));
 
     /// <summary>speculative_set_vector negative twin: the int 9h handler installed at 3000:0100 sits in
     /// RAM outside the loaded image, so its candidate stays pending and no CFG node is ever decoded at

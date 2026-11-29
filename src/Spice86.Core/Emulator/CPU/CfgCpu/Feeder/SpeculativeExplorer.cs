@@ -97,6 +97,8 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
     private readonly CalleeReturnEvidence _calleeReturnEvidence = new();
     private readonly Dictionary<CfgInstruction, List<DiscoveryCandidate>> _pending = new();
     private readonly Dictionary<CfgInstruction, HashSet<SegmentedAddress>> _siteTargets = new();
+    private readonly Dictionary<(CfgInstruction Site, SegmentedAddress Target), HashSet<ExploreSource>> _edgeSources = new();
+    private readonly Dictionary<CfgInstruction, HashSet<SegmentedAddress>> _recordArrayTargets = new();
     private readonly WatchedPointerCells _watchedCells;
     private readonly Dictionary<CfgInstruction, List<AnchorDependent>> _anchorDependents = new();
     private readonly HashSet<CfgInstruction> _pendingAnchorWalks = [];
@@ -199,6 +201,12 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         _anchorKnownUnion.Remove(instruction);
         _pendingAnchorWalks.Remove(instruction);
         _siteTargets.Remove(instruction);
+        _recordArrayTargets.Remove(instruction);
+        foreach ((CfgInstruction Site, SegmentedAddress Target) edgeKey in _edgeSources.Keys.ToList()) {
+            if (ReferenceEquals(edgeKey.Site, instruction)) {
+                _edgeSources.Remove(edgeKey);
+            }
+        }
         _cappedSites.Remove(instruction);
         _watchedSiteCells.RemoveWhere(cell => ReferenceEquals(cell.Site, instruction));
         _pending.Remove(instruction);
@@ -471,6 +479,52 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         return $"{list.Base:X4}+{list.Stride:X4}*{count}";
     }
 
+    /// <summary>Takes back the record-array targets of <paramref name="site"/> that contradict the
+    /// target the site just observed: when one of the site's non-speculative Normal successors is not
+    /// among the records any evaluation read, the records did not describe this transfer, so every
+    /// record target the walk proposed while the site was speculative is detached - unless another
+    /// source proposed the same target, or the edge to the target was already observed.</summary>
+    internal void RetractContradictedRecordTargets(CfgInstruction site) {
+        if (!_recordArrayTargets.TryGetValue(site, out HashSet<SegmentedAddress>? recordTargets)) {
+            return;
+        }
+        if (!site.SuccessorsPerType.TryGetValue(InstructionSuccessorType.Normal, out ISet<ICfgNode>? targetSuccessors)) {
+            return;
+        }
+        if (!targetSuccessors.Any(successor => !successor.IsSpeculative && !recordTargets.Contains(successor.Address))) {
+            return;
+        }
+        List<SegmentedAddress> retracted = [];
+        foreach (SegmentedAddress target in recordTargets) {
+            if (!_edgeSources.TryGetValue((site, target), out HashSet<ExploreSource>? sources)
+                || sources.Count != 1
+                || !sources.Contains(ExploreSource.RecordEntry)) {
+                continue;
+            }
+            if (!site.SuccessorsPerAddress.TryGetValue(target, out ICfgNode? wired)
+                || !site.SpeculativelyWiredSuccessors.Contains(wired)) {
+                // Only an edge the explorer wired without executing it is taken back: an edge the
+                // site really observed once is confirmed and stays.
+                continue;
+            }
+            _nodeLinker.RemoveEdge(site, wired);
+            if (wired is CfgInstruction wiredInstruction && wiredInstruction.IsSpeculative && !wiredInstruction.Predecessors.Any()) {
+                _pruner.Sweep(wiredInstruction);
+            }
+            retracted.Add(target);
+        }
+        if (retracted.Count > 0) {
+            _loggerService.LogDebug("Record array at {Address}: retracted {Count} record targets contradicted by the observed target",
+                site.Address, retracted.Count);
+        }
+        if (_siteTargets.TryGetValue(site, out HashSet<SegmentedAddress>? siteTargets)) {
+            foreach (SegmentedAddress target in retracted) {
+                siteTargets.Remove(target);
+            }
+        }
+        _recordArrayTargets.Remove(site);
+    }
+
     /// <summary>
     /// Reads the handler field of every record the recognized lists cover, under the site's
     /// current segment register value (counts in memory cells are read now, never at recognition
@@ -478,7 +532,7 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
     /// recognition is refused; the rest are proposed as <see cref="ExploreSource.RecordEntry"/>
     /// candidates under <paramref name="trigger"/>.
     /// </summary>
-    private void EvaluateRecordArray(CfgInstruction site,
+    internal void EvaluateRecordArray(CfgInstruction site,
         RecordArrayRecognizer.RecordArrayShape shape, CfgInstruction trigger) {
         ushort segment = _state.SegmentRegisters.UInt16[(uint)shape.SegmentRegisterIndex];
         HashSet<SegmentedAddress> targets = [];
@@ -512,6 +566,10 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
                 return;
             }
         }
+        if (!_recordArrayTargets.TryGetValue(site, out HashSet<SegmentedAddress>? recordTargets)) {
+            recordTargets = _recordArrayTargets[site] = [];
+        }
+        recordTargets.UnionWith(targets);
         if (targets.Count > MaxCandidatesPerSite) {
             _loggerService.LogDebug("Record array at {Address} read {Count} targets, over the {Max} site maximum",
                 site.Address, targets.Count, MaxCandidatesPerSite);
@@ -623,6 +681,13 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
             if (site is not null && !AcceptForSite(site, candidate.Target)) {
                 return;
             }
+        }
+        if (candidate.Source != ExploreSource.Static && candidate.Predecessor is not null) {
+            (CfgInstruction, SegmentedAddress) edgeKey = (candidate.Predecessor, candidate.Target);
+            if (!_edgeSources.TryGetValue(edgeKey, out HashSet<ExploreSource>? sources)) {
+                sources = _edgeSources[edgeKey] = [];
+            }
+            sources.Add(candidate.Source);
         }
         worklist.Enqueue(new ExploreItem(candidate.Target, candidate.Predecessor,
             candidate.EdgeType, FollowContinuations: false, candidate.Source, trigger, 0, null,
@@ -781,7 +846,17 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
             }
             if (existing is not null) {
                 if (item.Predecessor is not null) {
+                    bool edgeExisted = item.Predecessor.SuccessorsPerAddress.ContainsKey(address);
                     _nodeLinker.Link(item.EdgeType, item.Predecessor, existing);
+                    if (!edgeExisted
+                        && !existing.IsSpeculative
+                        && item.Predecessor is CfgInstruction predecessorInstruction
+                        && IsDataSource(item.Source)) {
+                        // The explorer wired this edge to live code without executing it: the edge is
+                        // not observed yet. Marking it lets a later observed link confirm it (NodeLinker
+                        // drops the mark then) or a retraction take it back.
+                        predecessorInstruction.SpeculativelyWiredSuccessors.Add(existing);
+                    }
                 }
                 TryRegisterAnchorSite(item, existing);
                 // Anchored items keep walking through already-decoded speculative nodes so

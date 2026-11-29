@@ -43,6 +43,14 @@ start:
     mov dx, irq0_handler
     mov ax, 2508h
     int 21h
+    ; negative twin body, written BEFORE the install so the bytes are non-zero
+    ; when the install seam evaluates the candidate: a single iret, decodable,
+    ; but never part of any loaded image. The trusted-bytes gate is then the
+    ; only rule that keeps the candidate pending (the zero-chain stop does not
+    ; apply to non-zero bytes).
+    mov ax, 3000h
+    mov es, ax
+    mov byte [es:0100h], 0CFh
     ; negative install: int 9h -> 3000:0100, outside the image
     mov dx, 0100h
     mov ax, 3000h
@@ -50,12 +58,6 @@ start:
     mov ax, 2509h
     int 21h
     pop ds
-
-    ; a body for the interpreter run of the negative path; the candidate stays
-    ; pending because these bytes never held loaded values
-    mov ax, 3000h
-    mov es, ax
-    mov byte [es:0100h], 0CFh
 
     ; P2 (pending retry at trigger execution): overwrite p2_handler's first
     ; byte with a nop - a valid instruction whose bytes no longer hold their
