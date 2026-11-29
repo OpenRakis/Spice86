@@ -8,13 +8,21 @@ using Microsoft.Extensions.Logging;
 public abstract class ClockBase : IEmulatedClock {
     private volatile bool _isPaused;
     private volatile bool _isDisposed;
-    private DateTimeOffset _startTime;
     private long _unitsAtStartTime;
 
-    private sealed record ClockState(double BaseMs, double BaseRaw, double Multiplier, TimeSpan DateOffset);
+    /// <summary>
+    /// The clock parameters, replaced as a whole on each change so that a reader on another thread never
+    /// sees a mix of old and new values. <c>ElapsedTimeMs = BaseMs + (RawMs - BaseRaw) * Multiplier</c>
+    /// and <c>CurrentDateTime = StartTime + ElapsedTimeMs</c>.
+    /// </summary>
+    /// <param name="BaseMs">Emulated milliseconds already elapsed when <see cref="Multiplier"/> last changed.</param>
+    /// <param name="BaseRaw">Value of <see cref="RawMs"/> when <see cref="Multiplier"/> last changed.</param>
+    /// <param name="Multiplier">Emulated milliseconds per raw millisecond; 0 stops emulated time.</param>
+    /// <param name="StartTime">Date and time at <see cref="ElapsedTimeMs"/> 0; a date or time set by the program moves it.</param>
+    private sealed record ClockState(double BaseMs, double BaseRaw, double Multiplier, DateTimeOffset StartTime);
 
     private readonly System.Threading.Lock _stateLock = new();
-    private ClockState _state = new(0, 0, 1, TimeSpan.Zero);
+    private ClockState _state;
 
     private readonly ILogger _logger;
 
@@ -26,7 +34,7 @@ public abstract class ClockBase : IEmulatedClock {
     /// </summary>
     private protected ClockBase(ClockJitter jitter, DateTimeOffset startTime, ILogger logger) {
         _jitter = jitter;
-        StartTime = startTime;
+        _state = new(0, 0, 1, startTime);
         _logger = logger;
     }
 
@@ -37,29 +45,33 @@ public abstract class ClockBase : IEmulatedClock {
     protected abstract double RawMs { get; }
 
     /// <inheritdoc/>
-    public double ElapsedTimeMs {
-        get {
-            ClockState state = Volatile.Read(ref _state);
-            double value = ComputeMs(state);
-            // A frozen clock reports a constant time, without jitter.
-            return state.Multiplier != 0 ? value + _jitter.Advance() : value;
-        }
+    public double ElapsedTimeMs => ElapsedTimeMsWithJitter(Volatile.Read(ref _state));
+
+    private double ElapsedTimeMsWithJitter(ClockState state) {
+        double value = ComputeMs(state);
+        // A frozen clock reports a constant time, without jitter.
+        return state.Multiplier != 0 ? value + _jitter.Advance() : value;
     }
 
     private double ComputeMs(ClockState state) => state.BaseMs + (RawMs - state.BaseRaw) * state.Multiplier;
 
     /// <inheritdoc/>
     public DateTimeOffset StartTime {
-        get => _startTime;
+        get => Volatile.Read(ref _state).StartTime;
         set {
-            _startTime = value;
-            _unitsAtStartTime = 0;
+            lock (_stateLock) {
+                Volatile.Write(ref _state, Volatile.Read(ref _state) with { StartTime = value });
+            }
         }
     }
 
     /// <inheritdoc/>
-    public DateTimeOffset CurrentDateTime =>
-        StartTime + Volatile.Read(ref _state).DateOffset + TimeSpan.FromMilliseconds(ElapsedTimeMs);
+    public DateTimeOffset CurrentDateTime {
+        get {
+            ClockState state = Volatile.Read(ref _state);
+            return state.StartTime + TimeSpan.FromMilliseconds(ElapsedTimeMsWithJitter(state));
+        }
+    }
 
     /// <summary>
     /// Gets the whole number of units counted by the time source <see cref="ElapsedTimeMs"/> is computed from.
@@ -78,8 +90,8 @@ public abstract class ClockBase : IEmulatedClock {
     public void SetCurrentDateTime(DateTimeOffset value) {
         lock (_stateLock) {
             ClockState state = Volatile.Read(ref _state);
-            TimeSpan dateOffset = value - StartTime - TimeSpan.FromMilliseconds(ComputeMs(state));
-            Volatile.Write(ref _state, state with { DateOffset = dateOffset });
+            DateTimeOffset startTime = value - TimeSpan.FromMilliseconds(ComputeMs(state));
+            Volatile.Write(ref _state, state with { StartTime = startTime });
         }
     }
 
@@ -96,7 +108,7 @@ public abstract class ClockBase : IEmulatedClock {
             // jump when the multiplier changes.
             double raw = RawMs;
             double baseMs = state.BaseMs + (raw - state.BaseRaw) * state.Multiplier;
-            Volatile.Write(ref _state, new ClockState(baseMs, raw, value, state.DateOffset));
+            Volatile.Write(ref _state, new ClockState(baseMs, raw, value, state.StartTime));
         }
     }
 

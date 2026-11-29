@@ -17,8 +17,8 @@ public interface IEmulatedClock : IStatefulDevice<EmulatedClockState>, IDisposab
     double ElapsedTimeMs { get; }
 
     /// <summary>
-    /// Gets or sets the date and time <see cref="CurrentDateTime"/> counts from. Setting it replaces a restored
-    /// date, and the new date counts from when the clock started.
+    /// Gets or sets the date and time at <see cref="ElapsedTimeMs"/> 0, from which <see cref="CurrentDateTime"/>
+    /// is calculated. <see cref="SetCurrentDateTime"/> moves it.
     /// </summary>
     DateTimeOffset StartTime { get; set; }
 
@@ -39,7 +39,8 @@ public interface IEmulatedClock : IStatefulDevice<EmulatedClockState>, IDisposab
 
     /// <summary>
     /// Sets the current date and time so that <see cref="CurrentDateTime"/> returns
-    /// <paramref name="value"/> at once (within jitter). <see cref="ElapsedTimeMs"/> does not change.
+    /// <paramref name="value"/> at once (within jitter), by moving <see cref="StartTime"/>.
+    /// <see cref="ElapsedTimeMs"/> does not change.
     /// </summary>
     /// <param name="value">The date and time the clock reports from now on.</param>
     void SetCurrentDateTime(DateTimeOffset value);
