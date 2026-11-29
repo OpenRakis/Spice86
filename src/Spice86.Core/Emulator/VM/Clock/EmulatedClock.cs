@@ -17,6 +17,12 @@ public class EmulatedClock : ClockBase {
     public override double ElapsedTimeMs => _stopwatch.Elapsed.TotalMilliseconds + _jitter.Advance();
 
     /// <inheritdoc/>
+    private protected override long Units => _stopwatch.Elapsed.Ticks;
+
+    /// <inheritdoc/>
+    private protected override long UnitsPerSecond => TimeSpan.TicksPerSecond;
+
+    /// <inheritdoc/>
     protected override void OnPauseCore() => _stopwatch.Stop();
 
     /// <inheritdoc/>

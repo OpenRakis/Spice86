@@ -20,4 +20,10 @@ public class CyclesClock : ClockBase {
     /// <inheritdoc/>
     public override double ElapsedTimeMs =>
         (double)_cpuState.Cycles * 1000 / CyclesPerSecond + _jitter.Advance();
+
+    /// <inheritdoc/>
+    private protected override long Units => _cpuState.Cycles;
+
+    /// <inheritdoc/>
+    private protected override long UnitsPerSecond => CyclesPerSecond;
 }

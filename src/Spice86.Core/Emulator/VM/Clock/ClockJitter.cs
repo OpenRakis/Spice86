@@ -18,9 +18,28 @@ internal abstract class ClockJitter {
     /// </summary>
     internal abstract double Advance();
 
+    /// <summary>
+    /// Returns the state the next <see cref="Advance"/> starts from, or <c>null</c> when there is no jitter.
+    /// </summary>
+    internal abstract ulong? CaptureState();
+
+    /// <summary>
+    /// Puts back a state returned by <see cref="CaptureState"/>.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The state has jitter and this source has none, or the opposite.</exception>
+    internal abstract void RestoreState(ulong? state);
+
     /// <summary>Jitter implementation that always returns zero; used when no seed is configured.</summary>
     private sealed class NoOpClockJitter : ClockJitter {
         internal override double Advance() => 0.0;
+
+        internal override ulong? CaptureState() => null;
+
+        internal override void RestoreState(ulong? state) {
+            if (state is not null) {
+                throw new InvalidOperationException("The state has clock jitter and this clock has none.");
+            }
+        }
     }
 
     /// <summary>
@@ -59,6 +78,13 @@ internal abstract class ClockJitter {
             // Using the high-order bits yields better statistical quality for xorshift.
             double normalized = (_state >> 11) * High53BitsToDoubleFactor;
             return normalized * MaxJitterMs;
+        }
+
+        internal override ulong? CaptureState() => _state;
+
+        internal override void RestoreState(ulong? state) {
+            _state = state ?? throw new InvalidOperationException(
+                "The state has no clock jitter and this clock has jitter.");
         }
     }
 }

@@ -333,7 +333,8 @@ internal static class GeneratedCodeDifferentialReport {
         ("sound-blaster", state => state.SoundBlaster),
         ("a20", state => state.A20Gate),
         ("xms", state => state.Xms),
-        ("ems", state => state.Ems)
+        ("ems", state => state.Ems),
+        ("clock", state => state.Clock)
     ];
 
     private static string DescribeDeviceStates(AsmFinalState emulated, AsmFinalState generated, bool skipVideoMemory) {
@@ -365,7 +366,7 @@ internal static class GeneratedCodeDifferentialReport {
     /// <summary>Walks two device state objects property by property and names the first content
     /// difference, or returns <see langword="null"/> when they match. Byte memory
     /// (<see cref="ReadOnlyMemory{T}"/> of bytes, byte arrays) compares by content, enumerables element
-    /// by element, records and structs recurse into their properties, and primitives, enums and strings
+    /// by element, records and structs recurse into their properties, and primitives, enums, strings and dates
     /// compare by <see cref="object.Equals(object, object)"/>.</summary>
     /// <param name="emulated">Value of the interpreted run.</param>
     /// <param name="generated">Value of the generated run.</param>
@@ -386,7 +387,7 @@ internal static class GeneratedCodeDifferentialReport {
         if (type != generated.GetType()) {
             return $"{path} interpreted type {type.Name} generated type {generated.GetType().Name}";
         }
-        if (type.IsPrimitive || type.IsEnum || emulated is string or decimal) {
+        if (type.IsPrimitive || type.IsEnum || emulated is string or decimal or DateTimeOffset) {
             return Equals(emulated, generated)
                 ? null
                 : $"{path} interpreted={emulated} generated={generated}";

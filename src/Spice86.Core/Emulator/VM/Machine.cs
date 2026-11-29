@@ -28,6 +28,7 @@ using Spice86.Core.Emulator.IOPorts;
 using Spice86.Core.Emulator.Memory;
 using Spice86.Core.Emulator.OperatingSystem;
 using Spice86.Core.Emulator.VM.Breakpoint;
+using Spice86.Core.Emulator.VM.Clock;
 
 /// <summary>
 /// Centralizes many useful emulator devices and components for machine code overrides.
@@ -361,8 +362,9 @@ public sealed class Machine : IDisposable {
     /// <remarks>
     /// Covered devices: the interrupt controllers, the programmable interval timer, the VGA card (registers, DAC,
     /// video memory planes and latches), the mouse device with the INT 33h mouse driver, the DMA controllers, the
-    /// Sound Blaster, the A20 line, the XMS and EMS drivers when DOS loaded them, and the state the DOS kernel keeps
-    /// outside emulated memory. The other devices are not covered. Call this on the emulation thread between two instructions, or while the emulation is paused.
+    /// Sound Blaster, the A20 line, the XMS and EMS drivers when DOS loaded them, the state the DOS kernel keeps
+    /// outside emulated memory, and the date and time of the emulated clock. The other devices are not covered.
+    /// Call this on the emulation thread between two instructions, or while the emulation is paused.
     /// </remarks>
     /// <param name="devices">Devices to capture.</param>
     /// <returns>
@@ -411,19 +413,26 @@ public sealed class Machine : IDisposable {
         if ((devices & MachineDevices.Ems) != 0) {
             ems = Dos.Ems?.CaptureState();
         }
+        // Last, as the other captures read the clock and each read moves its jitter on.
+        EmulatedClockState? clock = null;
+        if ((devices & MachineDevices.Clock) != 0) {
+            clock = RealTimeClock.Clock.CaptureState();
+        }
         return new MachineDeviceState(pic, pit, vga, dos, mouseDevice, mouseDriver, dma, soundBlaster, a20Gate,
-            xms, ems);
+            xms, ems, clock);
     }
 
     /// <summary>
     /// Restores the devices a captured state holds, and leaves the others as they are.
     /// </summary>
     /// <remarks>
-    /// Call this on the emulation thread between two instructions, or while the emulation is paused.
+    /// Call this on the emulation thread between two instructions, or while the emulation is paused. On a machine
+    /// whose clock counts CPU cycles, a caller that also sets <see cref="State.Cycles"/> sets it first.
     /// </remarks>
     /// <param name="state">State captured by <see cref="CaptureDeviceState"/>.</param>
     /// <exception cref="InvalidOperationException">
-    /// The state holds an XMS or EMS driver state and this machine's DOS did not load that driver.
+    /// The state holds an XMS or EMS driver state and this machine's DOS did not load that driver, or
+    /// it holds the state of a clock with another speed or jitter setting.
     /// </exception>
     public void RestoreDeviceState(MachineDeviceState state) {
         if (state.Pic is { } pic) {
@@ -462,6 +471,10 @@ public sealed class Machine : IDisposable {
             ExpandedMemoryManager driver = Dos.Ems ?? throw new InvalidOperationException(
                 "The state holds an EMS driver state and this machine has no EMS driver.");
             driver.RestoreState(ems);
+        }
+        // Last, as the other restores read the clock and each read moves its jitter on.
+        if (state.Clock is { } clock) {
+            RealTimeClock.Clock.RestoreState(clock);
         }
     }
 

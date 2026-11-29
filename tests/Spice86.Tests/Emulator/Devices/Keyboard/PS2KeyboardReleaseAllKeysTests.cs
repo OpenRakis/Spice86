@@ -45,6 +45,8 @@ public sealed class PS2KeyboardReleaseAllKeysTests {
         }
 
         public override double ElapsedTimeMs => _offsetMs + _stopwatch.Elapsed.TotalMilliseconds;
+        private protected override long Units => TimeSpan.FromMilliseconds(ElapsedTimeMs).Ticks;
+        private protected override long UnitsPerSecond => TimeSpan.TicksPerSecond;
         protected override void OnPauseCore() => _stopwatch.Stop();
         protected override void OnResumeCore() => _stopwatch.Start();
         protected override void OnDisposeCore() => _stopwatch.Stop();

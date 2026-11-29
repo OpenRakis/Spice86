@@ -6,6 +6,7 @@ namespace Spice86.Core.Emulator.VM.Clock;
 public abstract class ClockBase : IEmulatedClock {
     private volatile bool _isPaused;
     private volatile bool _isDisposed;
+    private long _unitsAtStartTime;
 
     /// <summary>The jitter source for this clock instance.</summary>
     private protected readonly ClockJitter _jitter;
@@ -25,7 +26,18 @@ public abstract class ClockBase : IEmulatedClock {
     public DateTimeOffset StartTime { get; set; }
 
     /// <inheritdoc/>
-    public DateTimeOffset CurrentDateTime => StartTime.AddMilliseconds(ElapsedTimeMs);
+    public DateTimeOffset CurrentDateTime =>
+        StartTime.AddMilliseconds((double)(Units - _unitsAtStartTime) * 1000 / UnitsPerSecond + _jitter.Advance());
+
+    /// <summary>
+    /// Gets the whole number of units counted by the time source <see cref="ElapsedTimeMs"/> is computed from.
+    /// </summary>
+    private protected abstract long Units { get; }
+
+    /// <summary>
+    /// Gets the number of <see cref="Units"/> in a second.
+    /// </summary>
+    private protected abstract long UnitsPerSecond { get; }
 
     /// <inheritdoc/>
     public bool IsPaused => _isPaused || _isDisposed;
@@ -49,6 +61,21 @@ public abstract class ClockBase : IEmulatedClock {
         _isDisposed = true;
         OnDisposeCore();
         GC.SuppressFinalize(this);
+    }
+
+    /// <inheritdoc/>
+    public EmulatedClockState CaptureState() =>
+        new(StartTime, Units - _unitsAtStartTime, UnitsPerSecond, _jitter.CaptureState());
+
+    /// <inheritdoc/>
+    public void RestoreState(EmulatedClockState state) {
+        if (state.UnitsPerSecond != UnitsPerSecond) {
+            throw new InvalidOperationException($"The state was captured from a clock with {state.UnitsPerSecond} "
+                + $"units per second and this clock has {UnitsPerSecond}.");
+        }
+        _jitter.RestoreState(state.JitterState);
+        StartTime = state.StartTime;
+        _unitsAtStartTime = Units - state.ElapsedUnits;
     }
 
     /// <summary>
