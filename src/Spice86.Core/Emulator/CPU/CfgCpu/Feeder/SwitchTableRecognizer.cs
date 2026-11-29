@@ -45,17 +45,34 @@ internal class SwitchTableRecognizer {
     /// <param name="IsCall">True when the transfer is an indirect near call, false for a jump.</param>
     internal sealed record TableShape(ushort Bound, int SegmentRegisterIndex, ushort BaseOffset, ushort Step, bool IsCall);
 
-    private readonly Dictionary<CfgInstruction, TableShape?> _cache = new();
+    /// <summary>Fixed stop reason when the backward walk ends at an instruction it cannot use.</summary>
+    internal const string UnhandledStep = "unhandled step";
+    /// <summary>Fixed stop reason when the backward walk completes without finding a bound.</summary>
+    internal const string NoBoundFound = "no bound found";
+
+    /// <summary>The outcome of one recognition attempt: the shape when the site is a bounded
+    /// table, else the step that stopped the backward walk (<see cref="UnhandledStep"/>) or no
+    /// step when the walk completed without a bound (<see cref="NoBoundFound"/>).</summary>
+    internal sealed record SwitchResult(TableShape? Shape, CfgInstruction? StopStep, string? StopReason);
+
+    private readonly Dictionary<CfgInstruction, SwitchResult> _cache = new();
 
     /// <summary>
     /// Recognizes the table shape ending at an observed <paramref name="transfer"/>, or null when
     /// the walk does not match. Negative results are cached like positive ones.
     /// </summary>
-    public TableShape? Recognize(CfgInstruction transfer) {
-        if (_cache.TryGetValue(transfer, out TableShape? cached)) {
+    public TableShape? Recognize(CfgInstruction transfer) => RecognizeDetailed(transfer).Shape;
+
+    /// <summary>Same recognition as <see cref="Recognize"/>, with the step that stopped the walk
+    /// when the site is refused. Results, including negative ones, are cached per transfer node,
+    /// so the reason is computed once.</summary>
+    internal SwitchResult RecognizeDetailed(CfgInstruction transfer) {
+        if (_cache.TryGetValue(transfer, out SwitchResult? cached)) {
             return cached;
         }
-        TableShape? result = IsIndirectTransfer(transfer) ? TryRecognize(transfer, speculative: false) : null;
+        SwitchResult result = IsIndirectTransfer(transfer)
+            ? TryRecognize(transfer, speculative: false)
+            : new SwitchResult(null, null, NoBoundFound);
         _cache[transfer] = result;
         return result;
     }
@@ -65,7 +82,7 @@ internal class SwitchTableRecognizer {
     /// backward walk, but predecessor steps may go through speculative nodes too.
     /// </summary>
     internal static TableShape? RecognizeSpeculative(CfgInstruction transfer) =>
-        TryRecognize(transfer, speculative: true);
+        TryRecognize(transfer, speculative: true).Shape;
 
     /// <summary>
     /// True when <paramref name="node"/> is a live near indirect jmp/call reading a word memory
@@ -77,16 +94,16 @@ internal class SwitchTableRecognizer {
             Operation: InstructionOperation.JMP_NEAR or InstructionOperation.CALL_NEAR,
             Parameters: [SegmentedPointerNode { DataType.BitWidth: BitWidth.WORD_16 }] } };
 
-    private static TableShape? TryRecognize(CfgInstruction transfer, bool speculative) {
+    private static SwitchResult TryRecognize(CfgInstruction transfer, bool speculative) {
         if (transfer.DisplayAst is not InstructionNode {
                 Parameters: [SegmentedPointerNode pointer] } display
             || display.Operation is not (InstructionOperation.JMP_NEAR or InstructionOperation.CALL_NEAR)
             || pointer.DataType.BitWidth is not BitWidth.WORD_16) {
-            return null;
+            return new SwitchResult(null, null, NoBoundFound);
         }
         if (!TryGetIndexExpression(pointer.Offset, out int indexRegister, out ushort displacement)
             || GetSegmentRegisterIndex(pointer) is not int segmentRegisterIndex) {
-            return null;
+            return new SwitchResult(null, null, NoBoundFound);
         }
 
         // The tracked value W, expressed as R = k*W + c, starts as the index register itself.
@@ -127,7 +144,7 @@ internal class SwitchTableRecognizer {
                 if (lastJump is null || lastJumpCondition is not GuardCondition jumpCondition
                     || !GuardRange(lastJump, jumpCondition, jumpAfter, immediate,
                         out IndexBound range)) {
-                    return null;
+                    return new SwitchResult(null, node, UnhandledStep);
                 }
                 MergeBound(pendingBounds, BoundKey(compared, comparedByte), range);
                 continue;
@@ -139,7 +156,7 @@ internal class SwitchTableRecognizer {
             if (PushedAddressMatcher.TouchesStack(node)) {
                 if (!AcceptStackStep(node, chain, chainIndex, tracked, byteWidth)
                     && !pendingBounds.ContainsKey(BoundKey(tracked, byteWidth))) {
-                    return null;
+                    return new SwitchResult(null, node, UnhandledStep);
                 }
                 continue;
             }
@@ -156,7 +173,7 @@ internal class SwitchTableRecognizer {
                 // value at the compare was already found it still enumerates every index the
                 // transfer can take; without one there is no bound at all.
                 if (!pendingBounds.ContainsKey(BoundKey(tracked, byteWidth))) {
-                    return null;
+                    return new SwitchResult(null, node, UnhandledStep);
                 }
                 break;
             }
@@ -164,14 +181,14 @@ internal class SwitchTableRecognizer {
         if (!pendingBounds.TryGetValue(BoundKey(tracked, byteWidth), out IndexBound bound)
             || bound.Hi is not long high || high > ushort.MaxValue
             || (cbwWidened && byteWidth && high > 0x7F)) {
-            return null;
+            return new SwitchResult(null, null, NoBoundFound);
         }
         long low = bound.Lo ?? 0;
         if (low < 0) {
             low = 0;
         }
         if (low > high) {
-            return null;
+            return new SwitchResult(null, null, NoBoundFound);
         }
         if (scale == 1) {
             // No scaling step was found, so the index value is a byte offset into a table of
@@ -180,17 +197,17 @@ internal class SwitchTableRecognizer {
                 low++;
             }
             if (low > high) {
-                return null;
+                return new SwitchResult(null, null, NoBoundFound);
             }
-            return new TableShape((ushort)((high - low) / 2), segmentRegisterIndex,
+            return new SwitchResult(new TableShape((ushort)((high - low) / 2), segmentRegisterIndex,
                 (ushort)(displacement + bias + low), 2,
-                display.Operation == InstructionOperation.CALL_NEAR);
+                display.Operation == InstructionOperation.CALL_NEAR), null, null);
         }
         // The first entry read is the one at index low: fold it into the base offset so the
         // shape keeps enumerating Bound+1 words from BaseOffset by Step.
-        return new TableShape((ushort)(high - low), segmentRegisterIndex,
+        return new SwitchResult(new TableShape((ushort)(high - low), segmentRegisterIndex,
             (ushort)(displacement + bias + low * scale), (ushort)scale,
-            display.Operation == InstructionOperation.CALL_NEAR);
+            display.Operation == InstructionOperation.CALL_NEAR), null, null);
     }
 
     /// <summary>An inclusive bound on the guarded value: <c>Lo</c> is the smallest valid index
