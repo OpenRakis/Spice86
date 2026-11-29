@@ -1,5 +1,7 @@
 namespace Spice86.Core.Emulator.VM.Clock;
 
+using Microsoft.Extensions.Logging;
+
 /// <summary>
 /// Base class for emulated clock implementations, handling pause, resume, and dispose state.
 /// </summary>
@@ -9,24 +11,42 @@ public abstract class ClockBase : IEmulatedClock {
     private DateTimeOffset _startTime;
     private long _unitsAtStartTime;
 
-    private sealed record ClockState(TimeSpan DateOffset);
+    private sealed record ClockState(double BaseMs, double BaseRaw, double Multiplier, TimeSpan DateOffset);
 
     private readonly System.Threading.Lock _stateLock = new();
-    private ClockState _state = new(TimeSpan.Zero);
+    private ClockState _state = new(0, 0, 1, TimeSpan.Zero);
+
+    private readonly ILogger _logger;
 
     /// <summary>The jitter source for this clock instance.</summary>
     private protected readonly ClockJitter _jitter;
 
     /// <summary>
-    /// Initialises the clock with the given jitter source and start time.
+    /// Initialises the clock with the given jitter source, start time and logger.
     /// </summary>
-    private protected ClockBase(ClockJitter jitter, DateTimeOffset startTime) {
+    private protected ClockBase(ClockJitter jitter, DateTimeOffset startTime, ILogger logger) {
         _jitter = jitter;
         StartTime = startTime;
+        _logger = logger;
     }
 
+    /// <summary>
+    /// The raw time source in milliseconds, before the multiplier is applied: the stopwatch for
+    /// <see cref="EmulatedClock"/>, the CPU cycle count for <see cref="CyclesClock"/>.
+    /// </summary>
+    protected abstract double RawMs { get; }
+
     /// <inheritdoc/>
-    public abstract double ElapsedTimeMs { get; }
+    public double ElapsedTimeMs {
+        get {
+            ClockState state = Volatile.Read(ref _state);
+            double value = ComputeMs(state);
+            // A frozen clock reports a constant time, without jitter.
+            return state.Multiplier != 0 ? value + _jitter.Advance() : value;
+        }
+    }
+
+    private double ComputeMs(ClockState state) => state.BaseMs + (RawMs - state.BaseRaw) * state.Multiplier;
 
     /// <inheritdoc/>
     public DateTimeOffset StartTime {
@@ -57,8 +77,26 @@ public abstract class ClockBase : IEmulatedClock {
     /// <inheritdoc/>
     public void SetCurrentDateTime(DateTimeOffset value) {
         lock (_stateLock) {
-            TimeSpan dateOffset = value - StartTime - TimeSpan.FromMilliseconds(ElapsedTimeMs);
-            Volatile.Write(ref _state, new ClockState(dateOffset));
+            ClockState state = Volatile.Read(ref _state);
+            TimeSpan dateOffset = value - StartTime - TimeSpan.FromMilliseconds(ComputeMs(state));
+            Volatile.Write(ref _state, state with { DateOffset = dateOffset });
+        }
+    }
+
+    /// <inheritdoc/>
+    public void SetTimeMultiplier(double value) {
+        if (value < 0 || double.IsNaN(value) || double.IsInfinity(value)) {
+            _logger.LogWarning("Requested time multiplier {Multiplier} is invalid; keeping the current value.", value);
+            return;
+        }
+
+        lock (_stateLock) {
+            ClockState state = Volatile.Read(ref _state);
+            // Fold the time elapsed so far into the base, without jitter, so the time does not
+            // jump when the multiplier changes.
+            double raw = RawMs;
+            double baseMs = state.BaseMs + (raw - state.BaseRaw) * state.Multiplier;
+            Volatile.Write(ref _state, new ClockState(baseMs, raw, value, state.DateOffset));
         }
     }
 

@@ -1,4 +1,5 @@
 namespace Spice86.Tests.Emulator.Devices.ExternalInput;
+using Microsoft.Extensions.Logging.Abstractions;
 
 using FluentAssertions;
 
@@ -23,7 +24,7 @@ public sealed class DeviceSchedulerTests {
         _logger = Substitute.For<ILogger>();
         _state = new State(CpuModel.INTEL_8086);
         // 1000 cycles = 1 second for simplicity in tests
-        _cyclesClock = new CyclesClock(_state, 1000, null, DateTimeOffset.UnixEpoch);
+        _cyclesClock = new CyclesClock(_state, 1000, null, DateTimeOffset.UnixEpoch, NullLogger.Instance);
         _scheduler = new DeviceScheduler(_cyclesClock, _logger, "Emulation loop");
     }
 

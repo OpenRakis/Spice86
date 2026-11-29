@@ -1,4 +1,6 @@
-﻿namespace Spice86.Core.Emulator.VM.Clock;
+namespace Spice86.Core.Emulator.VM.Clock;
+
+using Microsoft.Extensions.Logging;
 
 using System.Diagnostics;
 
@@ -8,13 +10,13 @@ using System.Diagnostics;
 public class EmulatedClock : ClockBase {
     private readonly Stopwatch _stopwatch = new();
 
-    public EmulatedClock(int? jitterSeed, DateTimeOffset startTime)
-        : base(ClockJitter.Create(jitterSeed), startTime) {
+    public EmulatedClock(int? jitterSeed, DateTimeOffset startTime, ILogger logger)
+        : base(ClockJitter.Create(jitterSeed), startTime, logger) {
         _stopwatch.Start();
     }
 
     /// <inheritdoc/>
-    public override double ElapsedTimeMs => ToJitteredMs(_stopwatch.Elapsed.Ticks, TimeSpan.TicksPerSecond);
+    protected override double RawMs => _stopwatch.Elapsed.TotalMilliseconds;
 
     /// <inheritdoc/>
     private protected override long Units => _stopwatch.Elapsed.Ticks;

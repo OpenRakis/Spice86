@@ -1,6 +1,7 @@
 ﻿namespace Spice86.Core.Emulator.VM.Clock;
 
 using Spice86.Core.Emulator.Devices;
+using Spice86.Shared.Interfaces;
 
 /// <summary>
 /// Represents a source of time within the emulation, abstracting away the underlying mechanism.
@@ -9,7 +10,7 @@ using Spice86.Core.Emulator.Devices;
 /// Restoring a state puts back <see cref="CurrentDateTime"/> and the jitter generator. The clock stays paused or
 /// running as it was.
 /// </remarks>
-public interface IEmulatedClock : IStatefulDevice<EmulatedClockState>, IDisposable {
+public interface IEmulatedClock : IStatefulDevice<EmulatedClockState>, IDisposable, ITimeMultiplier {
     /// <summary>
     /// Gets the elapsed time in milliseconds since the clock started. Restoring a state does not change it.
     /// </summary>

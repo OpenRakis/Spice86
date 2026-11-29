@@ -1,4 +1,5 @@
 namespace Spice86.Tests.Emulator.Devices.ExternalInput;
+using Microsoft.Extensions.Logging.Abstractions;
 
 using FluentAssertions;
 
@@ -44,7 +45,7 @@ public sealed class PitTimerStateTests {
     public PitTimerStateTests() {
         ILogger logger = Substitute.For<ILogger>();
         _state = new State(CpuModel.INTEL_80286);
-        CyclesClock clock = new(_state, 1000, null, DateTimeOffset.UnixEpoch);
+        CyclesClock clock = new(_state, 1000, null, DateTimeOffset.UnixEpoch, NullLogger.Instance);
         _ioPortDispatcher = new IOPortDispatcher(new AddressReadWriteBreakpoints(), _state, logger, false);
         _pic = new DualPic(_ioPortDispatcher, _state, logger, false);
         _scheduler = new DeviceScheduler(clock, logger, "Emulation loop");

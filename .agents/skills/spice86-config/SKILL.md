@@ -53,7 +53,7 @@ dotnet run --project src/Spice86 -- -e program.exe --HttpApiPort 0 --McpHttpPort
 ### Timing & Clocks
 | Option | Default | Purpose |
 |--------|---------|---------|
-| `--TimeMultiplier` | 1.0 | Speed up/slow down execution |
+| `--TimeMultiplier` | 1.0 | Scales emulated time (>1 faster, <1 slower, 0 freezes emulated time) |
 | `--InstructionTimeScale` | (none) | PIT timer scale (alternative to TimeMultiplier) |
 | `--ClockJitterSeed` | (none) | Deterministic clock jitter offset (±0.01ms) |
 | `--ClockStartTime` | UtcNow | Fixed emulated start date/time (ISO 8601) |

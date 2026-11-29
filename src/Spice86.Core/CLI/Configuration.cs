@@ -174,7 +174,8 @@ public sealed class Configuration : CommandSettings {
     public DateTimeOffset? ClockStartTime { get; init; }
 
     /// <summary>
-    /// The time multiplier used for speeding up or slowing down the execution of the program.
+    /// Scales emulated time: 1 is normal speed, 2 makes emulated time pass twice as fast, 0 stops
+    /// emulated time while the CPU keeps running. Negative values are rejected.
     /// </summary>
     [CommandOption("-t|--TimeMultiplier <TIMEMULTIPLIER>")]
     [DefaultValue(1D)]

@@ -1,4 +1,6 @@
-﻿namespace Spice86.Core.Emulator.VM.Clock;
+namespace Spice86.Core.Emulator.VM.Clock;
+
+using Microsoft.Extensions.Logging;
 
 using Spice86.Core.Emulator.CPU;
 
@@ -8,8 +10,8 @@ using Spice86.Core.Emulator.CPU;
 public class CyclesClock : ClockBase {
     private readonly State _cpuState;
 
-    public CyclesClock(State cpuState, long cyclesPerSecond, int? jitterSeed, DateTimeOffset startTime)
-        : base(ClockJitter.Create(jitterSeed), startTime) {
+    public CyclesClock(State cpuState, long cyclesPerSecond, int? jitterSeed, DateTimeOffset startTime, ILogger logger)
+        : base(ClockJitter.Create(jitterSeed), startTime, logger) {
         _cpuState = cpuState;
         CyclesPerSecond = cyclesPerSecond;
     }
@@ -18,7 +20,7 @@ public class CyclesClock : ClockBase {
     public long CyclesPerSecond { get; set; }
 
     /// <inheritdoc/>
-    public override double ElapsedTimeMs => ToJitteredMs(_cpuState.Cycles, CyclesPerSecond);
+    protected override double RawMs => (double)_cpuState.Cycles * 1000 / CyclesPerSecond;
 
     /// <inheritdoc/>
     private protected override long Units => _cpuState.Cycles;

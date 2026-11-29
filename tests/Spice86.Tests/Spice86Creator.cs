@@ -45,13 +45,13 @@ public sealed class Spice86Creator : IDisposable {
         JitMode jitMode = JitMode.InterpretedOnly, bool failOnInvalidOpcode = false,
         string? recordedDataDirectory = null, bool reloadCfgGraph = false,
         bool enableSpeculativeCfgExploration = true, DateTimeOffset? clockStartTime = null,
-        bool checkBuild = false)
+        bool checkBuild = false, double timeMultiplier = 1)
         : this(binName, enablePit, maxCycles,
             installInterruptVectors, failOnUnhandledPort, enableA20Gate, enableXms, enableEms,
             overrideSupplierClassName, cDrive, overrideSupplier, programEntryPointSegment, sbType, oplMode,
             sbBase, sbIrq, sbDma, sbHdma, exeArgs, instructionTimeScale, jitMode, failOnInvalidOpcode,
             recordedDataDirectory, reloadCfgGraph, RenderingMode.Async, 0xF000, null,
-            enableSpeculativeCfgExploration, clockStartTime, checkBuild) {
+            enableSpeculativeCfgExploration, clockStartTime, checkBuild, timeMultiplier) {
     }
 
     internal Spice86Creator(AsmFixtures.AsmRunSettings settings, JitMode jitMode, IOverrideSupplier? overrideSupplier)
@@ -81,7 +81,7 @@ public sealed class Spice86Creator : IDisposable {
         bool failOnInvalidOpcode, string? recordedDataDirectory, bool reloadCfgGraph,
         RenderingMode renderingMode, ushort asmHandlersSegment, CpuModel? cpuModel,
         bool enableSpeculativeCfgExploration, DateTimeOffset? clockStartTime,
-        bool checkBuild) {
+        bool checkBuild, double timeMultiplier = 1) {
         string executablePath = Path.IsPathRooted(binName) ? binName : $"Resources/cpuTests/{binName}.bin";
         if (overrideSupplierClassName != null && overrideSupplier != null) {
             throw new ArgumentException("Provide either an override supplier instance or an override supplier class name, not both.");
@@ -108,7 +108,7 @@ public sealed class Spice86Creator : IDisposable {
             InitializeDOS = installInterruptVectors,
             ProvidedAsmHandlersSegment = asmHandlersSegment,
             ProgramEntryPointSegment = programEntryPointSegment,
-            TimeMultiplier = enablePit ? 1 : 0,
+            TimeMultiplier = timeMultiplier,
             //Don"t need nor want to instantiate the UI in emulator unit tests
             HeadlessMode = HeadlessType.Minimal,
             Mouse = MouseType.Ps2,

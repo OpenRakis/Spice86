@@ -15,7 +15,7 @@ using Spice86.Shared.Interfaces;
 ///     Simulates the three-channel programmable interval timer, wiring channel 0 to the PIC scheduler and channel 2 to
 ///     the PC speaker shim while maintaining deterministic behavior.
 /// </summary>
-public sealed class PitTimer : DefaultIOPortHandler, IPitControl, ITimeMultiplier, IStatefulDevice<PitTimerState> {
+public sealed class PitTimer : DefaultIOPortHandler, IPitControl, IStatefulDevice<PitTimerState> {
     /// <summary>Underlying clock rate in hertz used by the PIT.</summary>
     public const int PitTickRate = 1193182;
 
@@ -52,7 +52,6 @@ public sealed class PitTimer : DefaultIOPortHandler, IPitControl, ITimeMultiplie
     private bool _latchedTimerStatusLocked;
 
     // TODO: Implement time Multiplier
-    private double _timeMultiplier = 1.0;
 
     /// <summary>
     ///     Initializes a new PIT instance and installs I/O handlers for all timer ports.
@@ -276,23 +275,6 @@ public sealed class PitTimer : DefaultIOPortHandler, IPitControl, ITimeMultiplie
     /// </summary>
     /// <returns>True when the OUT signal is high; otherwise, false.</returns>
     public bool IsChannel2OutputHigh => IsChannelOutputHigh(Channel2);
-
-    /// <summary>
-    ///     Adjusts the PIT time multiplier applied to subsequent scheduling operations.
-    /// </summary>
-    /// <param name="value">Multiplier greater than zero to speed up (&gt; 1) or slow down (&lt; 1) the emulation.</param>
-    /// <remarks>Non-positive inputs reset the multiplier to its neutral value (1.0).</remarks>
-    public void SetTimeMultiplier(double value) {
-        if (value <= 0) {
-            _loggerService.LogWarning("Requested time multiplier {Multiplier} is negative; reverting to 1.0.", value);
-            _timeMultiplier = 1.0;
-            return;
-        }
-
-        _loggerService.LogDebug("Time multiplier set to {Multiplier}", value);
-
-        _timeMultiplier = value;
-    }
 
     /// <summary>
     ///     Restores all channels to their power-on configuration and reschedules channel 0.
