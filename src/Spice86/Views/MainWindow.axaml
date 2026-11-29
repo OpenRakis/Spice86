@@ -177,7 +177,14 @@
 					<fluent:SymbolIcon Symbol="Play" />
 				</Button>
 				<Label Grid.Column="6" Focusable="False" IsTabStop="False" VerticalAlignment="Center" Content="Time Modifier:" />
-				<NumericUpDown Grid.Column="7" x:Name="TimeMultiplierNumericUpDown" FormatString="0.##" Focusable="False" IsTabStop="False" Margin="5,0,5,0" Value="{Binding TimeMultiplier, FallbackValue=1}" Minimum="0" />
+				<NumericUpDown Grid.Column="7" x:Name="TimeMultiplierNumericUpDown" FormatString="0.##" Focusable="False" IsTabStop="False" Margin="5,0,5,0" Value="{Binding TimeMultiplier, FallbackValue=1}" Minimum="0" Increment="0.25">
+					<NumericUpDown.Styles>
+						<Style Selector="TextBox">
+							<Setter Property="Focusable" Value="False" />
+							<Setter Property="IsReadOnly" Value="True" />
+						</Style>
+					</NumericUpDown.Styles>
+				</NumericUpDown>
 				<Button Grid.Column="8" Focusable="False" IsTabStop="False" Margin="2,0,5,0" HotKey="F4" Command="{Binding ResetTimeMultiplierCommand}">
 					<fluent:SymbolIcon Symbol="ArrowReset" />
 				</Button>
@@ -192,6 +199,7 @@
 					</TransformGroup>
 				</LayoutTransformControl.LayoutTransform>
 				<Image x:Name="Image"
+					   Focusable="True"
 					   RenderOptions.BitmapInterpolationMode="None"
 					   Cursor="{Binding Display.Cursor}"
 					   Source="{Binding Display.Bitmap}" />

@@ -2,6 +2,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 
 using Spice86.Native;
@@ -48,7 +49,7 @@ internal partial class MainWindow : Window {
         this.Menu.KeyDown += OnMenuKeyUp;
         this.Menu.GotFocus += OnMenuGotFocus;
         this.CyclesLimitingNumericUpDown.GotFocus += CyclesLimitingNumericUpDown_GotFocus;
-        this.TimeMultiplierNumericUpDown.GotFocus += CyclesLimitingNumericUpDown_GotFocus;
+        this.TimeMultiplierNumericUpDown.AddHandler(PointerReleasedEvent, (_, _) => FocusOnVideoBuffer(), RoutingStrategies.Bubble, handledEventsToo: true);
         this.Loaded += MainWindow_Loaded;
         Deactivated += OnWindowDeactivated;
     }
