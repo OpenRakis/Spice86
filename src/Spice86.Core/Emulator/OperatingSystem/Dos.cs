@@ -397,19 +397,13 @@ public sealed class Dos : IStatefulDevice<DosState>, IDriveStatusProvider, IDisc
     /// the method throws before it changes the DOS state.
     /// </remarks>
     public void RestoreState(DosState state) {
+        EnsureCanRestore(state);
         DosDriveBase currentDrive = DosDriveManager.GetDrive(state.CurrentDrive);
         DosDriveBase[] directoryDrives = state.CurrentDirectories
             .Select(directory => DosDriveManager.GetDrive(directory.DriveLetter))
             .ToArray();
-        ushort previousAllocationStrategy = MemoryManager.AllocationStrategyValue;
-        if (!MemoryManager.TrySetAllocationStrategy(state.AllocationStrategy)) {
-            throw new InvalidOperationException($"Allocation strategy {state.AllocationStrategy:X4} is not valid.");
-        }
-        if (!_codePageState.TrySetActiveCodePage(state.ActiveCodePage, DosCodePageState.UseCurrentSystemCodePage,
-                out DosErrorCode errorCode)) {
-            MemoryManager.TrySetAllocationStrategy(previousAllocationStrategy);
-            throw new InvalidOperationException($"Code page {state.ActiveCodePage} is not supported: {errorCode}.");
-        }
+        MemoryManager.TrySetAllocationStrategy(state.AllocationStrategy);
+        _codePageState.TrySetActiveCodePage(state.ActiveCodePage, DosCodePageState.UseCurrentSystemCodePage, out _);
         FileManager.SetDiskTransferAreaAddress(state.DiskTransferAreaSegment, state.DiskTransferAreaOffset);
         for (int i = 0; i < directoryDrives.Length; i++) {
             directoryDrives[i].CurrentDosDirectory = state.CurrentDirectories[i].Directory;
@@ -419,6 +413,22 @@ public sealed class Dos : IStatefulDevice<DosState>, IDriveStatusProvider, IDisc
         DosInt21Handler.IsCtrlCCheckEnabled = state.IsCtrlCCheckEnabled;
         FileManager.RestoreFileSearches(state.FileSearches);
         _consoleDevice.RestoreState(state.Console);
+    }
+
+    /// <summary>
+    /// Throws when <see cref="RestoreState"/> would refuse the state, and changes nothing.
+    /// </summary>
+    internal void EnsureCanRestore(DosState state) {
+        DosDriveManager.GetDrive(state.CurrentDrive);
+        foreach (DosDriveDirectoryState directory in state.CurrentDirectories) {
+            DosDriveManager.GetDrive(directory.DriveLetter);
+        }
+        if (!DosMemoryManager.IsValidAllocationStrategy(state.AllocationStrategy)) {
+            throw new InvalidOperationException($"Allocation strategy {state.AllocationStrategy:X4} is not valid.");
+        }
+        if (!DosCodePageState.IsSupported(state.ActiveCodePage)) {
+            throw new InvalidOperationException($"Code page {state.ActiveCodePage} is not supported.");
+        }
     }
 
     private uint GetDefaultNewDeviceBaseAddress()

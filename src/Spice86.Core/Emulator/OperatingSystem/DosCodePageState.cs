@@ -175,23 +175,27 @@ public sealed class DosCodePageState {
             return false;
         }
 
-        if (!DosSupportedCodePages.Contains(requestedActiveCodePage)) {
+        if (ResolveSupportedEncoding(requestedActiveCodePage) is not { } resolvedEncoding) {
             errorCode = DosErrorCode.FileNotFound;
             return false;
         }
 
+        ActiveCodePage = requestedActiveCodePage;
+        CurrentEncoding = resolvedEncoding;
+        errorCode = DosErrorCode.NoError;
+        return true;
+    }
+
+    internal static bool IsSupported(ushort codePage) => ResolveSupportedEncoding(codePage) is not null;
+
+    private static Encoding? ResolveSupportedEncoding(ushort codePage) {
+        if (!DosSupportedCodePages.Contains(codePage)) {
+            return null;
+        }
         try {
-            Encoding resolvedEncoding = ResolveEncoding(requestedActiveCodePage);
-            ActiveCodePage = requestedActiveCodePage;
-            CurrentEncoding = resolvedEncoding;
-            errorCode = DosErrorCode.NoError;
-            return true;
-        } catch (ArgumentException) {
-            errorCode = DosErrorCode.FileNotFound;
-            return false;
-        } catch (NotSupportedException) {
-            errorCode = DosErrorCode.FileNotFound;
-            return false;
+            return ResolveEncoding(codePage);
+        } catch (Exception e) when (e is ArgumentException or NotSupportedException) {
+            return null;
         }
     }
 

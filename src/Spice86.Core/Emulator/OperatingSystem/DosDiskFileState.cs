@@ -18,6 +18,10 @@ using Spice86.Core.Emulator.OperatingSystem.Structures;
 /// <param name="Flags">The <see cref="DosFile.Flags" />.</param>
 /// <param name="Date">The <see cref="DosFile.Date" />.</param>
 /// <param name="Time">The <see cref="DosFile.Time" />.</param>
+/// <param name="ContentHash">
+///     SHA-256 of the content of a file from a disk image or a memory drive, or <see langword="null" /> for a host
+///     file. A restore refuses a file with another content, such as one on another disk.
+/// </param>
 public sealed record DosDiskFileState(
     string Name,
     string FullDosPath,
@@ -28,4 +32,5 @@ public sealed record DosDiskFileState(
     ushort DeviceInformation,
     byte Flags,
     ushort Date,
-    ushort Time);
+    ushort Time,
+    string? ContentHash);

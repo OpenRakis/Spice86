@@ -1505,7 +1505,7 @@ public class DosDriveManager : IDictionary<char, DosDriveBase>, IReadOnlyDiction
 
     /// <summary>
     /// Gets the full DOS path that <see cref="Reopen"/> opens the file again from, or <see langword="null"/> when
-    /// the file is on no mounted drive.
+    /// no path on a mounted drive leads to it.
     /// </summary>
     /// <remarks>
     /// The path of a host file comes from its host path: the name the program gave can depend on a current
@@ -1513,6 +1513,9 @@ public class DosDriveManager : IDictionary<char, DosDriveBase>, IReadOnlyDiction
     /// </remarks>
     internal string? GetDosPathToReopen(DosFile file) {
         if (file.HostPath is { } hostPath) {
+            if (!file.IsStillAtHostPath()) {
+                return null;
+            }
             foreach (FolderDrive folderDrive in Values.OfType<FolderDrive>()) {
                 if (GetPathBelowMount(folderDrive, hostPath) is { } relativePath) {
                     string dosRelativePath = relativePath.Replace(Path.DirectorySeparatorChar, DirectorySeparatorChar);
@@ -1522,7 +1525,7 @@ public class DosDriveManager : IDictionary<char, DosDriveBase>, IReadOnlyDiction
             return null;
         }
         if (IsFullDosFilePath(file.Name) && TryGetDrive(file.Name[0], out DosDriveBase? drive) &&
-            drive is IDosPathContent content && content.FileExists(file.Name[3..])) {
+            drive is IDosPathContent content && content.FileExists(file.Name[DosRootPrefixLength..])) {
             return file.Name;
         }
         return null;
@@ -1537,7 +1540,7 @@ public class DosDriveManager : IDictionary<char, DosDriveBase>, IReadOnlyDiction
         if (!IsFullDosFilePath(fullDosPath) || !TryGetDrive(fullDosPath[0], out DosDriveBase? drive)) {
             throw new InvalidOperationException($"'{fullDosPath}' is not a path on a mounted drive.");
         }
-        string relativePath = fullDosPath[3..];
+        string relativePath = fullDosPath[DosRootPrefixLength..];
         try {
             if (drive is FolderDrive folderDrive) {
                 string hostPath = Path.GetFullPath(Path.Join(folderDrive.MountedHostDirectory,
@@ -1557,8 +1560,11 @@ public class DosDriveManager : IDictionary<char, DosDriveBase>, IReadOnlyDiction
         throw new InvalidOperationException($"'{fullDosPath}' cannot be opened with {access} access.");
     }
 
+    /// <summary>Length of a drive letter, the volume separator and the root directory.</summary>
+    private const int DosRootPrefixLength = 3;
+
     private static bool IsFullDosFilePath(string path) =>
-        path.Length > 3 && path[1] == VolumeSeparatorChar && path[2] == DirectorySeparatorChar;
+        path.Length > DosRootPrefixLength && path[1] == VolumeSeparatorChar && path[2] == DirectorySeparatorChar;
 
     private static string? GetPathBelowMount(FolderDrive drive, string hostPath) {
         if (string.IsNullOrWhiteSpace(drive.MountedHostDirectory)) {

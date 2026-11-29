@@ -183,6 +183,45 @@ public sealed class MachineDeviceStateTests {
         restore.Should().Throw<InvalidOperationException>();
     }
 
+    [Theory]
+    [InlineData("XMS driver")]
+    [InlineData("EMS driver")]
+    [InlineData("current drive")]
+    [InlineData("allocation strategy")]
+    [InlineData("code page")]
+    public void RestoreOfAStateThisMachineCannotTakeLeavesTheOpenFilesAsTheyAre(string problem) {
+        // Arrange
+        using TempFile directory = new("MachineOpenFilesDrivers");
+        directory.CreateTextFile("FILE.DAT", "0123456789");
+        using Spice86Creator withDrivers = new("externalint", enableXms: true, enableEms: true);
+        using Spice86DependencyInjection withDriversInjection = withDrivers.Create();
+        MachineDeviceState drivers = withDriversInjection.Machine.CaptureDeviceState(
+            MachineDevices.Xms | MachineDevices.Ems);
+        using Spice86Creator creator = new("externalint", installInterruptVectors: true, cDrive: directory.Path);
+        using Spice86DependencyInjection dependencyInjection = creator.Create();
+        Machine machine = dependencyInjection.Machine;
+        DosFileManager files = machine.Dos.FileManager;
+        ushort slot = (ushort)(files.OpenFileOrDevice("FILE.DAT", FileAccessMode.ReadOnly).Value ?? 0);
+        MachineDeviceState captured = machine.CaptureDeviceState(MachineDevices.Dos | MachineDevices.DosOpenFiles);
+        DosState dos = captured.Dos ?? throw new InvalidOperationException("No DOS state.");
+        MachineDeviceState changed = problem switch {
+            "XMS driver" => captured with { Xms = drivers.Xms },
+            "EMS driver" => captured with { Ems = drivers.Ems },
+            "current drive" => captured with { Dos = dos with { CurrentDrive = 'Q' } },
+            "allocation strategy" => captured with { Dos = dos with { AllocationStrategy = 0x3F } },
+            _ => captured with { Dos = dos with { ActiveCodePage = 1 } }
+        };
+        files.MoveFilePointerUsingHandle(SeekOrigin.Begin, slot, 5);
+
+        // Act
+        Action restore = () => machine.RestoreDeviceState(changed);
+
+        // Assert
+        restore.Should().Throw<Exception>();
+        files.OpenFiles[slot].Should().NotBeNull();
+        files.OpenFiles[slot]?.Position.Should().Be(5);
+    }
+
     [Fact]
     public void RestoreOfAStateFromAClockWithAnotherSpeedLeavesTheOpenFilesAsTheyAre() {
         // Arrange

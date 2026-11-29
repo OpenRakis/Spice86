@@ -441,13 +441,11 @@ public sealed class Machine : IDisposable {
     /// <param name="state">State captured by <see cref="CaptureDeviceState"/>.</param>
     /// <exception cref="InvalidOperationException">
     /// The state holds an XMS or EMS driver state and this machine's DOS did not load that driver,
-    /// it holds the state of a clock with another speed or jitter setting, or one of its open files cannot be
-    /// opened again. In the last two cases, no device is changed.
+    /// it holds the state of a clock with another speed or jitter setting, its DOS state is not valid, or one of its
+    /// open files cannot be opened again. No device is changed in these cases.
     /// </exception>
     public void RestoreDeviceState(MachineDeviceState state) {
-        if (state.Clock is { } clockToCheck) {
-            RealTimeClock.Clock.EnsureCanRestore(clockToCheck);
-        }
+        EnsureCanRestore(state);
         // Before the devices, as it can fail because of the host, and throws before it changes the table.
         if (state.DosOpenFiles is { } dosOpenFiles) {
             Dos.FileManager.RestoreOpenFiles(dosOpenFiles);
@@ -480,18 +478,29 @@ public sealed class Machine : IDisposable {
             Memory.A20Gate.RestoreState(a20Gate);
         }
         if (state.Xms is { } xms) {
-            ExtendedMemoryManager driver = Dos.Xms ?? throw new InvalidOperationException(
-                "The state holds an XMS driver state and this machine has no XMS driver.");
-            driver.RestoreState(xms);
+            Dos.Xms?.RestoreState(xms);
         }
         if (state.Ems is { } ems) {
-            ExpandedMemoryManager driver = Dos.Ems ?? throw new InvalidOperationException(
-                "The state holds an EMS driver state and this machine has no EMS driver.");
-            driver.RestoreState(ems);
+            Dos.Ems?.RestoreState(ems);
         }
         // Last, as the other restores read the clock and each read moves its jitter on.
         if (state.Clock is { } clock) {
             RealTimeClock.Clock.RestoreState(clock);
+        }
+    }
+
+    private void EnsureCanRestore(MachineDeviceState state) {
+        if (state.Xms is not null && Dos.Xms is null) {
+            throw new InvalidOperationException("The state holds an XMS driver state and this machine has no XMS driver.");
+        }
+        if (state.Ems is not null && Dos.Ems is null) {
+            throw new InvalidOperationException("The state holds an EMS driver state and this machine has no EMS driver.");
+        }
+        if (state.Dos is { } dos) {
+            Dos.EnsureCanRestore(dos);
+        }
+        if (state.Clock is { } clock) {
+            RealTimeClock.Clock.EnsureCanRestore(clock);
         }
     }
 

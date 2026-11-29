@@ -5,6 +5,7 @@ using FluentAssertions;
 using Spice86.Core.Emulator.InterruptHandlers.Dos;
 using Spice86.Core.Emulator.OperatingSystem;
 using Spice86.Core.Emulator.OperatingSystem.Structures;
+using Spice86.Tests.Dos.FileSystem;
 using Spice86.Tests.Utility;
 
 using System.Text;
@@ -285,6 +286,189 @@ public sealed class DosOpenFilesStateTests {
 
         // Assert
         capture.Should().Throw<InvalidOperationException>().WithMessage("*FILE.DAT*closed*");
+    }
+
+    [Fact]
+    public void AReaderReadsTheSameDataAfterTheCaptureAndAfterTheRestore() {
+        // Arrange: the first read fills the reader's buffer before the other handle writes
+        using TempFile directory = CreateDirectoryWithFile();
+        using DosTestFixture fixture = CreateFixture(directory);
+        ushort reader = Open(fixture, "FILE.DAT", ReadOnly);
+        ushort writer = Open(fixture, "FILE.DAT", ReadWrite);
+        Read(fixture, reader, 2).Should().Be("01");
+        Seek(fixture, SeekOrigin.Begin, writer, 2);
+        Write(fixture, writer, "XY");
+        byte[] memory = ReadMemory(fixture);
+        string json = JsonSerializer.Serialize(fixture.DosFileManager.CaptureOpenFiles());
+
+        // Act
+        string afterCapture = Read(fixture, reader, 2);
+        Restore(fixture, memory, json);
+        string afterRestore = Read(fixture, reader, 2);
+
+        // Assert
+        afterRestore.Should().Be("XY");
+        afterCapture.Should().Be(afterRestore);
+    }
+
+    [Fact]
+    public void RestoreWithAPositionTheFileRefusesThrowsAndClosesTheFilesItOpened() {
+        // Arrange: the host file is opened before the file that refuses its position
+        using TempFile directory = CreateDirectoryWithFile();
+        using DosTestFixture fixture = CreateFixture(directory);
+        MemoryDrive drive = new() { DriveLetter = 'Y' };
+        drive.AddFile("MEMORY.DAT", Encoding.ASCII.GetBytes(Content));
+        fixture.DriveManager.MountMemoryDrive(drive);
+        ushort hostFile = Open(fixture, "FILE.DAT", ReadOnly);
+        ushort memoryFile = Open(fixture, @"Y:\MEMORY.DAT", ReadOnly);
+        DosOpenFilesState captured = fixture.DosFileManager.CaptureOpenFiles();
+        DosOpenFilesState changed = captured with {
+            DiskFiles = [captured.DiskFiles[0], captured.DiskFiles[1] with { Position = long.MaxValue }]
+        };
+        Close(fixture, hostFile);
+        Close(fixture, memoryFile);
+
+        // Act
+        Action restore = () => fixture.DosFileManager.RestoreOpenFiles(changed);
+
+        // Assert
+        restore.Should().Throw<InvalidOperationException>();
+        CanOpenAlone(Path.Join(directory.Path, "FILE.DAT")).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("no slots")]
+    [InlineData("no disk files")]
+    [InlineData("slot used twice")]
+    [InlineData("disk file in no slot")]
+    public void RestoreOfAnInvalidStateThrowsAndOpensNoFile(string problem) {
+        // Arrange
+        using TempFile directory = CreateDirectoryWithFile();
+        using DosTestFixture fixture = CreateFixture(directory);
+        ushort handle = Open(fixture, "FILE.DAT", ReadOnly);
+        DosOpenFilesState captured = fixture.DosFileManager.CaptureOpenFiles();
+        DosOpenFileSlotState fileSlot = captured.Slots.Single(slot => slot.DiskFileIndex is not null);
+        DosOpenFilesState changed = problem switch {
+            "no slots" => captured with { Slots = default },
+            "no disk files" => captured with { DiskFiles = default },
+            "slot used twice" => captured with { Slots = captured.Slots.Add(fileSlot) },
+            _ => captured with { Slots = captured.Slots.Remove(fileSlot) }
+        };
+        Close(fixture, handle);
+
+        // Act
+        Action restore = () => fixture.DosFileManager.RestoreOpenFiles(changed);
+
+        // Assert
+        restore.Should().Throw<InvalidOperationException>();
+        CanOpenAlone(Path.Join(directory.Path, "FILE.DAT")).Should().BeTrue();
+    }
+
+    [Fact]
+    public void CaptureOfAFileFromAnotherFloppyThrows() {
+        // Arrange
+        using TempFile directory = CreateDirectoryWithFile();
+        using DosTestFixture fixture = CreateFixture(directory);
+        MountTwoFloppies(fixture);
+        Open(fixture, @"A:\DATA.DAT", ReadOnly);
+        fixture.DriveManager.SwapFloppyToIndex('A', 1);
+
+        // Act
+        Action capture = () => fixture.DosFileManager.CaptureOpenFiles();
+
+        // Assert
+        capture.Should().Throw<InvalidOperationException>().WithMessage("*DATA.DAT*");
+    }
+
+    [Fact]
+    public void RestoreWithAnotherFloppyThrowsAndLeavesTheTableAsItIs() {
+        // Arrange
+        using TempFile directory = CreateDirectoryWithFile();
+        using DosTestFixture fixture = CreateFixture(directory);
+        MountTwoFloppies(fixture);
+        ushort handle = Open(fixture, @"A:\DATA.DAT", ReadOnly);
+        DosOpenFilesState captured = fixture.DosFileManager.CaptureOpenFiles();
+        fixture.DriveManager.SwapFloppyToIndex('A', 1);
+
+        // Act
+        Action restore = () => fixture.DosFileManager.RestoreOpenFiles(captured);
+
+        // Assert
+        restore.Should().Throw<InvalidOperationException>().WithMessage("*DATA.DAT*");
+        Read(fixture, handle, 3).Should().Be("one");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CaptureOfARenamedFileThrows(bool createAnotherFile) {
+        // Arrange
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows does not rename a file DOS has open.");
+        using TempFile directory = CreateDirectoryWithFile();
+        using DosTestFixture fixture = CreateFixture(directory);
+        string hostPath = Path.Join(directory.Path, "FILE.DAT");
+        Open(fixture, "FILE.DAT", ReadWrite);
+        File.Move(hostPath, Path.Join(directory.Path, "RENAMED.DAT"));
+        if (createAnotherFile) {
+            File.WriteAllText(hostPath, "another file");
+        }
+
+        // Act
+        Action capture = () => fixture.DosFileManager.CaptureOpenFiles();
+
+        // Assert
+        capture.Should().Throw<InvalidOperationException>().WithMessage("*FILE.DAT*");
+    }
+
+    [Fact]
+    public void CaptureOfAFileReplacedByOneOfTheSameSizeAndTimeThrows() {
+        // Arrange
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Only Linux tells such files apart.");
+        using TempFile directory = CreateDirectoryWithFile();
+        using DosTestFixture fixture = CreateFixture(directory);
+        string hostPath = Path.Join(directory.Path, "FILE.DAT");
+        Open(fixture, "FILE.DAT", ReadOnly);
+        DateTime writeTime = File.GetLastWriteTimeUtc(hostPath);
+        File.Delete(hostPath);
+        File.WriteAllText(hostPath, "abcdefghij");
+        File.SetLastWriteTimeUtc(hostPath, writeTime);
+
+        // Act
+        Action capture = () => fixture.DosFileManager.CaptureOpenFiles();
+
+        // Assert
+        capture.Should().Throw<InvalidOperationException>().WithMessage("*FILE.DAT*");
+    }
+
+    [Fact]
+    public void CaptureOfAFileWithAPendingWriteThatMakesItLongerKeepsItsPosition() {
+        // Arrange
+        using TempFile directory = CreateDirectoryWithFile();
+        using DosTestFixture fixture = CreateFixture(directory);
+        ushort handle = Open(fixture, "FILE.DAT", WriteOnly);
+        Write(fixture, handle, "longer than the content");
+
+        // Act
+        DosOpenFilesState captured = fixture.DosFileManager.CaptureOpenFiles();
+
+        // Assert
+        captured.DiskFiles.Should().ContainSingle().Which.Position.Should().Be("longer than the content".Length);
+    }
+
+    private static void MountTwoFloppies(DosTestFixture fixture) {
+        byte[] first = new Fat12ImageBuilder().WithFile("DATA.DAT", Encoding.ASCII.GetBytes("one")).Build();
+        byte[] second = new Fat12ImageBuilder().WithFile("DATA.DAT", Encoding.ASCII.GetBytes("two")).Build();
+        fixture.DriveManager.MountFloppyImage('A', first, "first.img");
+        fixture.DriveManager.AddFloppyImage('A', second, "second.img");
+    }
+
+    private static bool CanOpenAlone(string path) {
+        try {
+            using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.None);
+            return true;
+        } catch (IOException) {
+            return false;
+        }
     }
 
     private static TempFile CreateDirectoryWithFile() {

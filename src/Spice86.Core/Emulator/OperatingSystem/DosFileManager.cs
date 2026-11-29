@@ -452,12 +452,14 @@ public class DosFileManager {
     /// </summary>
     /// <remarks>
     /// Data the program wrote and the host did not get yet is written to the host files, so a copy of them made
-    /// after the capture is complete.
+    /// after the capture is complete. Data read ahead is dropped, as a restored file has none. The state of batch
+    /// files, such as their redirections, and the memory ranges the files were loaded in are not part of the state.
     /// </remarks>
     /// <returns>The captured state. It holds no host handle and no host path outside the mounted drives.</returns>
     /// <exception cref="InvalidOperationException">
-    /// A slot holds a file that <see cref="RestoreOpenFiles"/> could not open again: it is closed, it is on no
-    /// mounted drive, or it is neither a disk file nor a device of the DOS kernel.
+    /// A slot holds a file that <see cref="RestoreOpenFiles"/> could not open again: it is closed, no path on a
+    /// mounted drive leads to it (its disk was changed, or it was renamed or deleted), or it is neither a disk file
+    /// nor a device of the DOS kernel.
     /// </exception>
     /// <exception cref="IOException">The host refused the data the program wrote.</exception>
     public DosOpenFilesState CaptureOpenFiles() {
@@ -488,7 +490,7 @@ public class DosFileManager {
             slots.Add(new DosOpenFileSlotState(slot, deviceName, diskFileIndex, GetHandleReferenceCount(slot),
                 _characterDevicePositions[slot]));
         }
-        FlushWritableDiskFiles();
+        FlushDiskFiles();
         return new DosOpenFilesState(diskFileStates.ToImmutable(), slots.ToImmutable());
     }
 
@@ -505,24 +507,30 @@ public class DosFileManager {
     /// </remarks>
     /// <param name="state">State captured by <see cref="CaptureOpenFiles"/>.</param>
     /// <exception cref="InvalidOperationException">
-    /// A captured file or device is missing, the host refuses to open a file or to take the data written to one,
-    /// or the state is not valid. The open file table and the files in it stay as they are, except that written
+    /// A captured file or device is missing, the content of a file from a disk image or a memory drive changed, the
+    /// host refuses to open a file or to take the data written to one, or the state is not valid. The open file table and the files in it stay as they are, except that written
     /// data may have reached the host.
     /// </exception>
     public void RestoreOpenFiles(DosOpenFilesState state) {
         List<DosFile> diskFiles = new();
         VirtualFileBase[] slotFiles;
+        bool isReady = false;
         try {
-            FlushWritableDiskFiles();
+            CheckOpenFilesState(state);
+            FlushDiskFiles();
             foreach (DosDiskFileState diskFile in state.DiskFiles) {
                 DosFile reopened = ReopenDiskFile(diskFile);
                 diskFiles.Add(reopened);
                 reopened.Position = diskFile.Position;
             }
             slotFiles = state.Slots.Select(slot => GetSlotFile(slot, diskFiles)).ToArray();
-        } catch (Exception e) when (e is InvalidOperationException or IOException) {
-            CloseDiskFiles(diskFiles);
+            isReady = true;
+        } catch (Exception e) when (e is InvalidOperationException or IOException or ArgumentException) {
             throw new InvalidOperationException($"The open files cannot be restored: {e.Message}", e);
+        } finally {
+            if (!isReady) {
+                CloseDiskFiles(diskFiles);
+            }
         }
 
         DosFile[] replacedFiles = OpenFiles.OfType<DosFile>().Distinct().ToArray();
@@ -538,15 +546,30 @@ public class DosFileManager {
         CloseDiskFiles(replacedFiles);
     }
 
+    private static void CheckOpenFilesState(DosOpenFilesState state) {
+        if (state.DiskFiles.IsDefault || state.Slots.IsDefault) {
+            throw new InvalidOperationException("The state has no list of disk files or no list of slots.");
+        }
+        if (state.Slots.DistinctBy(slot => slot.Slot).Count() != state.Slots.Length) {
+            throw new InvalidOperationException("The state holds a slot twice.");
+        }
+        HashSet<int?> usedDiskFiles = state.Slots.Select(slot => slot.DiskFileIndex).ToHashSet();
+        for (int i = 0; i < state.DiskFiles.Length; i++) {
+            if (!usedDiskFiles.Contains(i)) {
+                throw new InvalidOperationException($"No slot uses '{state.DiskFiles[i].FullDosPath}'.");
+            }
+        }
+    }
+
     private static void CloseDiskFiles(IEnumerable<DosFile> diskFiles) {
         foreach (DosFile diskFile in diskFiles) {
             diskFile.Close();
         }
     }
 
-    private void FlushWritableDiskFiles() {
+    private void FlushDiskFiles() {
         foreach (DosFile diskFile in OpenFiles.OfType<DosFile>()) {
-            if (diskFile.CanWrite) {
+            if (diskFile.CanRead || diskFile.CanWrite) {
                 diskFile.Flush();
             }
         }
@@ -569,9 +592,15 @@ public class DosFileManager {
                 $"Slot {slot} of the open file table holds '{diskFile.Name}', which is closed.");
         }
         string fullDosPath = _dosDriveManager.GetDosPathToReopen(diskFile) ?? throw new InvalidOperationException(
-            $"Slot {slot} of the open file table holds '{diskFile.Name}', which is on no mounted drive.");
-        return new DosDiskFileState(diskFile.Name, fullDosPath, access, diskFile.Position, diskFile.Descriptor,
-            diskFile.Drive, diskFile.DeviceInformation, diskFile.Flags, diskFile.Date, diskFile.Time);
+            $"Slot {slot} of the open file table holds '{diskFile.Name}', which no path on a mounted drive leads to.");
+        DosDiskFileState state = new(diskFile.Name, fullDosPath, access, diskFile.Position, diskFile.Descriptor,
+            diskFile.Drive, diskFile.DeviceInformation, diskFile.Flags, diskFile.Date, diskFile.Time,
+            diskFile.ComputeContentHash());
+        if (state.ContentHash is not null) {
+            // The disk in the drive can be another one, with a file of the same name.
+            ReopenDiskFile(state).Close();
+        }
+        return state;
     }
 
     private DosFile ReopenDiskFile(DosDiskFileState state) {
@@ -579,13 +608,18 @@ public class DosFileManager {
             throw new InvalidOperationException($"The position of '{state.FullDosPath}' is negative.");
         }
         Stream stream = _dosDriveManager.Reopen(state.FullDosPath, state.Access);
-        return new DosFile(state.Name, state.Descriptor, stream) {
+        DosFile diskFile = new(state.Name, state.Descriptor, stream) {
             Drive = state.Drive,
             DeviceInformation = state.DeviceInformation,
             Flags = state.Flags,
             Date = state.Date,
             Time = state.Time
         };
+        if (diskFile.ComputeContentHash() != state.ContentHash) {
+            diskFile.Close();
+            throw new InvalidOperationException($"'{state.FullDosPath}' is not the file that was open.");
+        }
+        return diskFile;
     }
 
     private VirtualFileBase GetSlotFile(DosOpenFileSlotState slot, List<DosFile> diskFiles) {
