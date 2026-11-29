@@ -73,7 +73,7 @@ public class DosFile : VirtualFileBase {
     /// <summary>
     /// Returns whether the host file at <see cref="HostPath"/> is still the open one. It can be another one after
     /// a rename or a deletion, which Windows refuses while the file is open and other systems allow. Linux tells
-    /// the two files apart. Elsewhere, only their sizes and times do.
+    /// the two files apart when /proc is available. Otherwise, only their sizes and times do.
     /// </summary>
     internal bool IsStillAtHostPath() {
         if (System.OperatingSystem.IsWindows() || _randomAccessStream is not FileStream fileStream) {
@@ -84,8 +84,8 @@ public class DosFile : VirtualFileBase {
         try {
             using SafeFileHandle current = File.OpenHandle(fileStream.Name, FileMode.Open,
                 fileStream.CanRead ? FileAccess.Read : FileAccess.Write, FileShare.ReadWrite);
-            if (System.OperatingSystem.IsLinux()) {
-                return GetLinuxPath(current) == GetLinuxPath(handle);
+            if (System.OperatingSystem.IsLinux() && GetLinuxPath(handle) is { } path) {
+                return GetLinuxPath(current) == path;
             }
             return RandomAccess.GetLength(current) == RandomAccess.GetLength(handle) &&
                 File.GetLastWriteTimeUtc(current) == File.GetLastWriteTimeUtc(handle) &&
@@ -96,7 +96,8 @@ public class DosFile : VirtualFileBase {
     }
 
     /// <summary>
-    /// Returns where Linux says the open file is now. The path of a deleted file ends with a mark.
+    /// Returns where Linux says the open file is now, or <see langword="null"/> when /proc is not available. The
+    /// path of a deleted file ends with a mark.
     /// </summary>
     private static string? GetLinuxPath(SafeFileHandle handle) =>
         new FileInfo($"/proc/self/fd/{handle.DangerousGetHandle()}").LinkTarget;

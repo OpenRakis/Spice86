@@ -462,6 +462,7 @@ public class DosFileManager {
     /// nor a device of the DOS kernel.
     /// </exception>
     /// <exception cref="IOException">The host refused the data the program wrote.</exception>
+    /// <exception cref="UnauthorizedAccessException">The host denied access to a file it had to write to.</exception>
     public DosOpenFilesState CaptureOpenFiles() {
         List<DosFile> diskFiles = new();
         ImmutableArray<DosDiskFileState>.Builder diskFileStates = ImmutableArray.CreateBuilder<DosDiskFileState>();
@@ -509,7 +510,7 @@ public class DosFileManager {
     /// <exception cref="InvalidOperationException">
     /// A captured file or device is missing, the content of a file from a disk image or a memory drive changed, the
     /// host refuses to open a file or to take the data written to one, or the state is not valid. The open file table and the files in it stay as they are, except that written
-    /// data may have reached the host.
+    /// data may have reached the host and data read ahead may have been dropped.
     /// </exception>
     public void RestoreOpenFiles(DosOpenFilesState state) {
         List<DosFile> diskFiles = new();
@@ -525,7 +526,8 @@ public class DosFileManager {
             }
             slotFiles = state.Slots.Select(slot => GetSlotFile(slot, diskFiles)).ToArray();
             isReady = true;
-        } catch (Exception e) when (e is InvalidOperationException or IOException or ArgumentException) {
+        } catch (Exception e) when (e is InvalidOperationException or IOException or ArgumentException
+            or UnauthorizedAccessException) {
             throw new InvalidOperationException($"The open files cannot be restored: {e.Message}", e);
         } finally {
             if (!isReady) {
@@ -549,6 +551,9 @@ public class DosFileManager {
     private static void CheckOpenFilesState(DosOpenFilesState state) {
         if (state.DiskFiles.IsDefault || state.Slots.IsDefault) {
             throw new InvalidOperationException("The state has no list of disk files or no list of slots.");
+        }
+        if (state.DiskFiles.Any(diskFile => diskFile?.Name is null || diskFile.FullDosPath is null)) {
+            throw new InvalidOperationException("A disk file of the state has no name or no path.");
         }
         if (state.Slots.DistinctBy(slot => slot.Slot).Count() != state.Slots.Length) {
             throw new InvalidOperationException("The state holds a slot twice.");

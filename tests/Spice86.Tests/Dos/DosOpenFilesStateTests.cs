@@ -364,6 +364,24 @@ public sealed class DosOpenFilesStateTests {
         CanOpenAlone(Path.Join(directory.Path, "FILE.DAT")).Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData("null")]
+    [InlineData("{\"Name\":\"FILE.DAT\",\"Access\":1}")]
+    public void RestoreOfAStateWithAnIncompleteDiskFileThrows(string diskFile) {
+        // Arrange
+        using TempFile directory = CreateDirectoryWithFile();
+        using DosTestFixture fixture = CreateFixture(directory);
+        DosOpenFilesState state = JsonSerializer.Deserialize<DosOpenFilesState>(
+            $"{{\"DiskFiles\":[{diskFile}],\"Slots\":[{{\"Slot\":7,\"DiskFileIndex\":0}}]}}")
+            ?? throw new InvalidOperationException("The JSON holds no state.");
+
+        // Act
+        Action restore = () => fixture.DosFileManager.RestoreOpenFiles(state);
+
+        // Assert
+        restore.Should().Throw<InvalidOperationException>();
+    }
+
     [Fact]
     public void CaptureOfAFileFromAnotherFloppyThrows() {
         // Arrange

@@ -184,12 +184,12 @@ public sealed class MachineDeviceStateTests {
     }
 
     [Theory]
-    [InlineData("XMS driver")]
-    [InlineData("EMS driver")]
-    [InlineData("current drive")]
-    [InlineData("allocation strategy")]
-    [InlineData("code page")]
-    public void RestoreOfAStateThisMachineCannotTakeLeavesTheOpenFilesAsTheyAre(string problem) {
+    [InlineData("XMS driver", typeof(InvalidOperationException))]
+    [InlineData("EMS driver", typeof(InvalidOperationException))]
+    [InlineData("current drive", typeof(KeyNotFoundException))]
+    [InlineData("allocation strategy", typeof(InvalidOperationException))]
+    [InlineData("code page", typeof(InvalidOperationException))]
+    public void RestoreOfAStateThisMachineCannotTakeLeavesTheOpenFilesAsTheyAre(string problem, Type exception) {
         // Arrange
         using TempFile directory = new("MachineOpenFilesDrivers");
         directory.CreateTextFile("FILE.DAT", "0123456789");
@@ -217,7 +217,7 @@ public sealed class MachineDeviceStateTests {
         Action restore = () => machine.RestoreDeviceState(changed);
 
         // Assert
-        restore.Should().Throw<Exception>();
+        restore.Should().Throw<Exception>().Which.Should().BeOfType(exception);
         files.OpenFiles[slot].Should().NotBeNull();
         files.OpenFiles[slot]?.Position.Should().Be(5);
     }

@@ -441,8 +441,12 @@ public sealed class Machine : IDisposable {
     /// <param name="state">State captured by <see cref="CaptureDeviceState"/>.</param>
     /// <exception cref="InvalidOperationException">
     /// The state holds an XMS or EMS driver state and this machine's DOS did not load that driver,
-    /// it holds the state of a clock with another speed or jitter setting, its DOS state is not valid, or one of its
-    /// open files cannot be opened again. No device is changed in these cases.
+    /// it holds the state of a clock with another speed or jitter setting, its DOS allocation strategy or code page
+    /// is refused, or its open files cannot be restored. No device is changed in these cases, but another problem in
+    /// a state that was changed after the capture can stop the restore partway.
+    /// </exception>
+    /// <exception cref="KeyNotFoundException">
+    /// A drive of the DOS state is not mounted. No device is changed.
     /// </exception>
     public void RestoreDeviceState(MachineDeviceState state) {
         EnsureCanRestore(state);
