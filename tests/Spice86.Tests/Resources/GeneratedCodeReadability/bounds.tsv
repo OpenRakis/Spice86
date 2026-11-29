@@ -741,6 +741,8 @@ environment_block_not_corrupted.a20.ivt.spec	program	0	0	0	1	2	4	4	2	2	5	1	0	24	
 environment_block_not_corrupted.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	137	1	-
 exec_ctrl_c_child_frame.a20.ivt.spec	program	1	0	0	1	11	18	13	3	5	8	0	0	60	5	serviceCalls.Dos>=1
 exec_ctrl_c_child_frame.a20.ivt.spec	support	0	0	0	0	13	0	0	5	10	6	0	0	151	2	-
+exec_ctrl_c_resume_is_function.a20.ivt.spec	program	1	0	0	1	12	21	16	2	3	4	0	0	72	5	serviceCalls.Dos>=1
+exec_ctrl_c_resume_is_function.a20.ivt.spec	support	0	0	0	0	13	0	0	5	10	6	0	0	156	2	-
 exec_nested_terminate.a20.ivt.spec	program	0	0	0	1	13	28	18	0	0	0	0	0	52	4	serviceCalls.Dos>=2 serviceCalls.DosInt20>=2
 exec_nested_terminate.a20.ivt.spec	support	0	0	0	0	15	0	0	5	10	6	0	0	164	3	-
 externalint.spec	program	0	0	2	0	7	11	9	2	2	3	0	0	32	4	deviceCalls.Pit>=1
