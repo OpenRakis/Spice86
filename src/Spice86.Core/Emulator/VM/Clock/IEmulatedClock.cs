@@ -17,10 +17,10 @@ public interface IEmulatedClock : IStatefulDevice<EmulatedClockState>, IDisposab
     double ElapsedTimeMs { get; }
 
     /// <summary>
-    /// Gets or sets the date and time at <see cref="ElapsedTimeMs"/> 0, from which <see cref="CurrentDateTime"/>
+    /// Gets the date and time at <see cref="ElapsedTimeMs"/> 0, from which <see cref="CurrentDateTime"/>
     /// is calculated. <see cref="SetCurrentDateTime"/> moves it.
     /// </summary>
-    DateTimeOffset StartTime { get; set; }
+    DateTimeOffset StartTime { get; }
 
     /// <summary>
     /// Gets the current date and time: StartTime plus the time elapsed since the clock started. After a restore,

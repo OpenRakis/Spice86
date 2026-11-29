@@ -24,7 +24,7 @@ public sealed class DosInt21GetTimeTests : IDisposable {
     [Fact]
     public void GetTime_ReturnsHundredthsFromEmulatedClock() {
         // Arrange
-        _fixture.EmulatedClock.StartTime = new DateTimeOffset(1993, 6, 1, 10, 20, 30, 450, TimeSpan.Zero);
+        _fixture.EmulatedClock.SetCurrentDateTime(new DateTimeOffset(1993, 6, 1, 10, 20, 30, 450, TimeSpan.Zero));
         _fixture.State.AH = 0x2C;
 
         // Act
@@ -41,7 +41,7 @@ public sealed class DosInt21GetTimeTests : IDisposable {
     [Fact]
     public void GetTime_RtcInBinaryMode_ReturnsTheClockTime() {
         // Arrange
-        _fixture.EmulatedClock.StartTime = new DateTimeOffset(1993, 6, 1, 0, 0, 32, 450, TimeSpan.Zero);
+        _fixture.EmulatedClock.SetCurrentDateTime(new DateTimeOffset(1993, 6, 1, 0, 0, 32, 450, TimeSpan.Zero));
         // Status Register B bit 2 selects the RTC binary data mode.
         _fixture.IoPortDispatcher.WriteByte(CmosPorts.Address, CmosRegisterAddresses.StatusRegisterB);
         byte statusB = _fixture.IoPortDispatcher.ReadByte(CmosPorts.Data);

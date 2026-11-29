@@ -50,20 +50,13 @@ public abstract class ClockBase : IEmulatedClock {
     private double ElapsedTimeMsWithJitter(ClockState state) {
         double value = ComputeMs(state);
         // A frozen clock reports a constant time, without jitter.
-        return state.Multiplier != 0 ? value + _jitter.Advance() : value;
+        return state.Multiplier > 0 ? value + _jitter.Advance() : value;
     }
 
     private double ComputeMs(ClockState state) => state.BaseMs + (RawMs - state.BaseRaw) * state.Multiplier;
 
     /// <inheritdoc/>
-    public DateTimeOffset StartTime {
-        get => Volatile.Read(ref _state).StartTime;
-        set {
-            lock (_stateLock) {
-                Volatile.Write(ref _state, Volatile.Read(ref _state) with { StartTime = value });
-            }
-        }
-    }
+    public DateTimeOffset StartTime => Volatile.Read(ref _state).StartTime;
 
     /// <inheritdoc/>
     public DateTimeOffset CurrentDateTime {
@@ -157,7 +150,9 @@ public abstract class ClockBase : IEmulatedClock {
         if (state.JitterState is { } jitterState) {
             _jitter.RestoreState(jitterState);
         }
-        StartTime = state.StartTime;
+        lock (_stateLock) {
+            Volatile.Write(ref _state, Volatile.Read(ref _state) with { StartTime = state.StartTime });
+        }
         _unitsAtStartTime = Units - state.ElapsedUnits;
     }
 

@@ -72,22 +72,6 @@ public sealed class EmulatedClockStateTests {
         SpinWait.SpinUntil(() => clock.CurrentDateTime > dateAtCapture, TimeSpan.FromSeconds(10)).Should().BeTrue();
     }
 
-    [Fact]
-    public void SettingTheStartTimeAfterARestoreCountsFromTheClockStart() {
-        // Arrange: the state is captured and restored at different elapsed times
-        State state = new(CpuModel.INTEL_80286) { Cycles = CyclesPerSecond };
-        using CyclesClock clock = new(state, CyclesPerSecond, null, StartTime, NullLogger.Instance);
-        EmulatedClockState captured = clock.CaptureState();
-        state.Cycles = 6 * CyclesPerSecond;
-        clock.RestoreState(captured);
-
-        // Act
-        clock.StartTime = StartTime.AddYears(1);
-
-        // Assert
-        clock.CurrentDateTime.Should().Be(StartTime.AddYears(1).AddSeconds(6));
-    }
-
     [Theory]
     [InlineData(CyclesPerSecond + 1, null, null)]
     [InlineData(CyclesPerSecond, JitterSeed, null)]
