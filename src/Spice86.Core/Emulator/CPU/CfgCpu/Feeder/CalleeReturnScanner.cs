@@ -20,34 +20,34 @@ using System.Linq;
 /// every path to end in <c>ret</c>/<c>ret n</c>, a far call in <c>retf</c> and an interrupt
 /// call in <c>iret</c>.
 /// </summary>
-internal enum CallDistance {
+internal enum ReturnDistance {
     Near,
     Far,
     Interrupt
 }
 
 /// <summary>The callee a proof is waiting on, with the distance of the call that needs it.</summary>
-internal readonly record struct BlockedOn(SegmentedAddress Callee, CallDistance Distance);
+internal readonly record struct BlockedOn(SegmentedAddress Callee, ReturnDistance Distance);
 
-internal static class CallDistanceFacts {
+internal static class ReturnDistanceFacts {
     /// <summary>The call/return distance of a call or int node.</summary>
-    public static CallDistance SiteDistance(CfgInstruction callNode) => callNode.ExecutionAst switch {
-        CallFarNode => CallDistance.Far,
-        InterruptCallNode => CallDistance.Interrupt,
-        _ => CallDistance.Near
+    public static ReturnDistance SiteDistance(CfgInstruction callNode) => callNode.ExecutionAst switch {
+        CallFarNode => ReturnDistance.Far,
+        InterruptCallNode => ReturnDistance.Interrupt,
+        _ => ReturnDistance.Near
     };
 }
 
 /// <summary>
 /// Proves that a never-called callee entry returns by walking its already-decoded speculative
-/// subgraph: every path must end in a return of one uniform <see cref="CallDistance"/> with the
+/// subgraph: every path must end in a return of one uniform <see cref="ReturnDistance"/> with the
 /// callee's own stack balanced (pushes undone). Stack deltas are tracked through pushes and
 /// pops of registers, segment registers and immediates, <c>sub/add sp,imm</c>, the
 /// <c>push bp; mov bp,sp ... mov sp,bp; pop bp</c> frame and <c>leave</c>; any other write to BP
 /// closes the tracked frame. The scan refuses on
 /// any other SP write (detected through <see cref="RegisterWriteSet"/>), an indirect transfer
 /// with no known target, any call or int the caller does not already know to return, any write through
-/// <c>SS:[BP+n]</c>/<c>SS:[SP+n]</c> that may hit the return address, any statement shape it
+/// <c>SS:[BP+n]</c>/<c>SS:[SP+n]</c> that may hit the return address, any statement shape it does not know,
 /// and any subgraph over <see cref="MaxNodes"/> nodes. Statements of any other shape
 /// (comparisons and tests, arithmetic, string and port I/O, helper calls) carry no stack
 /// effect and are accepted.
@@ -94,7 +94,7 @@ internal sealed class CalleeReturnScanner {
     /// </summary>
     public ScanResult Scan(SegmentedAddress calleeEntry, Func<CfgInstruction, bool> callMayReturn,
         Func<CfgInstruction, SegmentedAddress, bool> targetMayReturn) {
-        CallDistance? endings = null;
+        ReturnDistance? endings = null;
         WalkStatus status = WalkCallee(calleeEntry, new StackPath(0, null), callMayReturn, targetMayReturn,
             (CfgInstruction node, ref StackPath state, out string? refusal) => {
                 if (node.IsCall) {
@@ -110,7 +110,7 @@ internal sealed class CalleeReturnScanner {
                 state = new StackPath(pushed, frame);
                 return true;
             },
-            (CfgInstruction node, in StackPath state, CallDistance distance, out string? refusal) => {
+            (CfgInstruction node, in StackPath state, ReturnDistance distance, out string? refusal) => {
                 if (state.Pushed != 0) {
                     refusal = $"unbalanced path (+{state.Pushed})";
                     return false;
@@ -130,9 +130,9 @@ internal sealed class CalleeReturnScanner {
             return new ScanResult(Outcome.Refused, failureAt, failureReason, blockedOn);
         }
         return endings switch {
-            CallDistance.Near => new ScanResult(Outcome.Near, null, null),
-            CallDistance.Far => new ScanResult(Outcome.Far, null, null),
-            CallDistance.Interrupt => new ScanResult(Outcome.Interrupt, null, null),
+            ReturnDistance.Near => new ScanResult(Outcome.Near, null, null),
+            ReturnDistance.Far => new ScanResult(Outcome.Far, null, null),
+            ReturnDistance.Interrupt => new ScanResult(Outcome.Interrupt, null, null),
             // No return was reached at all; the caller treats it as a refusal.
             _ => new ScanResult(Outcome.Refused, null, "no return reached")
         };
@@ -163,8 +163,8 @@ internal sealed class CalleeReturnScanner {
                 state = new MaskPath(SwitchTableRecognizer.MatchAndMask(node, registerIndex));
                 return true;
             },
-            (CfgInstruction node, in MaskPath state, CallDistance distance, out string? refusal) => {
-                if (distance != CallDistance.Near) {
+            (CfgInstruction node, in MaskPath state, ReturnDistance distance, out string? refusal) => {
+                if (distance != ReturnDistance.Near) {
                     refusal = "not a near return";
                     return false;
                 }
@@ -201,7 +201,7 @@ internal sealed class CalleeReturnScanner {
 
     private delegate bool PlainInstructionEffect<TState>(CfgInstruction node, ref TState state, out string? refusal);
 
-    private delegate bool ReturnReached<TState>(CfgInstruction node, in TState state, CallDistance distance, out string? refusal);
+    private delegate bool ReturnReached<TState>(CfgInstruction node, in TState state, ReturnDistance distance, out string? refusal);
 
     /// <summary>
     /// The callee subgraph walk shared by the return proof and the return-value scans: static
@@ -247,7 +247,7 @@ internal sealed class CalleeReturnScanner {
                 return WalkStatus.Refused;
             }
             FlowKind flow = ClassifyFlow(node, callMayReturn, targetMayReturn,
-                out CallDistance end, out SegmentedAddress? continuation,
+                out ReturnDistance end, out SegmentedAddress? continuation,
                 out List<SegmentedAddress>? successors, out string? refusalReason,
                 out BlockedOn? flowBlockedOn);
             if (flow == FlowKind.Refuse) {
@@ -322,7 +322,7 @@ internal sealed class CalleeReturnScanner {
     /// </summary>
     private static FlowKind ClassifyFlow(CfgInstruction node, Func<CfgInstruction, bool> callMayReturn,
         Func<CfgInstruction, SegmentedAddress, bool> targetMayReturn,
-        out CallDistance end, out SegmentedAddress? continuation,
+        out ReturnDistance end, out SegmentedAddress? continuation,
         out List<SegmentedAddress>? successors, out string? refusalReason,
         out BlockedOn? blockedOn) {
         end = default;
@@ -339,10 +339,10 @@ internal sealed class CalleeReturnScanner {
             : node.ExecutionAst;
         if (node.IsReturn) {
             end = last switch {
-                ReturnNearNode => CallDistance.Near,
-                ReturnFarNode => CallDistance.Far,
-                ReturnInterruptNode => CallDistance.Interrupt,
-                _ => CallDistance.Near
+                ReturnNearNode => ReturnDistance.Near,
+                ReturnFarNode => ReturnDistance.Far,
+                ReturnInterruptNode => ReturnDistance.Interrupt,
+                _ => ReturnDistance.Near
             };
             if (last is ReturnNearNode or ReturnFarNode or ReturnInterruptNode) {
                 return FlowKind.Return;
@@ -366,7 +366,7 @@ internal sealed class CalleeReturnScanner {
             if (node.StaticSuccessorAddresses.Count > 0) {
                 if (!callMayReturn(node)) {
                     refusalReason = "call to a callee not known to return";
-                    blockedOn = new BlockedOn(node.StaticSuccessorAddresses[0], CallDistanceFacts.SiteDistance(node));
+                    blockedOn = new BlockedOn(node.StaticSuccessorAddresses[0], ReturnDistanceFacts.SiteDistance(node));
                     return FlowKind.Refuse;
                 }
                 continuation = node.NextInMemoryAddress32.ToSegmentedAddress();
@@ -380,7 +380,7 @@ internal sealed class CalleeReturnScanner {
             foreach (SegmentedAddress target in callTargets) {
                 if (!targetMayReturn(node, target)) {
                     refusalReason = "call to a callee not known to return";
-                    blockedOn = new BlockedOn(target, CallDistanceFacts.SiteDistance(node));
+                    blockedOn = new BlockedOn(target, ReturnDistanceFacts.SiteDistance(node));
                     return FlowKind.Refuse;
                 }
             }
