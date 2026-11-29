@@ -209,9 +209,9 @@ internal static class CalleeSavedRegisters {
     /// <summary>The single register bit one node's 16-bit <c>push R</c> saves, or 0: SP and CS
     /// pushes, <c>pusha</c> and non-register pushes are not brackets.</summary>
     private static ushort PushedRegisterMask(CfgInstruction node) {
-        foreach (StackCallNode push in Statements(node).OfType<StackCallNode>()
-            .Where(push => push.Operation == StackOperation.Push)) {
-            ushort mask = PushSlotMask(push, 0);
+        foreach (ushort mask in Statements(node).OfType<StackCallNode>()
+            .Where(push => push.Operation == StackOperation.Push)
+            .Select(push => PushSlotMask(push, 0))) {
             if (mask != 0 && (mask & (mask - 1)) == 0) {
                 return mask;
             }
