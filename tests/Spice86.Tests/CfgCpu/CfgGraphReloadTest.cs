@@ -309,6 +309,63 @@ public class CfgGraphReloadTest {
     }
 
     /// <summary>
+    /// A restored indirect site already carries its target edges, so execution never reports a
+    /// new one and <c>ExploreIndirectTransfer</c> never fires: the table recognizers must run
+    /// once at the site's first execution after the reload. Run 1 executes the observed arm of
+    /// speculative_switch_table (every switch at index 0); the dump is stripped of the P1 site's
+    /// unobserved entry F000:005D (node and edges). The scaled compare reads only the even entries,
+    /// so F000:005C is never decoded in any run. Run 2 must decode the entry again when the P1
+    /// site executes.
+    /// </summary>
+    [Fact]
+    public void ReloadedIndirectSiteRunsTheTableRecognizersAtFirstExecution() {
+        const string siteAddress = "F000:004F";
+        const string entry1 = "F000:005D";
+        const string entry2 = "F000:005D";
+        using TempFile recordedDataDirectory = new(nameof(ReloadedIndirectSiteRunsTheTableRecognizersAtFirstExecution));
+
+        using (Spice86Creator creator = new(binName: "speculative_switch_table", maxCycles: 200000,
+                   jitMode: JitMode.InterpretedOnly, recordedDataDirectory: recordedDataDirectory.Path,
+                   reloadCfgGraph: false))
+        using (Spice86DependencyInjection di = creator.Create()) {
+            di.ProgramExecutor.Run();
+        }
+
+        string dumpPath = Directory.GetFiles(recordedDataDirectory.Path,
+            "spice86dumpCfgReload.json", SearchOption.AllDirectories).Single();
+        CfgReloadDump dump = JsonSerializer.Deserialize<CfgReloadDump>(
+            File.ReadAllText(dumpPath), CfgReloadSerialization.Options)!;
+        HashSet<int> removedIds = dump.Nodes
+            .Where(n => n.Addr is entry1 or entry2)
+            .Select(n => n.Id)
+            .ToHashSet();
+        Assert.Single(removedIds);
+        CfgReloadNodeInfo[] keptNodes = dump.Nodes.Where(n => !removedIds.Contains(n.Id)).ToArray();
+        CfgReloadEdgeInfo[] keptEdges = dump.Edges
+            .Where(e => !removedIds.Contains(e.From) && !removedIds.Contains(e.To))
+            .ToArray();
+        CfgReloadBlockInfo[] keptBlocks = dump.Blocks
+            .Select(b => b with { Nodes = b.Nodes.Where(id => !removedIds.Contains(id)).ToArray() })
+            .Where(b => b.Nodes.Length > 0)
+            .ToArray();
+        File.WriteAllText(dumpPath, JsonSerializer.Serialize(
+            dump with { Nodes = keptNodes, Edges = keptEdges, Blocks = keptBlocks },
+            CfgReloadSerialization.Options));
+
+        using (Spice86Creator creator = new(binName: "speculative_switch_table", maxCycles: 200000,
+                   jitMode: JitMode.InterpretedOnly, recordedDataDirectory: recordedDataDirectory.Path,
+                   reloadCfgGraph: true))
+        using (Spice86DependencyInjection di = creator.Create()) {
+            di.ProgramExecutor.Run();
+            CfgNodeIndex index = di.Machine.CfgCpu.CfgNodeFeeder.NodeIndex;
+            foreach (string entry in new[] { entry1, entry2 }) {
+                Assert.True(index.GetAtAddress(ParseAddress(entry)).Any(),
+                    $"table entry {entry} must be decoded again once the restored site {siteAddress} executes");
+            }
+        }
+    }
+
+    /// <summary>
     /// A reloaded graph carries no anchor dependents: they are registered lazily, the first time
     /// each restored observed instruction executes its anchor walk. Stripping the Normal edge from
     /// the speculative <c>call near DI</c> site to cb_a before reloading proves the second run
