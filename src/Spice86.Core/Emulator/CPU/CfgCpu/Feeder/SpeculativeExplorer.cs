@@ -1208,6 +1208,13 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         bool firstWalk = _pendingAnchorWalks.Remove(anchor);
         if (firstWalk) {
             ExploreFrom(anchor);
+            if (SwitchTableRecognizer.IsIndirectTransfer(anchor)) {
+                // A restored indirect site already has its target edges, so execution never
+                // reports a new one: run the table recognizers once, here, or a reloaded graph
+                // would never resolve its tables. The segment registers are the site's own,
+                // since this is the site's execution.
+                ExploreIndirectTransfer(anchor, newTargetEdge: true);
+            }
         }
         RetryPending(anchor);
         if (_anchorDependents.TryGetValue(anchor, out List<AnchorDependent>? dependents)) {
