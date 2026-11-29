@@ -24,6 +24,7 @@ public sealed class HardwareInterruptGateReplayIntegrationTests {
     private static readonly SegmentedAddress LoopHead = new(0xF000, 0x0032);
     private static readonly SegmentedAddress CountPassesEntry = new(0xF000, 0x0040);
     private static readonly SegmentedAddress CountPassesLoopHead = new(0xF000, 0x0043);
+    private static readonly SegmentedAddress TickHandlerStart = new(0xF000, 0x004A);
     private static readonly SegmentedAddress TickHandlerEnd = new(0xF000, 0x0062);
 
     [Fact]
@@ -167,9 +168,10 @@ public sealed class HardwareInterruptGateReplayIntegrationTests {
         public List<SegmentedAddress> Points { get; } = new();
 
         public void OnDeliveryPoint(InterruptDeliveryHold hold, InterruptDeliveryPoint point) {
-            // Skips the points where only the interpreter asks: the instructions it runs alone. Keeps every
-            // point of the handler.
-            bool inHandler = point.Address.Offset > 0x0049 && point.Address.Offset <= TickHandlerEnd.Offset;
+            // Keeps only the entry and the loop head of countpasses and the handler. Elsewhere the two forms
+            // can ask at different points.
+            bool inHandler = point.Address.Segment == TickHandlerStart.Segment
+                && point.Address.Offset >= TickHandlerStart.Offset && point.Address.Offset <= TickHandlerEnd.Offset;
             if (point.Address != CountPassesEntry && point.Address != CountPassesLoopHead && !inHandler) {
                 return;
             }
