@@ -149,6 +149,11 @@ public class InstructionsFeeder : IClearable {
     internal void ForgetScansThrough(SegmentedAddress site) =>
         _speculativeExplorer?.ForgetScansThrough(site);
 
+    /// <summary>Takes back the record-array targets of the site that contradict a target it just
+    /// observed. No-op when speculative exploration is off.</summary>
+    internal void RetractContradictedRecordTargets(CfgInstruction site) =>
+        _speculativeExplorer?.RetractContradictedRecordTargets(site);
+
     /// <summary>The per-callee record of registers given back unchanged on observed balanced
     /// returns. Null when speculative exploration is disabled.</summary>
     internal ObservedCallPreservation? ObservedCallPreservation => _speculativeExplorer?.CallPreservation;
