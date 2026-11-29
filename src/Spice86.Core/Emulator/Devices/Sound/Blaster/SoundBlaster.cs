@@ -1164,10 +1164,11 @@ public partial class SoundBlaster : DefaultIOPortHandler, IRequestInterrupt, IBl
 
             case (byte)DspCommand.DirectDac:
                 DspChangeMode(DspMode.Dac);
-                if (MaybeWakeUp()) {
-                    // If we're waking up, then the DAC hasn't been running
-                    // (or maybe wasn't running at all), so start with a
-                    // fresh DAC state.
+                MaybeWakeUp();
+                if (_sb.Dac.IsIdle(_clock.ElapsedTimeMs)) {
+                    // The DAC has not been written for a while, so start with a fresh state.
+                    // The idle time is emulated, not the mixer's sleep, so host timing cannot
+                    // change the measured rate.
                     _sb.Dac = new(_sb, _clock);
                 }
 

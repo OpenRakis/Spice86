@@ -884,6 +884,8 @@ public partial class SoundBlaster {
             private const float PercentDifferenceThreshold = 0.01f;
             private const int SequentialChangesThreshold = 10;
             private const float MillisInSecond = 1000.0f;
+            // Matches the mixer's default sleep delay (SoundChannel DefaultWaitMs).
+            private const double DacIdleResetMs = 500;
 
             private readonly SbInfo _sb;
             private readonly IEmulatedClock _clock;
@@ -896,6 +898,10 @@ public partial class SoundBlaster {
                 _sb = sb;
                 _clock = clock;
             }
+
+            // True when no direct DAC write happened for long enough that the rate measurement
+            // should start over. A fresh state counts as idle at a later time.
+            public bool IsIdle(double nowMs) => nowMs - _lastWriteMs > DacIdleResetMs;
 
             public AudioFrame RenderFrame() {
                 if (_sb.SpeakerEnabled && _sb.Dsp.In.Data.Length > 0) {
