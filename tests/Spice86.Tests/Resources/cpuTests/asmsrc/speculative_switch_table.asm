@@ -70,6 +70,10 @@
 ;   [0x040E] = 0xDD or 0xCC (W: self-patched code at a guess's fall-through - unobserved only)
 ;   [0x040F] = 0xDD or 0xEE (G: region the swept junk's fall-through reaches - unobserved only)
 ;   [0x0410] = 0xDD or 0xF0 (T: same for the twin whose guess survives - unobserved only)
+;   [0x0411] = 0xDD or 0x1A (PA: mov B,imm; add B,R register base)
+;   [0x0412] = 0xDD or 0x1B (PB: dec step)
+;   [0x0413] = 0xDD or 0x1C (PC: mul by a constant, DS table)
+;   [0x0414] = 0xDD or 0x1D (PD: and;je lower bound)
 ;   [0x0407] = 0xAA (done)
 
 use16
@@ -328,6 +332,93 @@ retry_entry:
     mov byte [0x0406], 0x77
     ; falls through to after_retry
 after_retry:
+    ; PA: mov B,imm; add B,R register base (the A05A shape): bx = pa_table + byte offset
+    mov al, byte [0x0500]
+    mov ah, 0
+    shl ax, 1               ; ax = entry index (0 or 2)
+    cmp ax, 2
+    ja pa_default
+    shl ax, 1               ; ax = byte offset (0 or 4)
+    mov bx, pa_table
+    add bx, ax
+    jmp word [cs:bx]
+pa_default:
+    hlt
+pa_case0:
+    mov byte [0x0411], 0xDD
+    jmp pb
+pa_case1:
+    hlt
+pa_case2:
+    mov byte [0x0411], 0x1A
+    jmp pb
+
+    ; PB: dec step - bx = (ax-1)*2 + pb_table with ax = selector+1 in {1,2}
+pb:
+    mov al, byte [0x0500]
+    mov ah, 0
+    inc ax                  ; ax in {1, 2}
+    cmp ax, 2
+    ja pb_default
+    mov bx, ax
+    dec bx
+    shl bx, 1
+    jmp word [cs:bx+pb_table]
+pb_default:
+    hlt
+pb_case0:
+    mov byte [0x0412], 0xDD
+    jmp pc
+pb_case1:
+    mov byte [0x0412], 0x1B
+    jmp pc
+
+    ; PC: mul by a constant through a DS table (the 923D shape): ax = 2*cl
+pc:
+    mov cl, byte [0x0500]
+    mov ax, cs
+    mov ds, ax              ; ds -> image for the table read
+    cmp cl, 2
+    jae pc_default
+    mov al, 2
+    mul cl                  ; ax = byte offset (0 or 2)
+    mov bx, ax
+    jmp word [bx+pc_table]
+pc_default:
+    hlt
+pc_case0:
+    xor dx, dx              ; restore DS = 0 for the marker write
+    mov ds, dx
+    mov byte [0x0413], 0xDD
+    jmp pd
+pc_case1:
+    xor dx, dx
+    mov ds, dx
+    mov byte [0x0413], 0x1C
+    jmp pd
+
+    ; PD: and v,mask with a je that leaves the switch - the masked index is
+    ; nonzero on the path, so the entries start at index 1 (the A05A shape)
+pd:
+    mov al, byte [0x0500]
+    mov ah, 0
+    add ax, 1               ; ax in {1, 2}
+    and ax, 3
+    je pd_default
+    mov bx, ax
+    shl bx, 1
+    jmp word [cs:bx+pd_table]
+pd_default:
+    hlt
+pd_case1:
+    mov byte [0x0414], 0xDD
+    jmp u_switch
+pd_case2:
+    mov byte [0x0414], 0x1D
+    jmp u_switch
+pd_case3:
+    hlt
+
     ; U: unscaled mask index. bx = selector*2 (0 on the discovery run, 2 on the
     ; unobserved run), bounded by and bx,1Fh; the scale step sits outside the
     ; recognizer's back-walk window, so the index looks like a bare byte offset
@@ -589,6 +680,11 @@ done:
     hlt
 
 align 2
+pa_table:      dw pa_case0, pa_case1, pa_case2
+               dw pb_case0          ; padding for the pre-dec index read at pb_table-2
+pb_table:      dw pb_case0, pb_case1
+pc_table:      dw pc_case0, pc_case1
+pd_table:      dw done, pd_case1, pd_case2, pd_case3
 p1_table:      dw p1_case0, p1_case1, p1_case2
 p2_table:      dw p2_case0, p2_case1, p2_case2
 p3_table:      dw p3_case0, p3_case1, p3_case2
