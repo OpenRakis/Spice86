@@ -283,6 +283,22 @@ internal static class AsmFixtureCatalog {
         });
     }
 
+    /// <summary>Runs irqpending with IRQ 0 and IRQ 1 pending: both were taken at the one instruction boundary
+    /// where popf enabled interrupts.</summary>
+    public static AsmFixture IrqPending() {
+        AsmRunSettings settings = new() {
+            BinName = "irqpending",
+            ConfigureMachine = machine => {
+                machine.DualPic.ActivateIrq(0);
+                machine.DualPic.ActivateIrq(1);
+            }
+        };
+        return ResultFixture(settings, result => {
+            result.Memory.UInt8[0, 0x0002].Should().Be(2, "irqpending: both pending IRQs were taken between popf and cli");
+            result.Memory.UInt8[0, 0x0000].Should().Be(10, "irqpending: the loop ran all its passes");
+        });
+    }
+
     /// <summary>Runs stipending: both tick counters advanced while interrupts were pending.</summary>
     public static AsmFixture StiPending() {
         byte[] expectedMemory = new byte[2];
@@ -602,8 +618,39 @@ internal static class AsmFixtureCatalog {
     /// the header's first instruction.</summary>
     public static AsmFixture IrqShadowStiLoop() => IrqShadow("cc_irq_shadow.sti_loop", 0x02);
 
-    private static AsmFixture IrqShadow(string scenarioName, byte variantFlag) {
-        AsmRunSettings settings = new() {
+    /// <summary>Runs cc_irq_shadow with sti, then pop ss: the delivery comes after mov sp, on the
+    /// new stack.</summary>
+    public static AsmFixture IrqShadowPopSs() => IrqShadow("cc_irq_shadow.pop_ss", 0x03);
+
+    /// <summary>Runs cc_irq_shadow with a ten-pass loop whose block contains mov ss: the IRQ 12 that
+    /// pass 6 unmasks is delivered before pass 7.</summary>
+    public static AsmFixture IrqShadowSsBlock() {
+        AsmFixture frame = IrqShadow("cc_irq_shadow.ss_block", 0x04);
+        return ResultFixture(frame.Settings, result => {
+            frame.AssertResult(result);
+            result.Memory.UInt16[0x3000E].Should().Be(10, "the loop ran all its passes");
+            result.Memory.UInt16[0x30010].Should().Be(6,
+                "the delivery comes at the end of the pass that unmasked IRQ 12, whose mov ss shadow was over");
+        });
+    }
+
+    /// <summary>Runs cc_irq_shadow with IRQ 12 masked and two ten-pass loops that modify the instruction
+    /// after mov ss, then the one after sti.</summary>
+    public static AsmFixture IrqShadowModified() => IrqShadowMasked("cc_irq_shadow.modified", 0x05, 20);
+
+    /// <summary>Runs cc_irq_shadow with IRQ 12 masked and a ten-pass loop in which a breakpoint can jump to
+    /// another mov sp after mov ss.</summary>
+    public static AsmFixture IrqShadowRedirect() => IrqShadowMasked("cc_irq_shadow.redirect", 0x06, 10);
+
+    private static AsmFixture IrqShadowMasked(string scenarioName, byte variantFlag, ushort expectedPasses) {
+        return ResultFixture(IrqShadowSettings(scenarioName, variantFlag), result => {
+            result.Memory.UInt16[0x30000].Should().Be(0, "IRQ 12 stayed masked");
+            result.Memory.UInt16[0x3000E].Should().Be(expectedPasses, "the loops ran all their passes");
+        });
+    }
+
+    private static AsmRunSettings IrqShadowSettings(string scenarioName, byte variantFlag) {
+        return new AsmRunSettings {
             BinName = "cc_irq_shadow",
             ScenarioName = scenarioName,
             MaxCycles = 0x400000,
@@ -614,7 +661,10 @@ internal static class AsmFixtureCatalog {
                 RaiseMouseIrq12(machine);
             }
         };
-        return ResultFixture(settings, result => {
+    }
+
+    private static AsmFixture IrqShadow(string scenarioName, byte variantFlag) {
+        return ResultFixture(IrqShadowSettings(scenarioName, variantFlag), result => {
             result.Memory.UInt16[0x30000].Should().Be(1, "the posted IRQ 12 was delivered once");
             result.Memory.UInt16[0x30002].Should().Be(result.Memory.UInt16[0x30008],
                 "the delivery comes after the instruction the interrupt shadow covers, so SS is the expected one");

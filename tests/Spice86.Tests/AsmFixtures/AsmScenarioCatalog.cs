@@ -579,6 +579,9 @@ internal static class AsmScenarioCatalog {
             AsmScenario.FromFixture("externalint", AsmFixtureCatalog.ExternalInt)
                 .WithTimingDependentState("the oracle counts a timer tick interrupt arriving while the program waits, so the IRQ0 landing point is timing-dependent"),
             AsmScenario.FromFixture("stipending", AsmFixtureCatalog.StiPending),
+            // irqpending starts with IRQ 0 and IRQ 1 pending and enables interrupts for one boundary:
+            // the second IRQ is taken right after the handler of the first one returns.
+            AsmScenario.FromFixture("irqpending", AsmFixtureCatalog.IrqPending),
             // tickwait calls a function that spins on a tick counter until the IRQ 0 handler increments it.
             AsmScenario.FromFixture("tickwait", AsmFixtureCatalog.TickWait)
                 .WithUncomparedRam(0x00FC, 2,
@@ -635,7 +638,7 @@ internal static class AsmScenarioCatalog {
                 .WithUncomparedRam(0x20FFE, 2,
                     "the IRQ 12 delivery pushes the interrupted code's FLAGS here; generated code does not compute status flags nothing reads, and the handler only counts deliveries"),
             // cc_irq_shadow: the IRQ 12 posted before the run is pending at an sti. No event check may
-            // run inside the interrupt shadow of sti or mov ss; the handler records SS, SP and the pushed
+            // run inside the interrupt shadow of sti, mov ss or pop ss; the handler records SS, SP and the pushed
             // IP, and the program stores the values the interpreter gives next to them.
             AsmScenario.FromFixture("cc_irq_shadow", AsmFixtureCatalog.IrqShadowSsLoad)
                 .WithUncomparedRam(0x287FE, 2,
@@ -646,6 +649,16 @@ internal static class AsmScenarioCatalog {
             AsmScenario.FromFixture("cc_irq_shadow.sti_loop", AsmFixtureCatalog.IrqShadowStiLoop)
                 .WithUncomparedRam(0x20FFE, 2,
                     "the IRQ 12 delivery pushes the interrupted code's FLAGS here; generated code does not compute status flags nothing reads, and the handler reads only the pushed IP"),
+            AsmScenario.FromFixture("cc_irq_shadow.pop_ss", AsmFixtureCatalog.IrqShadowPopSs)
+                .WithUncomparedRam(0x287FE, 2,
+                    "the IRQ 12 delivery pushes the interrupted code's FLAGS here; generated code does not compute status flags nothing reads, and the handler reads only the pushed IP"),
+            // The shadow of mov ss ends inside the loop's block.
+            AsmScenario.FromFixture("cc_irq_shadow.ss_block", AsmFixtureCatalog.IrqShadowSsBlock)
+                .WithUncomparedRam(0x287FE, 2,
+                    "the IRQ 12 delivery pushes the interrupted code's FLAGS here; generated code does not compute status flags nothing reads, and the handler reads only the pushed IP"),
+            // The loops of InterruptShadowIntegrationTests, with IRQ 12 masked.
+            AsmScenario.FromFixture("cc_irq_shadow.modified", AsmFixtureCatalog.IrqShadowModified),
+            AsmScenario.FromFixture("cc_irq_shadow.redirect", AsmFixtureCatalog.IrqShadowRedirect),
             AsmScenario.FromFixture("divfaultloop", () => AsmFixtureCatalog.DivFaultLoop()
                 .WithEngineAssertions(AsmScenarioEngineAssertions.DivFaultLoop)),
             AsmScenario.FromFixture("flagconditions", AsmFixtureCatalog.FlagConditions),

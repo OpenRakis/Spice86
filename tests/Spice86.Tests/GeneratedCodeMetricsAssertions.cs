@@ -386,7 +386,7 @@ internal static class GeneratedCodeMetricsAssertions {
     /// <c>popfd</c>) of the partitioned program is followed by a CheckExternalEvents call in the
     /// generated source: inside the instruction's own line range of the manifest address map, or
     /// anywhere up to the end of the line range of the first following instruction that starts no
-    /// interrupt shadow, which covers the check an interrupt shadow (sti, mov ss, lss) moves and the
+    /// interrupt shadow, which covers the check an interrupt shadow (sti, mov ss, pop ss, lss) moves and the
     /// check a checked fallthrough block prints at its entry. The check is also satisfied when the next
     /// instruction is a <c>hlt</c>: its wait loop checks events itself.
     /// </summary>
@@ -411,7 +411,7 @@ internal static class GeneratedCodeMetricsAssertions {
                         continue;
                     }
                     examined++;
-                    // The interrupt shadow of sti, mov ss and lss defers the check: the window ends
+                    // The interrupt shadow of sti, mov ss, pop ss and lss defers the check: the window ends
                     // at the first following instruction that starts no shadow.
                     CfgBlock nextBlock = block;
                     int nextIndex = i;

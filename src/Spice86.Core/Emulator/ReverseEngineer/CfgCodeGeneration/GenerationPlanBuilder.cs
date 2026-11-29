@@ -142,7 +142,7 @@ internal static class GenerationPlanBuilder {
             instruction => $"{instruction.Address.Offset:X4}",
             instruction => instruction.Id.ToString());
 
-        // sti, mov ss and lss start the interrupt shadow: interrupts are recognized only after the next
+        // sti, mov ss, pop ss and lss start the interrupt shadow: interrupts are recognized only after the next
         // instruction. A check that would run right after a shadow-starting instruction moves after the
         // next instruction that starts no shadow and runs to completion. Two checks can be pending there:
         // the after-check of an sti, and the entry check of a checked block the instruction falls through
@@ -214,7 +214,7 @@ internal static class GenerationPlanBuilder {
 
     /// <summary>
     /// Whether an <c>sti</c> gives up its own event check because of its interrupt shadow. The walk goes
-    /// through the next instructions while they start a shadow of their own (mov ss, lss): the check lands
+    /// through the next instructions while they start a shadow of their own (mov ss, pop ss, lss): the check lands
     /// after the first one that does not (<paramref name="target"/>), or drops (null target) when the walk
     /// reaches a checked block, whose own check covers it, or a hlt whose wait loop checks events. False
     /// when the walk meets an instruction that does not run to completion, or has no next instruction.
