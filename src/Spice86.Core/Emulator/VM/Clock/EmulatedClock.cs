@@ -19,12 +19,6 @@ public class EmulatedClock : ClockBase {
     protected override double RawMs => _stopwatch.Elapsed.TotalMilliseconds;
 
     /// <inheritdoc/>
-    private protected override long Units => _stopwatch.Elapsed.Ticks;
-
-    /// <inheritdoc/>
-    private protected override long UnitsPerSecond => TimeSpan.TicksPerSecond;
-
-    /// <inheritdoc/>
     protected override void OnPauseCore() => _stopwatch.Stop();
 
     /// <inheritdoc/>

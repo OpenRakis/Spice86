@@ -73,16 +73,14 @@ public sealed class EmulatedClockStateTests {
     }
 
     [Theory]
-    [InlineData(CyclesPerSecond + 1, null, null)]
-    [InlineData(CyclesPerSecond, JitterSeed, null)]
-    [InlineData(CyclesPerSecond, null, JitterSeed)]
-    public void RestoreOfAStateFromAClockWithOtherSettingsThrowsAndChangesNothing(long otherCyclesPerSecond,
-        int? otherJitterSeed, int? jitterSeed) {
+    [InlineData(JitterSeed, null)]
+    [InlineData(null, JitterSeed)]
+    public void RestoreOfAStateFromAClockWithOtherSettingsThrowsAndChangesNothing(int? otherJitterSeed, int? jitterSeed) {
         // Arrange: an identical clock that nothing is restored into gives the expected date
         State state = new(CpuModel.INTEL_80286) { Cycles = 12345 };
         using CyclesClock clock = new(state, CyclesPerSecond, jitterSeed, StartTime, NullLogger.Instance);
         using CyclesClock unchanged = new(state, CyclesPerSecond, jitterSeed, StartTime, NullLogger.Instance);
-        using CyclesClock other = new(state, otherCyclesPerSecond, otherJitterSeed, StartTime.AddYears(1), NullLogger.Instance);
+        using CyclesClock other = new(state, CyclesPerSecond, otherJitterSeed, StartTime.AddYears(1), NullLogger.Instance);
 
         // Act
         Action restore = () => clock.RestoreState(other.CaptureState());

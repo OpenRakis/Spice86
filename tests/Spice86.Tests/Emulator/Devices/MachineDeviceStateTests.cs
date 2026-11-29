@@ -223,7 +223,7 @@ public sealed class MachineDeviceStateTests {
     }
 
     [Fact]
-    public void RestoreOfAStateFromAClockWithAnotherSpeedLeavesTheOpenFilesAsTheyAre() {
+    public void RestoreOfAStateFromAClockWithJitterMismatchLeavesTheOpenFilesAsTheyAre() {
         // Arrange
         using TempFile directory = new("MachineOpenFilesClock");
         directory.CreateTextFile("FILE.DAT", "0123456789");
@@ -235,7 +235,7 @@ public sealed class MachineDeviceStateTests {
         MachineDeviceState captured = machine.CaptureDeviceState(MachineDevices.Clock | MachineDevices.DosOpenFiles);
         EmulatedClockState clock = captured.Clock ?? throw new InvalidOperationException("No clock state.");
         MachineDeviceState otherSpeed = captured with {
-            Clock = clock with { UnitsPerSecond = clock.UnitsPerSecond + 1 }
+            Clock = clock with { JitterState = 1 }
         };
         files.MoveFilePointerUsingHandle(SeekOrigin.Begin, slot, 5);
 
@@ -249,7 +249,7 @@ public sealed class MachineDeviceStateTests {
     }
 
     [Fact]
-    public void RestoreOfAStateFromAClockWithAnotherSpeedThrowsAndChangesNoDevice() {
+    public void RestoreOfAStateFromAClockWithJitterMismatchThrowsAndChangesNoDevice() {
         // Arrange
         using Spice86Creator creator = new("externalint");
         using Spice86DependencyInjection dependencyInjection = creator.Create();
@@ -258,7 +258,7 @@ public sealed class MachineDeviceStateTests {
         MachineDeviceState captured = machine.CaptureDeviceState();
         EmulatedClockState clock = captured.Clock ?? throw new InvalidOperationException("No clock state.");
         MachineDeviceState otherSpeed = captured with {
-            Clock = clock with { UnitsPerSecond = clock.UnitsPerSecond + 1 }
+            Clock = clock with { JitterState = 1 }
         };
         machine.IoPortDispatcher.WriteByte(KeyboardControllerCommandPort, a20AtCapture ? DisableA20 : EnableA20);
 

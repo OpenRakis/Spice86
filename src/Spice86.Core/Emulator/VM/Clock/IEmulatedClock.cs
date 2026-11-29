@@ -33,7 +33,7 @@ public interface IEmulatedClock : IStatefulDevice<EmulatedClockState>, IDisposab
     /// </summary>
     /// <param name="state">State to check.</param>
     /// <exception cref="InvalidOperationException">
-    /// The state comes from a clock with another number of units per second, or only one of the clocks has jitter.
+    /// Only one of the state and this clock has clock jitter.
     /// </exception>
     void EnsureCanRestore(EmulatedClockState state);
 

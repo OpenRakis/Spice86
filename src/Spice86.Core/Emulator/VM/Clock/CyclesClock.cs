@@ -21,10 +21,4 @@ public class CyclesClock : ClockBase {
 
     /// <inheritdoc/>
     protected override double RawMs => (double)_cpuState.Cycles * 1000 / CyclesPerSecond;
-
-    /// <inheritdoc/>
-    private protected override long Units => _cpuState.Cycles;
-
-    /// <inheritdoc/>
-    private protected override long UnitsPerSecond => CyclesPerSecond;
 }

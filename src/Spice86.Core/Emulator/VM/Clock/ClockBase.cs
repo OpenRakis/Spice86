@@ -8,7 +8,6 @@ using Microsoft.Extensions.Logging;
 public abstract class ClockBase : IEmulatedClock {
     private volatile bool _isPaused;
     private volatile bool _isDisposed;
-    private long _unitsAtStartTime;
 
     /// <summary>
     /// The clock parameters, replaced as a whole on each change so that a reader on another thread never
@@ -66,19 +65,6 @@ public abstract class ClockBase : IEmulatedClock {
         }
     }
 
-    /// <summary>
-    /// Gets the whole number of units counted by the time source <see cref="ElapsedTimeMs"/> is computed from.
-    /// </summary>
-    private protected abstract long Units { get; }
-
-    private protected abstract long UnitsPerSecond { get; }
-
-    /// <summary>
-    /// Converts clock units to milliseconds and adds the next jitter offset.
-    /// </summary>
-    private protected double ToJitteredMs(long units, long unitsPerSecond) =>
-        (double)units * 1000 / unitsPerSecond + _jitter.Advance();
-
     /// <inheritdoc/>
     public void SetCurrentDateTime(DateTimeOffset value) {
         lock (_stateLock) {
@@ -130,15 +116,13 @@ public abstract class ClockBase : IEmulatedClock {
     }
 
     /// <inheritdoc/>
-    public EmulatedClockState CaptureState() =>
-        new(StartTime, Units - _unitsAtStartTime, UnitsPerSecond, _jitter.CaptureState());
+    public EmulatedClockState CaptureState() {
+        ClockState state = Volatile.Read(ref _state);
+        return new(state.StartTime + TimeSpan.FromMilliseconds(ComputeMs(state)), _jitter.CaptureState());
+    }
 
     /// <inheritdoc/>
     public void EnsureCanRestore(EmulatedClockState state) {
-        if (state.UnitsPerSecond != UnitsPerSecond) {
-            throw new InvalidOperationException($"The state was captured from a clock with {state.UnitsPerSecond} "
-                + $"units per second and this clock has {UnitsPerSecond}.");
-        }
         if (state.JitterState.HasValue != _jitter.CaptureState().HasValue) {
             throw new InvalidOperationException("Only one of the state and this clock has clock jitter.");
         }
@@ -150,10 +134,7 @@ public abstract class ClockBase : IEmulatedClock {
         if (state.JitterState is { } jitterState) {
             _jitter.RestoreState(jitterState);
         }
-        lock (_stateLock) {
-            Volatile.Write(ref _state, Volatile.Read(ref _state) with { StartTime = state.StartTime });
-        }
-        _unitsAtStartTime = Units - state.ElapsedUnits;
+        SetCurrentDateTime(state.DateTime);
     }
 
     /// <summary>
