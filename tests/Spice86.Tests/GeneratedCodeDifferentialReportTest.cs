@@ -159,7 +159,7 @@ public sealed class GeneratedCodeDifferentialReportTest {
     [Fact]
     public void DifferentDeviceStateFails() {
         MachineDeviceState emulatedState = new(new DualPicState(default, default, false), null, null,
-            null, null, null, null, null, null, null, null);
+            null, null, null, null, null, null, null, null, null);
         MachineDeviceState generatedState = emulatedState with {
             Pic = emulatedState.Pic!.Value with { IrqCheck = !emulatedState.Pic.Value.IrqCheck }
         };
@@ -234,7 +234,7 @@ public sealed class GeneratedCodeDifferentialReportTest {
     }
 
     private static MachineDeviceState EmptyDeviceState() => new(null, null, null, null, null, null,
-        null, null, null, null, null);
+        null, null, null, null, null, null);
 
     private static VgaState BuildVgaState(byte[] vram) {
         DacState dac = new(new byte[768], 0, 0, 0, 0, 0, false, 0);

@@ -1,0 +1,119 @@
+namespace Spice86.Tests.Emulator.VM.Clock;
+
+using FluentAssertions;
+
+using Spice86.Core.Emulator.CPU;
+using Spice86.Core.Emulator.VM.Clock;
+
+using System.Text.Json;
+
+using Xunit;
+
+/// <summary>
+/// Checks the cases of <see cref="IEmulatedClock" /> capture and restore that a whole machine does not show:
+/// rounding, jitter, pause and refused states.
+/// </summary>
+public sealed class EmulatedClockStateTests {
+    // One cycle lasts 3.33 ticks of DateTimeOffset, so two dates in three are rounded.
+    private const long CyclesPerSecond = 3000000;
+    private const int JitterSeed = 42;
+    private static readonly DateTimeOffset StartTime = new(1993, 6, 1, 10, 20, 30, TimeSpan.Zero);
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(JitterSeed)]
+    public void RestoredCyclesClockReadsTheDatesOfTheCapturedOneToTheTickAfterAJsonRoundTrip(int? jitterSeed) {
+        // Arrange
+        State state = new(CpuModel.INTEL_80286) { Cycles = 12345 };
+        using CyclesClock clock = new(state, CyclesPerSecond, jitterSeed, StartTime);
+        string json = JsonSerializer.Serialize(clock.CaptureState());
+        List<DateTimeOffset> datesAfterCapture = ReadDates(clock, state);
+
+        // Act
+        state.Cycles += 7654321;
+        double elapsedBeforeRestore = ElapsedWithoutJitter(state);
+        clock.RestoreState(JsonSerializer.Deserialize<EmulatedClockState>(json));
+        double elapsedAfterRestore = clock.ElapsedTimeMs;
+        clock.RestoreState(JsonSerializer.Deserialize<EmulatedClockState>(json));
+        List<DateTimeOffset> datesAfterRestore = ReadDates(clock, state);
+
+        // Assert: the elapsed time is compared within the largest jitter
+        datesAfterRestore.Should().Equal(datesAfterCapture);
+        elapsedAfterRestore.Should().BeInRange(elapsedBeforeRestore, elapsedBeforeRestore + 0.01);
+    }
+
+    [Fact]
+    public void RestoreOfAPausedWallClockGivesTheDateAtCaptureAndKeepsItPaused() {
+        // Arrange
+        using EmulatedClock clock = new(null, StartTime);
+        clock.OnPause();
+        EmulatedClockState captured = clock.CaptureState();
+        DateTimeOffset dateAtCapture = clock.CurrentDateTime;
+        clock.OnResume();
+        bool advanced = SpinWait.SpinUntil(() => clock.CurrentDateTime > dateAtCapture.AddMilliseconds(5),
+            TimeSpan.FromSeconds(10));
+        clock.OnPause();
+        double elapsedBeforeRestore = clock.ElapsedTimeMs;
+
+        // Act
+        clock.RestoreState(captured);
+        DateTimeOffset dateAfterRestore = clock.CurrentDateTime;
+        bool isPausedAfterRestore = clock.IsPaused;
+        double elapsedAfterRestore = clock.ElapsedTimeMs;
+        clock.OnResume();
+
+        // Assert
+        advanced.Should().BeTrue();
+        dateAfterRestore.Should().Be(dateAtCapture);
+        isPausedAfterRestore.Should().BeTrue();
+        elapsedAfterRestore.Should().Be(elapsedBeforeRestore);
+        SpinWait.SpinUntil(() => clock.CurrentDateTime > dateAtCapture, TimeSpan.FromSeconds(10)).Should().BeTrue();
+    }
+
+    [Fact]
+    public void SettingTheStartTimeAfterARestoreCountsFromTheClockStart() {
+        // Arrange: the state is captured and restored at different elapsed times
+        State state = new(CpuModel.INTEL_80286) { Cycles = CyclesPerSecond };
+        using CyclesClock clock = new(state, CyclesPerSecond, null, StartTime);
+        EmulatedClockState captured = clock.CaptureState();
+        state.Cycles = 6 * CyclesPerSecond;
+        clock.RestoreState(captured);
+
+        // Act
+        clock.StartTime = StartTime.AddYears(1);
+
+        // Assert
+        clock.CurrentDateTime.Should().Be(StartTime.AddYears(1).AddSeconds(6));
+    }
+
+    [Theory]
+    [InlineData(CyclesPerSecond + 1, null, null)]
+    [InlineData(CyclesPerSecond, JitterSeed, null)]
+    [InlineData(CyclesPerSecond, null, JitterSeed)]
+    public void RestoreOfAStateFromAClockWithOtherSettingsThrowsAndChangesNothing(long otherCyclesPerSecond,
+        int? otherJitterSeed, int? jitterSeed) {
+        // Arrange: an identical clock that nothing is restored into gives the expected date
+        State state = new(CpuModel.INTEL_80286) { Cycles = 12345 };
+        using CyclesClock clock = new(state, CyclesPerSecond, jitterSeed, StartTime);
+        using CyclesClock unchanged = new(state, CyclesPerSecond, jitterSeed, StartTime);
+        using CyclesClock other = new(state, otherCyclesPerSecond, otherJitterSeed, StartTime.AddYears(1));
+
+        // Act
+        Action restore = () => clock.RestoreState(other.CaptureState());
+
+        // Assert
+        restore.Should().Throw<InvalidOperationException>();
+        clock.CurrentDateTime.Should().Be(unchanged.CurrentDateTime);
+    }
+
+    private static double ElapsedWithoutJitter(State state) => (double)state.Cycles * 1000 / CyclesPerSecond;
+
+    private static List<DateTimeOffset> ReadDates(CyclesClock clock, State state) {
+        List<DateTimeOffset> dates = new();
+        for (int i = 0; i < 1000; i++) {
+            state.IncCycles();
+            dates.Add(clock.CurrentDateTime);
+        }
+        return dates;
+    }
+}

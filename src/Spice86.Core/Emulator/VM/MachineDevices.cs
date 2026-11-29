@@ -65,7 +65,14 @@ public enum MachineDevices {
     SoundBlaster = 512,
 
     /// <summary>
+    ///     The date and time of the emulated clock (<see cref="Spice86.Core.Emulator.VM.Clock.IEmulatedClock" />),
+    ///     which the DOS, BIOS and RTC time services return. The elapsed time that devices are scheduled with and
+    ///     the RTC registers are not part of it.
+    /// </summary>
+    Clock = 1024,
+
+    /// <summary>
     ///     Every device that supports state capture.
     /// </summary>
-    All = Pic | Pit | A20Gate | Xms | Ems | Vga | Dos | Mouse | Dma | SoundBlaster
+    All = Pic | Pit | A20Gate | Xms | Ems | Vga | Dos | Mouse | Dma | SoundBlaster | Clock
 }

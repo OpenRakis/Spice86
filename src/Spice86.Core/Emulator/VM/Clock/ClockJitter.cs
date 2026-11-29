@@ -18,9 +18,23 @@ internal abstract class ClockJitter {
     /// </summary>
     internal abstract double Advance();
 
+    /// <summary>
+    /// Returns the state the next <see cref="Advance"/> starts from, or <c>null</c> when there is no jitter.
+    /// </summary>
+    internal abstract ulong? CaptureState();
+
+    /// <summary>
+    /// Puts back a state returned by <see cref="CaptureState"/>.
+    /// </summary>
+    internal abstract void RestoreState(ulong state);
+
     /// <summary>Jitter implementation that always returns zero; used when no seed is configured.</summary>
     private sealed class NoOpClockJitter : ClockJitter {
         internal override double Advance() => 0.0;
+
+        internal override ulong? CaptureState() => null;
+
+        internal override void RestoreState(ulong state) { }
     }
 
     /// <summary>
@@ -60,5 +74,9 @@ internal abstract class ClockJitter {
             double normalized = (_state >> 11) * High53BitsToDoubleFactor;
             return normalized * MaxJitterMs;
         }
+
+        internal override ulong? CaptureState() => _state;
+
+        internal override void RestoreState(ulong state) => _state = state;
     }
 }

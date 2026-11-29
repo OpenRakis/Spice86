@@ -1,24 +1,40 @@
 ﻿namespace Spice86.Core.Emulator.VM.Clock;
 
+using Spice86.Core.Emulator.Devices;
+
 /// <summary>
 /// Represents a source of time within the emulation, abstracting away the underlying mechanism.
 /// </summary>
-public interface IEmulatedClock : IDisposable {
+/// <remarks>
+/// Restoring a state puts back <see cref="CurrentDateTime"/> and the jitter generator. The clock stays paused or
+/// running as it was.
+/// </remarks>
+public interface IEmulatedClock : IStatefulDevice<EmulatedClockState>, IDisposable {
     /// <summary>
-    /// Gets the elapsed time in milliseconds since the clock started.
+    /// Gets the elapsed time in milliseconds since the clock started. Restoring a state does not change it.
     /// </summary>
     double ElapsedTimeMs { get; }
 
     /// <summary>
-    /// Gets or sets the start time for the emulated clock.
-    /// This represents the initial date/time from which CurrentDateTime is calculated.
+    /// Gets or sets the date and time <see cref="CurrentDateTime"/> counts from. Setting it replaces a restored
+    /// date, and the new date counts from when the clock started.
     /// </summary>
     DateTimeOffset StartTime { get; set; }
 
     /// <summary>
-    /// Gets the current date and time, calculated as StartTime + TimeSpan.FromMilliseconds(ElapsedTimeMs).
+    /// Gets the current date and time: StartTime plus the time elapsed since the clock started. After a restore,
+    /// it is the date and time of the capture plus the time elapsed since the restore.
     /// </summary>
     DateTimeOffset CurrentDateTime { get; }
+
+    /// <summary>
+    /// Checks that this clock can restore a state, and changes nothing.
+    /// </summary>
+    /// <param name="state">State to check.</param>
+    /// <exception cref="InvalidOperationException">
+    /// The state comes from a clock with another number of units per second, or only one of the clocks has jitter.
+    /// </exception>
+    void EnsureCanRestore(EmulatedClockState state);
 
     /// <summary>
     /// Gets a value indicating whether the clock is currently paused or has been disposed.

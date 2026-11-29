@@ -2,12 +2,14 @@ namespace Spice86.Tests.Emulator.Devices;
 
 using FluentAssertions;
 
+using Spice86.Core.Emulator.Devices.Cmos;
 using Spice86.Core.Emulator.Devices.ExternalInput;
 using Spice86.Core.Emulator.Devices.Timer;
 using Spice86.Core.Emulator.InterruptHandlers.Dos.Ems;
 using Spice86.Core.Emulator.InterruptHandlers.Dos.Xms;
 using Spice86.Core.Emulator.InterruptHandlers.Input.Mouse;
 using Spice86.Core.Emulator.VM;
+using Spice86.Core.Emulator.VM.Clock;
 
 using Xunit;
 
@@ -26,6 +28,9 @@ public sealed class MachineDeviceStateTests {
     private const byte EnableA20 = 0xDF;
     private const byte QueryA20Status = 2;
     private const byte AllocateExtendedMemoryBlock = 0x09;
+
+    // 1234h PIT ticks last 3.9 ms. The clock runs at 333333 cycles per second, so 1000 cycles last 3 ms.
+    private const int CyclesBeforeTheTimerTick = 1000;
 
     [Fact]
     public void RestoreAfterChangesThroughPortsGivesTheCapturedDeviceState() {
@@ -96,6 +101,7 @@ public sealed class MachineDeviceStateTests {
         none.A20Gate.Should().BeNull();
         none.Xms.Should().BeNull();
         none.Ems.Should().BeNull();
+        none.Clock.Should().BeNull();
     }
 
     [Fact]
@@ -139,6 +145,85 @@ public sealed class MachineDeviceStateTests {
         captured.Xms.Should().NotBeNull();
         restore.Should().Throw<InvalidOperationException>();
     }
+
+    [Fact]
+    public void RestoreOfAStateFromAClockWithAnotherSpeedThrowsAndChangesNoDevice() {
+        // Arrange
+        using Spice86Creator creator = new("externalint");
+        using Spice86DependencyInjection dependencyInjection = creator.Create();
+        Machine machine = dependencyInjection.Machine;
+        bool a20AtCapture = IsA20Enabled(machine);
+        MachineDeviceState captured = machine.CaptureDeviceState();
+        EmulatedClockState clock = captured.Clock ?? throw new InvalidOperationException("No clock state.");
+        MachineDeviceState otherSpeed = captured with {
+            Clock = clock with { UnitsPerSecond = clock.UnitsPerSecond + 1 }
+        };
+        machine.IoPortDispatcher.WriteByte(KeyboardControllerCommandPort, a20AtCapture ? DisableA20 : EnableA20);
+
+        // Act
+        Action restore = () => machine.RestoreDeviceState(otherSpeed);
+
+        // Assert
+        restore.Should().Throw<InvalidOperationException>();
+        IsA20Enabled(machine).Should().Be(!a20AtCapture);
+    }
+
+    [Fact]
+    public void RestoreGivesTheTimeServicesTheirAnswersAfterTheCaptureAndKeepsTheTimerEventOnTime() {
+        // Arrange
+        using Spice86Creator creator = new("externalint", enablePit: true,
+            clockStartTime: new DateTimeOffset(1993, 6, 1, 23, 59, 59, 900, TimeSpan.Zero));
+        using Spice86DependencyInjection dependencyInjection = creator.Create();
+        Machine machine = dependencyInjection.Machine;
+        machine.CpuState.Cycles = 1000;
+        ProgramChannel0(machine);
+        MachineDeviceState captured = machine.CaptureDeviceState();
+        machine.CpuState.Cycles += CyclesBeforeTheTimerTick;
+        TimeAnswers answersAfterCapture = ReadTimeAnswers(machine);
+
+        // Act: 370 ms pass, with timer ticks and midnight, then the state is restored
+        machine.CpuState.Cycles += 123457;
+        machine.EmulationLoopScheduler.ProcessEvents();
+        TimeAnswers answersBeforeRestore = ReadTimeAnswers(machine);
+        machine.RestoreDeviceState(captured);
+        machine.CpuState.Cycles += CyclesBeforeTheTimerTick;
+        machine.EmulationLoopScheduler.ProcessEvents();
+        TimeAnswers answersAfterRestore = ReadTimeAnswers(machine);
+        bool tickedBeforeItsDelay = IsIrq0Requested(machine);
+        machine.CpuState.Cycles += CyclesBeforeTheTimerTick;
+        machine.EmulationLoopScheduler.ProcessEvents();
+
+        // Assert
+        answersBeforeRestore.Should().NotBe(answersAfterCapture);
+        answersAfterRestore.Should().Be(answersAfterCapture);
+        tickedBeforeItsDelay.Should().BeFalse();
+        IsIrq0Requested(machine).Should().BeTrue();
+    }
+
+    private static void ProgramChannel0(Machine machine) {
+        machine.IoPortDispatcher.WriteByte(PitControlPort, Channel0RateGenerator);
+        machine.IoPortDispatcher.WriteByte(PitChannel0Port, 0x34);
+        machine.IoPortDispatcher.WriteByte(PitChannel0Port, 0x12);
+    }
+
+    private static bool IsIrq0Requested(Machine machine) {
+        return (machine.DualPic.CaptureState().Primary.InterruptRequestRegister & 1) != 0;
+    }
+
+    /// <summary>
+    /// Reads the time through INT 21h AH=2Ch, INT 1Ah AH=02h and AH=04h, and the seconds register of the RTC.
+    /// </summary>
+    private static TimeAnswers ReadTimeAnswers(Machine machine) {
+        return new TimeAnswers(machine.Dos.DosInt21Handler.ReadTime(),
+            machine.SystemClockInt1AHandler.ReadTimeFromRTC(), machine.SystemClockInt1AHandler.ReadDateFromRTC(),
+            machine.RealTimeClock.ReadRegister(CmosRegisterAddresses.Seconds));
+    }
+
+    private readonly record struct TimeAnswers(
+        (ushort HourMinute, ushort SecondHundredths) DosTime,
+        (ushort HourMinute, ushort SecondDst, bool Failed) RtcTime,
+        (ushort CenturyYear, ushort MonthDay, bool Failed) RtcDate,
+        byte RtcSeconds);
 
     private static bool IsA20Enabled(Machine machine) {
         return machine.SystemBiosInt15Handler.ToggleA20GateOrGetStatus(QueryA20Status).a20Enabled == 1;
