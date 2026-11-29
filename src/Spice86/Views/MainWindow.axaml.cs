@@ -1,9 +1,11 @@
 
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 using Spice86.Native;
 using Spice86.ViewModels;
@@ -49,7 +51,7 @@ internal partial class MainWindow : Window {
         this.Menu.KeyDown += OnMenuKeyUp;
         this.Menu.GotFocus += OnMenuGotFocus;
         this.CyclesLimitingNumericUpDown.GotFocus += CyclesLimitingNumericUpDown_GotFocus;
-        this.TimeMultiplierNumericUpDown.AddHandler(PointerReleasedEvent, (_, _) => FocusOnVideoBuffer(), RoutingStrategies.Bubble, handledEventsToo: true);
+        this.TimeMultiplierNumericUpDown.AddHandler(PointerReleasedEvent, OnTimeMultiplierPointerReleased, RoutingStrategies.Bubble, handledEventsToo: true);
         this.Loaded += MainWindow_Loaded;
         Deactivated += OnWindowDeactivated;
     }
@@ -294,12 +296,31 @@ internal partial class MainWindow : Window {
     }
 
     protected override void OnKeyUp(KeyEventArgs e) {
+        if (TimeMultiplierNumericUpDown.IsKeyboardFocusWithin) {
+            if (e.Key is Key.Enter or Key.Return or Key.Escape) {
+                // Focus loss commits the typed value. Done on key-up so the game never sees a key-up without its key-down.
+                FocusOnVideoBuffer();
+            }
+            return;
+        }
         FocusOnVideoBuffer();
         (DataContext as MainWindowViewModel)?.Display.OnKeyUp(e);
         e.Handled = true;
     }
 
+    private void OnTimeMultiplierPointerReleased(object? sender, PointerReleasedEventArgs e) {
+        // A spin click sends focus back to the video once the repeat action is over.
+        // A click into the text area keeps focus in the TextBox so the user can type.
+        if (e.Source is Visual visual && (visual is RepeatButton || visual.FindAncestorOfType<RepeatButton>() is not null)) {
+            FocusOnVideoBuffer();
+        }
+    }
+
     protected override void OnKeyDown(KeyEventArgs e) {
+        if (TimeMultiplierNumericUpDown.IsKeyboardFocusWithin) {
+            // The user is editing the time modifier: keys belong to the field, not to the emulator.
+            return;
+        }
         FocusOnVideoBuffer();
         (DataContext as MainWindowViewModel)?.Display.OnKeyDown(e);
         e.Handled = true;
