@@ -831,6 +831,8 @@ interrupt_handler_partial_inputs.pit.spec	program	0	0	3	0	8	15	15	1	2	3	0	0	46	4
 interrupt_handler_partial_inputs.pit.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	8	0	-
 ioports.failport.spec	program	0	0	0	28	4	13	13	8	18	22	0	0	75	6	-
 ioports.failport.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
+irqpending.spec	program	0	0	2	0	11	12	9	2	3	4	0	0	50	3	-
+irqpending.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
 jmpmov.spec	program	0	0	0	1	6	10	10	3	5	3	0	0	36	1	-
 jmpmov.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	8	0	-
 jump1	program	0	0	0	0	1	2	2	0	0	0	0	0	121	1	-
