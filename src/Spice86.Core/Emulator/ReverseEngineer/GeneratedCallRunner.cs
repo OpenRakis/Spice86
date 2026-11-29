@@ -23,6 +23,12 @@ internal sealed class GeneratedCallRunner {
     private readonly Action _exit;
     private readonly Dictionary<(SegmentedAddress ExpectedReturn, Func<int, Action>? Target), DetourBeforeReturn[]> _detoursBeforeReturn = new();
     private readonly HashSet<(SegmentedAddress, SegmentedAddress)> _warnedNestedOverrideCalls = new();
+    private readonly List<InFlightGeneratedCall> _inFlightGeneratedCalls = [];
+
+    private sealed record InFlightGeneratedCall(
+        SegmentedAddress ExpectedReturn,
+        uint ExpectedStackAddress,
+        SegmentedAddress[] RedirectedReturns);
 
     public GeneratedCallRunner(State state, ILogger logger, IFunctionHandlerProvider functionHandlerProvider,
         Func<string, UnrecoverableException> failAsUntested, Action<Func<int, Action>> executeCall, Action exit) {
@@ -32,6 +38,17 @@ internal sealed class GeneratedCallRunner {
         _failAsUntested = failAsUntested;
         _executeCall = executeCall;
         _exit = exit;
+    }
+
+    public T RunWithInFlightGeneratedCall<T>(SegmentedAddress expectedReturn, uint stackBeforeCall,
+        SegmentedAddress[] redirectedReturns, Func<T> action) {
+        InFlightGeneratedCall frame = new(expectedReturn, stackBeforeCall, redirectedReturns);
+        _inFlightGeneratedCalls.Add(frame);
+        try {
+            return action();
+        } finally {
+            _inFlightGeneratedCalls.Remove(frame);
+        }
     }
 
     public void DefineDetoursBeforeReturn(SegmentedAddress expectedReturn, Func<int, Action>?[] callees, params DetourBeforeReturn[] detours) {
@@ -55,21 +72,23 @@ internal sealed class GeneratedCallRunner {
     /// <returns><c>true</c> when the call ended at a redirected return, <c>false</c> at its expected return.</returns>
     public bool RunCall(SegmentedAddress expectedReturn, uint stackBeforeCall, ushort calleeCs,
         Func<int, Action> callee, SegmentedAddress[] redirectedReturns, bool interruptCall, bool observedTransfersOnly) {
-        // CS is set to the callee's segment for the duration of the call: this is the segment the emulated
-        // CPU runs in while inside the callee, so reads of CS (e.g. a "push CS" idiom) observe the right value.
-        // For near calls calleeCs equals the expected return segment so CS is unchanged. IP is set to the expected return
-        // offset as a fallback for the chain below; generated code never reads State.IP mid-call
-        // (CheckExternalEvents takes the offset explicitly), and the callee's return action overwrites CS:IP
-        // with the actual return address before the chain runs.
-        _state.CS = calleeCs;
-        _state.IP = expectedReturn.Offset;
-        ExecuteCallConsumingUnwindTo(callee, expectedReturn, stackBeforeCall, redirectedReturns);
-        Func<int, Action>? detourKey = interruptCall ? null : callee;
-        DetourBeforeReturn[] detours = observedTransfersOnly ? _detoursBeforeReturn.GetValueOrDefault((expectedReturn, detourKey), []) : [];
-        CSharpCallChainCaller caller = new(this, expectedReturn, stackBeforeCall, redirectedReturns,
-            observedTransfersOnly, detours);
-        _functionHandlerProvider.FunctionHandlerInUse.RunOverrideChain(caller, null);
-        return caller.EndedAtRedirectedReturn;
+        return RunWithInFlightGeneratedCall(expectedReturn, stackBeforeCall, redirectedReturns, () => {
+            // CS is set to the callee's segment for the duration of the call: this is the segment the emulated
+            // CPU runs in while inside the callee, so reads of CS (e.g. a "push CS" idiom) observe the right value.
+            // For near calls calleeCs equals the expected return segment so CS is unchanged. IP is set to the expected return
+            // offset as a fallback for the chain below; generated code never reads State.IP mid-call
+            // (CheckExternalEvents takes the offset explicitly), and the callee's return action overwrites CS:IP
+            // with the actual return address before the chain runs.
+            _state.CS = calleeCs;
+            _state.IP = expectedReturn.Offset;
+            ExecuteCallConsumingUnwindTo(callee, expectedReturn, stackBeforeCall, redirectedReturns);
+            Func<int, Action>? detourKey = interruptCall ? null : callee;
+            DetourBeforeReturn[] detours = observedTransfersOnly ? _detoursBeforeReturn.GetValueOrDefault((expectedReturn, detourKey), []) : [];
+            CSharpCallChainCaller caller = new(this, expectedReturn, stackBeforeCall, redirectedReturns,
+                observedTransfersOnly, detours);
+            _functionHandlerProvider.FunctionHandlerInUse.RunOverrideChain(caller, null);
+            return caller.EndedAtRedirectedReturn;
+        });
     }
 
     /// <summary>
@@ -109,6 +128,16 @@ internal sealed class GeneratedCallRunner {
             return true;
         }
         return IsRedirectedReturn(redirectedReturns, target, _state.StackPhysicalAddress, expectedStackAddress);
+    }
+
+    internal bool IsAcceptedByEnclosingFrame(SegmentedAddress target) {
+        for (int index = _inFlightGeneratedCalls.Count - 2; index >= 0; index--) {
+            InFlightGeneratedCall frame = _inFlightGeneratedCalls[index];
+            if (IsAcceptedUnwindTarget(target, frame.ExpectedReturn, frame.ExpectedStackAddress, frame.RedirectedReturns)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>
@@ -180,8 +209,8 @@ internal sealed class GeneratedCallRunner {
             return accepted;
         }
 
-        /// <summary>Strict calls run only detours observed for this call, even if another override
-        /// exists at the current address.</summary>
+        /// <summary>Strict calls run only observed detours. Otherwise, an enclosing call that accepts
+        /// the current address as its return takes precedence over any registered override.</summary>
         public OverrideChainStepResult TryRunAtAddress(SegmentedAddress currentAddress, FunctionInformation? registeredOverride) {
             if (!_observedTransfersOnly) {
                 if (registeredOverride is not { FunctionOverride: { } functionOverride }) {
@@ -201,6 +230,11 @@ internal sealed class GeneratedCallRunner {
             if (detour is { } armed) {
                 RunInsideCall(armed.Entry, armed.Entry.Method.Name);
                 return OverrideChainStepResult.Ran;
+            }
+            if (_runner.IsAcceptedByEnclosingFrame(currentAddress)) {
+                throw new CallStackUnwindException(currentAddress,
+                    $"The call expecting to return to {_expectedReturn} transferred control to {currentAddress}, " +
+                    "which an enclosing generated call accepts as its return.");
             }
             if (registeredOverride is not null) {
                 throw _runner._failAsUntested(
