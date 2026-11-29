@@ -87,7 +87,7 @@ internal sealed class TypedSignatures {
         }
         TypedSignatures signatures = new(byName);
         signatures.RefineSignatures(methods, conventions);
-        if (signatures.ResolveTailCalls(untyped)) {
+        while (signatures.ResolveTailCalls(untyped)) {
             signatures.RefineSignatures(methods, conventions);
         }
         signatures.Untyped = untyped.DistinctBy(method => method.MethodName).ToList();
@@ -95,58 +95,50 @@ internal sealed class TypedSignatures {
         return signatures;
     }
 
-    /// <summary>Confirms or drops every provisional signature <see cref="ExitsAreTyped"/> admitted
-    /// with a tail-call exit: a target must itself be typed with the same outputs in the same order
-    /// (no projection) and the same distance and popped bytes, so <c>return f(args);</c> hands the
-    /// caller's callers exactly the tuple the signature promises; any other target makes the method
-    /// stay untyped. Iterates so confirmed targets can admit their own callers in turn; a signature
-    /// whose targets never resolve (a cycle or a dropped target) is dropped. Returns whether any
-    /// signature was dropped - callers then re-run <see cref="RefineSignatures"/> because a dropped
-    /// target turns calls back to untyped. Every drop is recorded in <paramref name="untyped"/>
-    /// with the target whose signature stayed unconfirmed.</summary>
+    /// <summary>Confirms or drops every signature <see cref="ExitsAreTyped"/> admitted with a
+    /// tail-call exit, against the current refined signatures: a target must itself be typed with
+    /// the same outputs in the same order (no projection) and the same distance and popped bytes,
+    /// so <c>return f(args);</c> hands the caller's callers exactly the tuple the signature
+    /// promises. Confirmation is a fixed point so confirmed targets can admit their own callers in
+    /// turn; a signature whose targets never resolve (a cycle or a dropped target) is dropped.
+    /// The target list stays on a confirmed signature because a later refinement can change the
+    /// outputs on either side. Returns whether any signature was dropped - callers then re-run
+    /// <see cref="RefineSignatures"/> because a dropped target turns calls back to untyped. Every
+    /// drop is recorded in <paramref name="untyped"/> with the target whose signature stayed
+    /// unconfirmed.</summary>
     private bool ResolveTailCalls(List<UntypedMethod> untyped) {
-        bool dropped = false;
-        while (true) {
-            bool progress = false;
-            foreach ((string name, TypedSignature signature) in _byMethodName.ToList()) {
-                if (signature.TailCallTargets is not { } targets) {
-                    continue;
-                }
-                bool allConfirmed = true;
-                string? failedTarget = null;
-                foreach (string target in targets) {
-                    if (!_byMethodName.TryGetValue(target, out TypedSignature? targetSignature)
-                            || !SameOutputsAndReturn(signature, targetSignature)) {
-                        failedTarget = target;
-                        break;
-                    }
-                    if (targetSignature.TailCallTargets is not null) {
-                        allConfirmed = false;
-                    }
-                }
-                if (failedTarget is not null) {
-                    _byMethodName.Remove(name);
-                    untyped.Add(new UntypedMethod(name, UntypedReason.TailCallTargetUntyped,
-                        failedTarget));
-                    dropped = progress = true;
-                } else if (allConfirmed) {
-                    signature.TailCallTargets = null;
+        HashSet<string> confirmed = [];
+        bool progress = true;
+        while (progress) {
+            progress = false;
+            foreach ((string name, TypedSignature signature) in _byMethodName) {
+                if (signature.TailCallTargets is not null && !confirmed.Contains(name)
+                        && FirstUnconfirmedTarget(signature, confirmed) is null) {
+                    confirmed.Add(name);
                     progress = true;
                 }
             }
-            if (!progress) {
-                break;
-            }
         }
-        foreach ((string name, TypedSignature signature) in _byMethodName.ToList()) {
-            if (signature.TailCallTargets is { } targets) {
-                _byMethodName.Remove(name);
-                untyped.Add(new UntypedMethod(name, UntypedReason.TailCallTargetUntyped, targets[0]));
-                dropped = true;
-            }
+        List<UntypedMethod> drops = _byMethodName
+            .Where(entry => entry.Value.TailCallTargets is not null && !confirmed.Contains(entry.Key))
+            .Select(entry => new UntypedMethod(entry.Key, UntypedReason.TailCallTargetUntyped,
+                FirstUnconfirmedTarget(entry.Value, confirmed)))
+            .ToList();
+        foreach (UntypedMethod drop in drops) {
+            _byMethodName.Remove(drop.MethodName);
         }
-        return dropped;
+        untyped.AddRange(drops);
+        return drops.Count > 0;
     }
+
+    /// <summary>The first tail-call target of <paramref name="signature"/> that is untyped, has
+    /// other outputs or return shape, or still has unconfirmed tail calls of its own; <c>null</c>
+    /// when every target is confirmed.</summary>
+    private string? FirstUnconfirmedTarget(TypedSignature signature, HashSet<string> confirmed) =>
+        signature.TailCallTargets?.FirstOrDefault(target =>
+            !_byMethodName.TryGetValue(target, out TypedSignature? targetSignature)
+            || !SameOutputsAndReturn(signature, targetSignature)
+            || targetSignature.TailCallTargets is not null && !confirmed.Contains(target));
 
     private static bool SameOutputsAndReturn(TypedSignature caller, TypedSignature callee) =>
         caller.Outputs.Count == callee.Outputs.Count
