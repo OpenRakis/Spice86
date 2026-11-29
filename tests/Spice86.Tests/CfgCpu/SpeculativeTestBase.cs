@@ -32,6 +32,7 @@ public abstract class SpeculativeTestBase : IDisposable {
     private const byte Nop = 0x90;
 
     protected readonly Memory Memory;
+    protected readonly WatchedPointerCells WatchedCells;
     protected readonly AddressReadWriteBreakpoints MemoryBreakpoints;
     protected readonly State State;
     protected readonly InstructionParser Parser;
@@ -51,6 +52,7 @@ public abstract class SpeculativeTestBase : IDisposable {
         IdAllocator = new SequentialIdAllocator();
         MemoryBreakpoints = new AddressReadWriteBreakpoints();
         Memory = new Memory(MemoryBreakpoints, new Ram(0x100000), new A20Gate(), new RealModeMmu8086(), false);
+        WatchedCells = new WatchedPointerCells(Memory, MemoryBreakpoints);
         State = new State(CpuModel.INTEL_80286);
         Parser = new InstructionParser(Memory, State, IdAllocator);
         ReplacerRegistry = new InstructionReplacerRegistry();
@@ -66,7 +68,7 @@ public abstract class SpeculativeTestBase : IDisposable {
 
     protected SpeculativeExplorer CreateExplorer() =>
         new(ReplacerRegistry, Memory, Parser, NodeIndex, NodeLinker, ChangedMemoryMap, InstalledInterrupts, InterruptVectors, Catalogue,
-            new WatchedPointerCells(Memory, MemoryBreakpoints), State, LoggerService);
+            WatchedCells, State, LoggerService);
 
     protected CfgInstruction CreateSpeculativeNode(SegmentedAddress address) {
         uint physAddr = MemoryUtils.ToPhysicalAddress(address.Segment, address.Offset);

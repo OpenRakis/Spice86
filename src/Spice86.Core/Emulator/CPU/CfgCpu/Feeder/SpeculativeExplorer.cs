@@ -112,6 +112,7 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
     private readonly HashSet<(CfgInstruction Site, CfgInstruction Anchor)> _anchorSitePairs = new();
     private readonly Dictionary<CfgInstruction, ushort> _anchorKnownUnion = new();
     private readonly HashSet<(uint Start, int Size, CfgInstruction Site)> _watchedSiteCells = new();
+    private readonly Dictionary<TableDependent, ushort> _evaluatedTableSegments = new();
     private int _refusedAnchorSiteForms;
 
     /// <summary>One evaluation a site registered on its anchor asks to run at each anchor
@@ -220,6 +221,10 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         }
         _cappedSites.Remove(instruction);
         _watchedSiteCells.RemoveWhere(cell => ReferenceEquals(cell.Site, instruction));
+        foreach (TableDependent dependent in _evaluatedTableSegments.Keys
+            .Where(key => ReferenceEquals(key.Site, instruction)).ToList()) {
+            _evaluatedTableSegments.Remove(dependent);
+        }
         _pending.Remove(instruction);
         foreach ((CfgInstruction trigger, List<DiscoveryCandidate> pending) in _pending.ToList()) {
             pending.RemoveAll(candidate => ReferenceEquals(candidate.Predecessor, instruction));
@@ -704,6 +709,9 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         }
     }
 
+    private bool IsPendingPredecessorUsable(CfgInstruction? predecessor) =>
+        predecessor is null || _nodeIndex.Contains(predecessor);
+
     /// <summary>
     /// Re-runs the candidates kept pending on <paramref name="trigger"/> because their target bytes
     /// were not trusted. Still-untrusted candidates stay pending; decoded, converged, invalid or
@@ -717,7 +725,7 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         pending.Clear();
         Queue<ExploreItem> worklist = new();
         foreach (DiscoveryCandidate candidate in retry) {
-            if (candidate.Predecessor is { IsLive: false }) {
+            if (!IsPendingPredecessorUsable(candidate.Predecessor)) {
                 continue;
             }
             worklist.Enqueue(new ExploreItem(candidate.Target, candidate.Predecessor,
@@ -1049,7 +1057,7 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
             if (IsDataSource(item.Source) && !BytesHoldLoadedValue(candidate)) {
                 // The target bytes may be garbage the program has not loaded or decompressed yet;
                 // keep the candidate pending on its trigger instead of decoding or poisoning.
-                if (item.Trigger is not null && item.Predecessor is not { IsLive: false }) {
+                if (item.Trigger is not null && IsPendingPredecessorUsable(item.Predecessor)) {
                     AddPending(item.Trigger, new DiscoveryCandidate(item.Target, item.Predecessor, item.EdgeType, item.Source));
                 }
                 continue;
@@ -1376,6 +1384,9 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
     /// </summary>
     private void EvaluateTableDependent(CfgInstruction anchor, TableDependent dependent) {
         ushort segment = _state.SegmentRegisters.UInt16[(uint)dependent.SegmentRegisterIndex];
+        if (_evaluatedTableSegments.TryGetValue(dependent, out ushort last) && last == segment) {
+            return;
+        }
         HashSet<ushort> entries = new();
         for (int i = 0; i <= dependent.Bound; i++) {
             uint offset = (uint)(dependent.BaseOffset + dependent.Step * i);
@@ -1387,6 +1398,7 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
             }
             entries.Add(entry);
         }
+        _evaluatedTableSegments[dependent] = segment;
         foreach (ushort entry in entries) {
             SubmitAnchorCandidate(anchor, dependent,
                 new SegmentedAddress(dependent.Site.Address.Segment, entry), ExploreSource.TableEntry);

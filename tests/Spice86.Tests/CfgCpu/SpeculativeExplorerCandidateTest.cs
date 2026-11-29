@@ -270,6 +270,66 @@ public sealed class SpeculativeExplorerCandidateTest : SpeculativeTestBase {
     }
 
     [Fact]
+    public void TableDependentReadsItsTableOncePerSegmentValue() {
+        // Arrange: nop; cmp bx,3; ja ret; shl bx,1; jmp word [cs:bx+0100h]; ret.
+        byte[] code = [
+            0x90,
+            0x83, 0xFB, 0x03,
+            0x77, 0x07,
+            0xD1, 0xE3,
+            0x2E, 0xFF, 0xA7, 0x00, 0x01,
+            0xC3
+        ];
+        uint codePhysical = MemoryUtils.ToPhysicalAddress(0x200, 0x10);
+        for (int i = 0; i < code.Length; i++) {
+            Memory.UInt8[codePhysical + (uint)i] = code[i];
+        }
+        SegmentedAddress[] targets = [
+            new(0x200, 0x50), new(0x200, 0x51), new(0x200, 0x52), new(0x200, 0x53),
+            new(0x200, 0x54)
+        ];
+        foreach (SegmentedAddress target in targets) {
+            WriteRet(target);
+        }
+        uint tablePhysical = MemoryUtils.ToPhysicalAddress(0x200, 0x100);
+        for (int i = 0; i < 4; i++) {
+            Memory.UInt16[tablePhysical + (uint)(2 * i)] = targets[i].Offset;
+        }
+        RegisterImage();
+        CfgInstruction anchor = Parser.ParseInstructionAt(new SegmentedAddress(0x200, 0x10));
+        NodeIndex.Insert(anchor);
+        State.CS = 0x200;
+
+        // Act: the bounded-table walk reads the four entries once.
+        _explorer.ExploreFrom(anchor);
+        _explorer.EvaluateAnchorDependents(anchor);
+
+        // Assert: the encoding reaches the indirect site and the table's four targets.
+        NodeIndex.HasAddress(new SegmentedAddress(0x200, 0x18)).Should().BeTrue(
+            "the manually encoded indirect jump is the table site");
+        foreach (SegmentedAddress target in targets.Take(4)) {
+            NodeIndex.HasAddress(target).Should().BeTrue();
+        }
+
+        // Act: entry 0 changes without firing its write breakpoint, then the anchor fires again.
+        Memory.SneakilyWrite(tablePhysical, (byte)targets[4].Offset);
+        Memory.SneakilyWrite(tablePhysical + 1, 0);
+        _explorer.EvaluateAnchorDependents(anchor);
+
+        // Assert: the unchanged segment value does not justify reading the table again.
+        NodeIndex.HasAddress(targets[4]).Should().BeFalse(
+            "an unchanged segment value reuses the table entries already read");
+
+        // Act: a real write fires the cell watch and the queued evaluation submits the new value.
+        Memory.UInt16[tablePhysical] = targets[4].Offset;
+        WatchedCells.EvaluateQueued(anchor);
+
+        // Assert
+        NodeIndex.HasAddress(targets[4]).Should().BeTrue(
+            "a watched table write still explores the new entry");
+    }
+
+    [Fact]
     public void SweptAnchorSiteStopsProposingTargets() {
         // Arrange: NOP anchor at 0x200:0x10 falls through to a speculative `jmp bx` at 0x11.
         // The anchor does not write BX, so the site registers a dependent on it.
