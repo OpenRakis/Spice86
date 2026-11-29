@@ -26,6 +26,18 @@ internal enum CallDistance {
     Interrupt
 }
 
+/// <summary>The callee a proof is waiting on, with the distance of the call that needs it.</summary>
+internal readonly record struct BlockedOn(SegmentedAddress Callee, CallDistance Distance);
+
+internal static class CallDistanceFacts {
+    /// <summary>The call/return distance of a call or int node.</summary>
+    public static CallDistance SiteDistance(CfgInstruction callNode) => callNode.ExecutionAst switch {
+        CallFarNode => CallDistance.Far,
+        InterruptCallNode => CallDistance.Interrupt,
+        _ => CallDistance.Near
+    };
+}
+
 /// <summary>
 /// Proves that a never-called callee entry returns by walking its already-decoded speculative
 /// subgraph: every path must end in a return of one uniform <see cref="CallDistance"/> with the
@@ -66,7 +78,7 @@ internal sealed class CalleeReturnScanner {
     /// <c>indirect transfer</c>, <c>over 512 nodes</c>; an incomplete scan names the missing
     /// address in its reason, for example <c>missing node at 017E:1234</c>.</summary>
     public sealed record ScanResult(Outcome Outcome, SegmentedAddress? At, string? Reason,
-        SegmentedAddress? BlockedOn = null);
+        BlockedOn? BlockedOn = null);
 
     private readonly CfgNodeIndex _nodeIndex;
 
@@ -110,7 +122,7 @@ internal sealed class CalleeReturnScanner {
                 refusal = null;
                 return true;
             },
-            out SegmentedAddress? failureAt, out string? failureReason, out SegmentedAddress? blockedOn);
+            out SegmentedAddress? failureAt, out string? failureReason, out BlockedOn? blockedOn);
         if (status == WalkStatus.Incomplete) {
             return new ScanResult(Outcome.Incomplete, null, failureReason);
         }
@@ -208,7 +220,7 @@ internal sealed class CalleeReturnScanner {
         ReturnReached<TState> returnReached,
         out SegmentedAddress? failureAt,
         out string? failureReason,
-        out SegmentedAddress? blockedOn) where TState : notnull {
+        out BlockedOn? blockedOn) where TState : notnull {
         failureAt = null;
         failureReason = null;
         blockedOn = null;
@@ -237,7 +249,7 @@ internal sealed class CalleeReturnScanner {
             FlowKind flow = ClassifyFlow(node, callMayReturn, targetMayReturn,
                 out CallDistance end, out SegmentedAddress? continuation,
                 out List<SegmentedAddress>? successors, out string? refusalReason,
-                out SegmentedAddress? flowBlockedOn);
+                out BlockedOn? flowBlockedOn);
             if (flow == FlowKind.Refuse) {
                 failureAt = node.Address;
                 failureReason = refusalReason;
@@ -314,7 +326,7 @@ internal sealed class CalleeReturnScanner {
         Func<CfgInstruction, SegmentedAddress, bool> targetMayReturn,
         out CallDistance end, out SegmentedAddress? continuation,
         out List<SegmentedAddress>? successors, out string? refusalReason,
-        out SegmentedAddress? blockedOn) {
+        out BlockedOn? blockedOn) {
         end = default;
         continuation = null;
         successors = null;
@@ -356,7 +368,7 @@ internal sealed class CalleeReturnScanner {
             if (node.StaticSuccessorAddresses.Count > 0) {
                 if (!callMayReturn(node)) {
                     refusalReason = "call to a callee not known to return";
-                    blockedOn = node.StaticSuccessorAddresses[0];
+                    blockedOn = new BlockedOn(node.StaticSuccessorAddresses[0], CallDistanceFacts.SiteDistance(node));
                     return FlowKind.Refuse;
                 }
                 continuation = node.NextInMemoryAddress32.ToSegmentedAddress();
@@ -370,7 +382,7 @@ internal sealed class CalleeReturnScanner {
             foreach (SegmentedAddress target in callTargets) {
                 if (!targetMayReturn(node, target)) {
                     refusalReason = "call to a callee not known to return";
-                    blockedOn = target;
+                    blockedOn = new BlockedOn(target, CallDistanceFacts.SiteDistance(node));
                     return FlowKind.Refuse;
                 }
             }
