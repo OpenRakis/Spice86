@@ -381,13 +381,13 @@ internal sealed class CalleeReturnScanner {
         if (!ApplyStatement(node.ExecutionAst!, false, ref pushed, ref frame, ref spAccounted, ref opensFrame, out refusal)) {
             return false;
         }
-        ushort writes = RegisterWriteSet.MayWrite(node);
+        ushort writes = RegisterWriteSet.MayWrite(node, out IVisitableAstNode? unhandled);
         if (!opensFrame && (writes & (ushort)RegisterBits.Bp) != 0) {
             // Any BP write but mov bp,sp (pop bp, popa, mov bp,ax, ...) leaves the frame unknown.
             frame = null;
         }
         if (!spAccounted && (writes & (ushort)RegisterBits.Sp) != 0) {
-            refusal = "SP write";
+            refusal = unhandled is null ? "SP write" : $"unknown statement {unhandled.GetType().Name}";
             return false;
         }
         return true;
