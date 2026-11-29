@@ -1105,6 +1105,17 @@ internal static class AsmFixtureCatalog {
                     result.Memory.UInt16[0x2000, 0x602].Should().Be(0x2000, $"{binName}: start sets SS to 0x2000");
                     result.Memory.UInt16[0x2000, 0x600].Should().Be(0x1000, $"{binName}: the stack is balanced at the end");
                 });
+            case "cc_tail_call_refinement":
+                return ResultFixture(new AsmRunSettings { BinName = binName, MaxCycles = 10000 }, result => {
+                    result.Memory.UInt16[0x2000, 0x40].Should().Be(0x1234,
+                        $"{binName}: the interrupt handler copies BX into AX");
+                    result.Memory.UInt16[0x2000, 0x42].Should().Be(0x1234,
+                        $"{binName}: dropped_tail sets BX before tail-jumping to the int method");
+                    result.Memory.UInt16[0x2000, 0x600].Should().Be(0x1000,
+                        $"{binName}: the stack is balanced at the end");
+                    result.Memory.UInt16[0x2000, 0x602].Should().Be(0x2000,
+                        $"{binName}: start sets SS to 0x2000");
+                });
             case "cc_untyped_call_passthrough":
                 return ResultFixture(new AsmRunSettings { BinName = binName, MaxCycles = 10000 }, result => {
                     result.Memory.UInt16[0x2000, 0x40].Should().Be(0x000C,
