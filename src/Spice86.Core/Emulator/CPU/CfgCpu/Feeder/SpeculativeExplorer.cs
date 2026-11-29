@@ -23,6 +23,9 @@ using Spice86.Shared.Emulator.Memory;
 
 using System.Linq;
 
+/// <summary>The discovery report written at dump time, with the counts its log line reports.</summary>
+internal sealed record SpeculativeDiscoveryReport(string Text, int Roots, int PendingCalls, int IndirectSites);
+
 /// <summary>
 /// Performs static recursive-descent exploration of the CFG along statically-knowable successor
 /// edges, starting from a freshly observed instruction. All nodes created here are marked
@@ -88,8 +91,7 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
     private readonly State _state;
     private readonly SwitchTableRecognizer _tableRecognizer;
     private readonly NodeToString _nodeToString = new(AsmRenderingConfig.CreateSpice86Style());
-    private readonly HashSet<SegmentedAddress> _recordArrayLoggedSites = [];
-    private readonly HashSet<SegmentedAddress> _proofLoggedCallees = [];
+    private readonly Dictionary<SegmentedAddress, string> _recordArrayReportLines = new();
     private readonly Dictionary<SegmentedAddress, CalleeReturnScanner.ScanResult> _lastProofResult = new();
     private readonly InstructionParser _instructionParser;
     private readonly CfgNodeIndex _nodeIndex;
@@ -141,6 +143,8 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
     /// call with the registers the callee does not write.</summary>
     private sealed record PendingCallSite(CfgInstruction Call,
         List<(ushort KnownBeforeCall, CfgInstruction Anchor)> Anchors);
+
+    private sealed record ReportRootKey(SegmentedAddress? Root, string? CycleText, SegmentedAddress SortAddress);
 
     private readonly Dictionary<SegmentedAddress, List<PendingCallSite>> _pendingCallSites = new();
     private readonly HashSet<CfgInstruction> _cappedSites = [];
@@ -242,7 +246,7 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         // The registry calls the index before the explorer, so the address test runs after the
         // node's own removal: an address with no node left loses its callee proof state.
         if (!_nodeIndex.HasAddress(instruction.Address)) {
-                _provedReturnKind.Remove(instruction.Address);
+            _provedReturnKind.Remove(instruction.Address);
             _refusedCalleeProof.Remove(instruction.Address);
             _incompleteCalleeProof.Remove(instruction.Address);
             _blockedCalleeProof.Remove(instruction.Address);
@@ -252,8 +256,7 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
                 }
             }
             _requestedCalleeProofs.Remove(instruction.Address);
-            _proofLoggedCallees.Remove(instruction.Address);
-            _recordArrayLoggedSites.Remove(instruction.Address);
+            _recordArrayReportLines.Remove(instruction.Address);
             _lastProofResult.Remove(instruction.Address);
         }
     }
@@ -416,17 +419,13 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
             }
             // Not a bounded table: maybe an index into an array of records a search loop walked.
             // Diagnostics are filled only while the site has no failure line yet, and the line is
-            // written only the first time the site fails; a site that succeeds never logs.
-            bool alreadyLogged = _recordArrayLoggedSites.Contains(transfer.Address);
-            RecordArrayRecognizer.WalkDiagnostics? diagnostics =
-                !alreadyLogged && _loggerService.IsEnabled(LogLevel.Information) ? new() : null;
+            // stored only the first time the site fails; a site that succeeds never reports one.
+            bool alreadyLogged = _recordArrayReportLines.ContainsKey(transfer.Address);
+            RecordArrayRecognizer.WalkDiagnostics? diagnostics = !alreadyLogged ? new() : null;
             RecordArrayRecognizer.RecordArrayShape? shape =
                 _recordArrayRecognizer.Recognize(transfer, diagnostics);
-            if (shape is null && !alreadyLogged) {
-                _recordArrayLoggedSites.Add(transfer.Address);
-                if (diagnostics is not null) {
-                    LogRecordArrayWalk(transfer, diagnostics, switchResult);
-                }
+            if (shape is null && !alreadyLogged && diagnostics is not null) {
+                _recordArrayReportLines[transfer.Address] = RenderRecordArrayWalk(transfer, diagnostics, switchResult);
             }
             if (shape is not null) {
                 EvaluateRecordArray(transfer, shape, transfer);
@@ -490,7 +489,7 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
     /// with the instruction rendered, the uncrossed calls, and the step the switch-table
     /// recognizer refused at. Emitted only the first time the site fails, so the volume is
     /// bounded at one line per failing site.</summary>
-    private void LogRecordArrayWalk(CfgInstruction site,
+    private string RenderRecordArrayWalk(CfgInstruction site,
         RecordArrayRecognizer.WalkDiagnostics diagnostics, SwitchTableRecognizer.SwitchResult switchResult) {
         string tracks = diagnostics.TrackedRegisterIndex >= 0
             ? $", tracks {RegisterName(diagnostics.TrackedRegisterIndex)}"
@@ -503,11 +502,7 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         string switchRefusal = switchResult.StopStep is { } step
             ? $"at {step.Address} {RenderInstruction(step.Address)} ({switchResult.StopReason})"
             : $"({switchResult.StopReason})";
-        _loggerService.LogInformation(
-            "Record array at {Address} ({Transfer}{Tracks}): no lists, {Visits} nodes visited, {Paths} paths used, {Truncated} truncated at {Max}; stops: {Stops}; uncrossed calls {Calls}; switch refused {SwitchRefusal}",
-            site.Address, _nodeToString.ToAssemblyString(site), tracks, diagnostics.NodeVisits,
-            diagnostics.PathsUsed, diagnostics.PathsTruncated,
-            RecordArrayRecognizer.MaxPaths, stops, calls, switchRefusal);
+        return $"Record array at {site.Address} ({_nodeToString.ToAssemblyString(site)}{tracks}): no lists, {diagnostics.NodeVisits} nodes visited, {diagnostics.PathsUsed} paths used, {diagnostics.PathsTruncated} truncated at {RecordArrayRecognizer.MaxPaths}; stops: {stops}; uncrossed calls {calls}; switch refused {switchRefusal}";
     }
 
     private string RenderStops(RecordArrayRecognizer.WalkDiagnostics diagnostics) {
@@ -749,7 +744,6 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         foreach (CfgInstruction trigger in _pending.Keys.ToList()) {
             RetryPending(trigger);
         }
-        LogPendingCalleesSummary();
     }
 
     private void TryEnqueueCandidate(CfgInstruction? trigger, DiscoveryCandidate candidate, Queue<ExploreItem> worklist) {
@@ -1618,13 +1612,6 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         _ => CallDistance.Near
     };
 
-    /// <summary>
-    /// Runs the callee-return scan on every callee that still has pending call sites and is not
-    /// already proven or refused. Called only when the outermost <see cref="Drain"/> completes;
-    /// a callee refused because its subgraph was incomplete is rescanned only after a drain
-    /// inserted nodes. A proof drains the pending sites of the matching distance, which may
-    /// insert nodes and let further callees prove in the same round.
-    /// </summary>
     /// <summary>Whether the callee at <paramref name="entry"/> is known to return with its own
     /// stack balanced: observed return evidence, or a proof the evidence has not disproved
     /// since. Passed to <see cref="CalleeWriteScanner"/> at construction so the SP rule reads
@@ -1633,6 +1620,13 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         _calleeReturnEvidence.IsKnownToReturn(entry)
         || (_provedReturnKind.ContainsKey(entry) && !_calleeReturnEvidence.IsDisproved(entry));
 
+    /// <summary>
+    /// Runs the callee-return scan on every callee that still has pending call sites or was
+    /// requested as the blocker of another proof. Called only when the outermost
+    /// <see cref="Drain"/> completes. A blocked callee is rescanned once its blocker is known
+    /// to return; a proof drains the pending sites of the matching distance, which may insert
+    /// nodes and let further callees prove in the same round.
+    /// </summary>
     private void ScanPendingCallCallees() {
         if (_pendingCallSites.Count == 0 && _requestedCalleeProofs.Count == 0) {
             return;
@@ -1688,9 +1682,6 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
                         }
                         break;
                 }
-                if (result.Outcome is CalleeReturnScanner.Outcome.Refused or CalleeReturnScanner.Outcome.Incomplete) {
-                    LogCalleeNotProven(callee, result);
-                }
             }
             _drainInserted = false;
         }
@@ -1711,19 +1702,99 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         return IsProvenFor(blocker, sites[0].Call);
     }
 
-    /// <summary>The one not-proven line a callee ever gets: where and why the scan stopped, and
-    /// the call sites waiting on it. The first not-proven outcome logs even when it is
-    /// Incomplete: a later Refused does not log again, and the dump summary shows the last
-    /// result.</summary>
-    private void LogCalleeNotProven(SegmentedAddress callee, CalleeReturnScanner.ScanResult result) {
-        if (!_proofLoggedCallees.Add(callee) || !_loggerService.IsEnabled(LogLevel.Information)) {
-            return;
+    /// <summary>Builds the dump-time report of callees whose pending calls remain blocked and
+    /// indirect sites whose backward walk found no table.</summary>
+    internal SpeculativeDiscoveryReport CreateDiscoveryReport() {
+        HashSet<SegmentedAddress> allCallees = new(_pendingCallSites.Keys);
+        allCallees.UnionWith(_blockedCalleeProof.Keys);
+        allCallees.UnionWith(_blockedCalleeProof.Values);
+        Dictionary<SegmentedAddress, ReportRootKey> assignments = new();
+        Dictionary<(ReportRootKey Key, SegmentedAddress Callee), int> depths = new();
+        foreach (SegmentedAddress start in allCallees) {
+            List<SegmentedAddress> chain = [start];
+            SegmentedAddress current = start;
+            List<SegmentedAddress>? cycle = null;
+            while (_blockedCalleeProof.TryGetValue(current, out SegmentedAddress blocker)) {
+                int cycleStart = chain.IndexOf(blocker);
+                if (cycleStart >= 0) {
+                    cycle = CanonicalCycle(chain.Skip(cycleStart).ToList());
+                    break;
+                }
+                chain.Add(blocker);
+                current = blocker;
+            }
+            ReportRootKey key = cycle is null
+                ? new ReportRootKey(chain[^1], null, chain[^1])
+                : new ReportRootKey(null, RenderCycle(cycle), cycle[0]);
+            for (int i = 0; i < chain.Count; i++) {
+                assignments[chain[i]] = key;
+                int depth = cycle is null ? chain.Count - 1 - i : i;
+                depths[(key, chain[i])] = depth;
+            }
         }
-        _loggerService.LogInformation("Callee {Address} not proven to return: {OutcomePart}; pending calls {Sites}",
-            callee, DescribeProofResult(result), DescribePendingSites(callee));
+
+        List<(ReportRootKey Key, List<SegmentedAddress> Members, int PendingCount)> groups = assignments
+            .GroupBy(pair => pair.Value, pair => pair.Key)
+            .Select(group => {
+                List<SegmentedAddress> members = group.Distinct()
+                    .OrderBy(callee => depths[(group.Key, callee)])
+                    .ThenBy(callee => callee)
+                    .ToList();
+                int pendingCount = members.Sum(callee =>
+                    _pendingCallSites.TryGetValue(callee, out List<PendingCallSite>? sites) ? sites.Count : 0);
+                return (Key: group.Key, Members: members, PendingCount: pendingCount);
+            })
+            .Where(group => group.PendingCount > 0)
+            .OrderByDescending(group => group.PendingCount)
+            .ThenBy(group => group.Key.SortAddress)
+            .ToList();
+
+        List<string> lines = ["Callees not proven to return"];
+        foreach ((ReportRootKey key, List<SegmentedAddress> members, int pendingCount) in groups) {
+            string rootDescription = key.CycleText is { } cycleText
+                ? $"cycle {cycleText}"
+                : $"{key.Root!.Value}: {DescribeRootResult(key.Root!.Value)}";
+            lines.Add($"Root {rootDescription}; blocks {pendingCount} pending calls");
+            foreach (SegmentedAddress callee in members) {
+                string blocked = _blockedCalleeProof.TryGetValue(callee, out SegmentedAddress blocker)
+                    ? $" blocked by {blocker}"
+                    : "";
+                lines.Add($"  {callee}{blocked}; pending calls {DescribePendingSites(callee)}");
+            }
+        }
+        lines.Add("");
+        lines.Add("Indirect sites without a table");
+        foreach ((SegmentedAddress site, string text) in _recordArrayReportLines.OrderBy(pair => pair.Key)) {
+            lines.Add(text);
+        }
+        int pendingCalls = groups.Sum(group => group.PendingCount);
+        return new SpeculativeDiscoveryReport(string.Join('\n', lines) + '\n',
+            groups.Count, pendingCalls, _recordArrayReportLines.Count);
     }
 
+    private static List<SegmentedAddress> CanonicalCycle(List<SegmentedAddress> cycle) {
+        int minimum = 0;
+        for (int i = 1; i < cycle.Count; i++) {
+            if (cycle[i] < cycle[minimum]) {
+                minimum = i;
+            }
+        }
+        return cycle.Skip(minimum).Concat(cycle.Take(minimum)).ToList();
+    }
+
+    private static string RenderCycle(List<SegmentedAddress> cycle) =>
+        string.Join(" -> ", cycle.Select(address => address.ToString())) + " -> " + cycle[0];
+
+    private string DescribeRootResult(SegmentedAddress callee) =>
+        _lastProofResult.TryGetValue(callee, out CalleeReturnScanner.ScanResult? result)
+            ? DescribeProofResult(result)
+            : "never scanned";
+
     private string DescribeProofResult(CalleeReturnScanner.ScanResult result) {
+        if (result.Outcome is CalleeReturnScanner.Outcome.Near or CalleeReturnScanner.Outcome.Far
+            or CalleeReturnScanner.Outcome.Interrupt) {
+            return $"proven ({result.Outcome})";
+        }
         string instruction = result.At is { } at ? RenderInstruction(at) : "";
         string atPart = result.At is { } atAddress
             ? $" at {atAddress}{(instruction.Length > 0 ? $" {instruction}" : "")}"
@@ -1736,22 +1807,6 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         !_pendingCallSites.TryGetValue(callee, out List<PendingCallSite>? sites)
             ? "-"
             : string.Join(", ", sites.Select(site => site.Call.Address.ToString()));
-
-    /// <summary>Dump-time summary: one line per callee that still has pending call sites, with
-    /// its last scan result. These are exactly the calls that become
-    /// <c>Untested return from call</c> in generated code.</summary>
-    private void LogPendingCalleesSummary() {
-        if (_pendingCallSites.Count == 0 || !_loggerService.IsEnabled(LogLevel.Information)) {
-            return;
-        }
-        foreach ((SegmentedAddress callee, List<PendingCallSite> sites) in _pendingCallSites) {
-            string resultPart = _lastProofResult.TryGetValue(callee, out CalleeReturnScanner.ScanResult? result)
-                ? DescribeProofResult(result)
-                : "never scanned";
-            _loggerService.LogInformation("Callee {Address} still has pending call sites at dump: {OutcomePart}; pending calls {Sites}",
-                callee, resultPart, string.Join(", ", sites.Select(site => site.Call.Address.ToString())));
-        }
-    }
 
     /// <summary>Records <paramref name="kind"/> as the return distance the scan proved for
     /// <paramref name="callee"/> and drains the pending call sites of that distance.</summary>

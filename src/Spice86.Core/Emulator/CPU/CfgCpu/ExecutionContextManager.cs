@@ -242,6 +242,9 @@ public class ExecutionContextManager : InstructionReplacer, IClearable {
     /// </summary>
     public void CompleteSpeculativeDiscovery() => _cfgNodeFeeder.RetryAllPending();
 
+    /// <summary>Builds the speculative discovery report, or null when exploration is disabled.</summary>
+    internal SpeculativeDiscoveryReport? CreateDiscoveryReport() => _cfgNodeFeeder.CreateDiscoveryReport();
+
     private bool IsMachineInvocableVector(byte vector) =>
         _installedInterruptHandlers.HardwareVectorNumbers.Contains(vector)
         || _installedInterruptHandlers.ChainedVectorNumbers.Contains(vector)

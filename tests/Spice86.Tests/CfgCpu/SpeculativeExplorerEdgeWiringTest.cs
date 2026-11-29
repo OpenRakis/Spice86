@@ -2,6 +2,11 @@ namespace Spice86.Tests.CfgCpu;
 
 using FluentAssertions;
 
+using Microsoft.Extensions.Logging;
+
+using NSubstitute;
+using NSubstitute.Core;
+
 using Spice86.Core.Emulator.CPU.CfgCpu.ControlFlowGraph;
 using Spice86.Core.Emulator.CPU.CfgCpu.Feeder;
 using Spice86.Core.Emulator.CPU.CfgCpu.Linker;
@@ -314,6 +319,15 @@ public sealed class SpeculativeExplorerEdgeWiringTest : SpeculativeTestBase {
         observedCall.SuccessorsPerType.TryGetValue(InstructionSuccessorType.CallToReturn, out ISet<ICfgNode>? continuations)
             .Should().BeTrue("the outer callee must prove after its nested callee proves");
         continuations!.Select(node => node.Address).Should().Contain(continuationAddress);
+        List<string> informationMessages = [];
+        foreach (ICall call in LoggerService.ReceivedCalls()) {
+            if (call.GetMethodInfo().Name != "Log" || (LogLevel)call.GetArguments()[0]! != LogLevel.Information) {
+                continue;
+            }
+            informationMessages.Add(call.GetArguments()[2]!.ToString()!);
+        }
+        informationMessages.Should().NotContain(message =>
+            message.StartsWith("Callee ") || message.StartsWith("Record array at"));
     }
 
     /// <summary>

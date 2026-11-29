@@ -132,6 +132,14 @@ public class EmulationStateDataWriter : EmulationStateDataIoHandler {
                     // only regained their loaded value after its trigger last fired, and a
                     // half-written far pointer cell, are re-evaluated before the snapshot.
                     _executionContextManager.CompleteSpeculativeDiscovery();
+                    SpeculativeDiscoveryReport? discoveryReport = _executionContextManager.CreateDiscoveryReport();
+                    if (discoveryReport is not null) {
+                        string discoveryReportFile = GenerateDumpFileName("DiscoveryReport.txt");
+                        File.WriteAllText(discoveryReportFile, discoveryReport.Text);
+                        LoggerService.LogInformation(
+                            "Discovery report written to {Path}: {Roots} roots block {Calls} pending calls; {Sites} indirect sites without a table",
+                            discoveryReportFile, discoveryReport.Roots, discoveryReport.PendingCalls, discoveryReport.IndirectSites);
+                    }
                     _progress.BeginPhase(DumpPhase.CfgSnapshot);
                     CfgCpuSnapshot cfgCpuSnapshot = _cfgCpuSnapshotBuilder.Build(_executionContextManager, null);
                     _progress.EndPhase();
