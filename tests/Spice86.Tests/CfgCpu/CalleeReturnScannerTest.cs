@@ -82,4 +82,11 @@ public class CalleeReturnScannerTest : SpeculativeTestBase {
         DecodeRoutine(0x100, 0xF6, 0xF1, 0xB4, 0x03, 0xC3);
         Assert.Equal(CalleeReturnScanner.Outcome.Near, Scan(0x100));
     }
+    [Fact]
+    public void AamThenRetReturnsBalanced() {
+        // aam; ret - the division-error throw writes no register
+        DecodeRoutine(0x100, 0xD4, 0x0A, 0xC3);
+        Assert.Equal(CalleeReturnScanner.Outcome.Near, Scan(0x100));
+    }
+
 }

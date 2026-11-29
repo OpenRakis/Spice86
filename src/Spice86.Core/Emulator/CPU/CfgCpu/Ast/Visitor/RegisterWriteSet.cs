@@ -55,65 +55,85 @@ internal enum RegisterBits : ushort {
 internal static class RegisterWriteSet {
     /// <summary>Returns the <see cref="RegisterBits"/> mask of registers
     /// <paramref name="instruction"/> may write.</summary>
-    public static ushort MayWrite(CfgInstruction instruction) => Walk(instruction.ExecutionAst);
+    public static ushort MayWrite(CfgInstruction instruction) =>
+        MayWrite(instruction, out _);
 
-    private static ushort Walk(IVisitableAstNode node) => node switch {
-        BlockNode block => block.Statements.Aggregate<IVisitableAstNode, ushort>(0, (mask, statement) => (ushort)(mask | Walk(statement))),
-        IfElseNode ifElse => (ushort)(Walk(ifElse.TrueCase) | Walk(ifElse.FalseCase)),
-        WhileNode whileNode => Walk(whileNode.Body),
-        WhileWithExitNode whileWithExit => Walk(whileWithExit.Body),
-        BinaryOperationNode { BinaryOperation: BinaryOperation.ASSIGN, Left: var target, Right: var value } =>
-            (ushort)(MaskForTarget(target) | MaskForValue(value)),
-        VariableDeclarationNode declaration => MaskForValue(declaration.Initializer),
-        StackCallNode stackCall => MaskForStackCall(stackCall),
-        PortWriteCallNode portWrite => MaskForArguments(portWrite),
-        AluCallNode or AluCallValueNode => 0,
-        JumpNearNode or JumpFarNode or MoveIpNextNode or SelectorNode => 0,
-        _ => (ushort)RegisterBits.AllExceptCs
-    };
+    /// <summary>Returns the <see cref="RegisterBits"/> mask of registers
+    /// <paramref name="instruction"/> may write, with the first node the walker had to
+    /// over-approximate in <paramref name="unhandled"/>.</summary>
+    public static ushort MayWrite(CfgInstruction instruction, out IVisitableAstNode? unhandled) {
+        Walker walker = new();
+        ushort mask = walker.Walk(instruction.ExecutionAst!);
+        unhandled = walker.FirstUnhandled;
+        return mask;
+    }
 
-    private static ushort MaskForStackCall(StackCallNode stackCall) => stackCall.Operation switch {
-        StackOperation.Push => (ushort)((ushort)RegisterBits.Sp | MaskForArguments(stackCall)),
-        StackOperation.PushAll => (ushort)RegisterBits.Sp,
-        StackOperation.PopAll => (ushort)RegisterBits.AllGeneralPurpose,
-        StackOperation.Leave => (ushort)((ushort)RegisterBits.Sp | (ushort)RegisterBits.Bp),
-        _ => (ushort)RegisterBits.AllExceptCs
-    };
+    private sealed class Walker {
+        public IVisitableAstNode? FirstUnhandled { get; private set; }
 
-    private static ushort MaskForTarget(IVisitableAstNode target) => target switch {
-        SegmentRegisterNode segment => (ushort)(1 << (8 + segment.RegisterIndex)),
-        RegisterNode register => (ushort)(1 << GprIndex(register)),
-        AbsolutePointerNode or SegmentedPointerNode or VariableDeclarationNode or VariableReferenceNode
-            or FlagRegisterNode or CpuFlagNode => 0,
-        _ => (ushort)RegisterBits.AllExceptCs
-    };
+        public ushort Walk(IVisitableAstNode node) => node switch {
+            BlockNode block => block.Statements.Aggregate<IVisitableAstNode, ushort>(0, (mask, statement) => (ushort)(mask | Walk(statement))),
+            IfElseNode ifElse => (ushort)(Walk(ifElse.TrueCase) | Walk(ifElse.FalseCase)),
+            WhileNode whileNode => Walk(whileNode.Body),
+            WhileWithExitNode whileWithExit => Walk(whileWithExit.Body),
+            BinaryOperationNode { BinaryOperation: BinaryOperation.ASSIGN, Left: var target, Right: var value } =>
+                (ushort)(MaskForTarget(target) | MaskForValue(value)),
+            VariableDeclarationNode declaration => MaskForValue(declaration.Initializer),
+            StackCallNode stackCall => MaskForStackCall(stackCall),
+            PortWriteCallNode portWrite => MaskForArguments(portWrite),
+            AluCallNode or AluCallValueNode => 0,
+            JumpNearNode or JumpFarNode or MoveIpNextNode or SelectorNode or ThrowNode or SetInterruptShadowNode => 0,
+            _ => UnhandledFor(node)
+        };
 
-    private static ushort MaskForValue(IVisitableAstNode value) => value switch {
-        StackCallValueNode stackCall => (ushort)((ushort)RegisterBits.Sp | MaskForArguments(stackCall)),
-        PortReadCallNode portRead => MaskForArguments(portRead),
-        AluCallValueNode aluCall => MaskForArguments(aluCall),
-        AbsolutePointerNode absolute => MaskForValue(absolute.AbsoluteAddress),
-        SegmentedPointerNode segmented => (ushort)(MaskForValue(segmented.Segment)
-            | (segmented.DefaultSegment is null ? 0 : MaskForValue(segmented.DefaultSegment))
-            | MaskForValue(segmented.Offset)),
-        ConditionalValueNode conditional => (ushort)(MaskForValue(conditional.Condition)
-            | MaskForValue(conditional.WhenTrue) | MaskForValue(conditional.WhenFalse)),
-        TypeConversionNode conversion => MaskForValue(conversion.Value),
-        UnaryOperationNode unary => MaskForValue(unary.Value),
-        BinaryOperationNode { BinaryOperation: BinaryOperation.ASSIGN } assign =>
-            (ushort)(MaskForTarget(assign.Left) | MaskForValue(assign.Right)),
-        BinaryOperationNode binary => (ushort)(MaskForValue(binary.Left) | MaskForValue(binary.Right)),
-        RegisterNode or ConstantNode or InstructionFieldNode or VariableReferenceNode
-            or CpuFlagNode or FlagRegisterNode => 0,
-        _ => (ushort)RegisterBits.AllExceptCs
-    };
+        private ushort MaskForStackCall(StackCallNode stackCall) => stackCall.Operation switch {
+            StackOperation.Push => (ushort)((ushort)RegisterBits.Sp | MaskForArguments(stackCall)),
+            StackOperation.PushAll => (ushort)RegisterBits.Sp,
+            StackOperation.PopAll => (ushort)RegisterBits.AllGeneralPurpose,
+            StackOperation.Leave => (ushort)((ushort)RegisterBits.Sp | (ushort)RegisterBits.Bp),
+            _ => UnhandledFor(stackCall)
+        };
 
-    private static ushort MaskForArguments(MethodCallValueNode call) =>
-        MaskForArguments(call.CallNode);
+        private ushort MaskForTarget(IVisitableAstNode target) => target switch {
+            SegmentRegisterNode segment => (ushort)(1 << (8 + segment.RegisterIndex)),
+            RegisterNode register => (ushort)(1 << GprIndex(register)),
+            AbsolutePointerNode or SegmentedPointerNode or VariableDeclarationNode or VariableReferenceNode
+                or FlagRegisterNode or CpuFlagNode => 0,
+            _ => UnhandledFor(target)
+        };
 
-    private static ushort MaskForArguments(MethodCallNode call) =>
-        call.Arguments.Aggregate<IVisitableAstNode, ushort>(0,
-            (mask, argument) => (ushort)(mask | MaskForValue(argument)));
+        private ushort MaskForValue(IVisitableAstNode value) => value switch {
+            StackCallValueNode stackCall => (ushort)((ushort)RegisterBits.Sp | MaskForArguments(stackCall)),
+            PortReadCallNode portRead => MaskForArguments(portRead),
+            AluCallValueNode aluCall => MaskForArguments(aluCall),
+            AbsolutePointerNode absolute => MaskForValue(absolute.AbsoluteAddress),
+            SegmentedPointerNode segmented => (ushort)(MaskForValue(segmented.Segment)
+                | (segmented.DefaultSegment is null ? 0 : MaskForValue(segmented.DefaultSegment))
+                | MaskForValue(segmented.Offset)),
+            ConditionalValueNode conditional => (ushort)(MaskForValue(conditional.Condition)
+                | MaskForValue(conditional.WhenTrue) | MaskForValue(conditional.WhenFalse)),
+            TypeConversionNode conversion => MaskForValue(conversion.Value),
+            UnaryOperationNode unary => MaskForValue(unary.Value),
+            BinaryOperationNode { BinaryOperation: BinaryOperation.ASSIGN } assign =>
+                (ushort)(MaskForTarget(assign.Left) | MaskForValue(assign.Right)),
+            BinaryOperationNode binary => (ushort)(MaskForValue(binary.Left) | MaskForValue(binary.Right)),
+            RegisterNode or ConstantNode or InstructionFieldNode or VariableReferenceNode
+                or CpuFlagNode or FlagRegisterNode => 0,
+            _ => UnhandledFor(value)
+        };
+
+        private ushort UnhandledFor(IVisitableAstNode node) {
+            FirstUnhandled ??= node;
+            return (ushort)RegisterBits.AllExceptCs;
+        }
+
+        private ushort MaskForArguments(MethodCallValueNode call) =>
+            MaskForArguments(call.CallNode);
+
+        private ushort MaskForArguments(MethodCallNode call) =>
+            call.Arguments.Aggregate<IVisitableAstNode, ushort>(0,
+                (mask, argument) => (ushort)(mask | MaskForValue(argument)));
+    }
 
     /// <summary>The 16-bit register a register node belongs to. 16/32-bit nodes index the eight
     /// GPRs directly; 8-bit nodes use the hardware encoding (0-3 low bytes of AX/CX/DX/BX, 4-7

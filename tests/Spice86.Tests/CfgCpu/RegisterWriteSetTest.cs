@@ -1,5 +1,6 @@
 namespace Spice86.Tests.CfgCpu;
 
+using Spice86.Core.Emulator.CPU.CfgCpu.Ast;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Visitor;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 using Spice86.Shared.Emulator.Memory;
@@ -144,5 +145,67 @@ public class RegisterWriteSetTest : SpeculativeTestBase {
     public void NearJumpWritesNothing() {
         // jmp 0x0200
         Assert.Equal(0, RegisterWriteSet.MayWrite(Parse(0xE9, 0x00, 0x01)));
+    }
+
+    [Fact]
+    public void CensusOfNonStackInstructionsHasExactMasks() {
+        ushort ax = Regs(RegisterBits.Ax);
+        ushort axDx = Regs(RegisterBits.Ax, RegisterBits.Dx);
+        List<(string Name, byte[] Bytes, ushort Expected)> cases = [
+            ("aam", [0xD4, 0x0A], ax),
+            ("aad", [0xD5, 0x0A], ax),
+            ("div cl", [0xF6, 0xF1], ax),
+            ("idiv cl", [0xF6, 0xF9], ax),
+            ("mul cl", [0xF6, 0xE1], ax),
+            ("imul cl", [0xF6, 0xE9], ax),
+            ("div cx", [0xF7, 0xF1], axDx),
+            ("idiv cx", [0xF7, 0xF9], axDx),
+            ("mul cx", [0xF7, 0xE1], axDx),
+            ("imul cx", [0xF7, 0xE9], axDx),
+            ("cbw", [0x98], ax),
+            ("cwd", [0x99], Regs(RegisterBits.Dx)),
+            ("xlat", [0xD7], ax),
+            ("lodsb", [0xAC], Regs(RegisterBits.Ax, RegisterBits.Si)),
+            ("rep lodsb", [0xF3, 0xAC], Regs(RegisterBits.Ax, RegisterBits.Cx, RegisterBits.Si)),
+            ("stosb", [0xAA], Regs(RegisterBits.Di)),
+            ("rep stosb", [0xF3, 0xAA], Regs(RegisterBits.Cx, RegisterBits.Di)),
+            ("movsb", [0xA4], Regs(RegisterBits.Si, RegisterBits.Di)),
+            ("rep movsb", [0xF3, 0xA4], Regs(RegisterBits.Cx, RegisterBits.Si, RegisterBits.Di)),
+            ("cmpsb", [0xA6], Regs(RegisterBits.Si, RegisterBits.Di)),
+            ("rep cmpsb", [0xF3, 0xA6], Regs(RegisterBits.Cx, RegisterBits.Si, RegisterBits.Di)),
+            ("scasb", [0xAE], Regs(RegisterBits.Di)),
+            ("rep scasb", [0xF3, 0xAE], Regs(RegisterBits.Cx, RegisterBits.Di)),
+            ("in al,dx", [0xEC], ax),
+            ("out dx,al", [0xEE], 0),
+            ("daa", [0x27], ax),
+            ("das", [0x2F], ax),
+            ("aaa", [0x37], ax),
+            ("aas", [0x3F], ax),
+            ("lahf", [0x9F], ax),
+            ("sahf", [0x9E], 0),
+            ("cld", [0xFC], 0),
+            ("std", [0xFD], 0),
+            ("cli", [0xFA], 0),
+            ("sti", [0xFB], 0),
+            ("xchg ax,bx", [0x93], Regs(RegisterBits.Ax, RegisterBits.Bx)),
+            ("lea ax,[bx]", [0x8D, 0x07], ax),
+            ("les ax,[bx]", [0xC4, 0x07], Regs(RegisterBits.Ax, RegisterBits.Es)),
+            ("lds ax,[bx]", [0xC5, 0x07], Regs(RegisterBits.Ax, RegisterBits.Ds))
+        ];
+        List<string> failures = [];
+        foreach ((string name, byte[] bytes, ushort expected) in cases) {
+            CfgInstruction instruction = Parse(bytes);
+            ushort mask = RegisterWriteSet.MayWrite(instruction, out IVisitableAstNode? unhandled);
+            if ((mask & (ushort)RegisterBits.Sp) != 0) {
+                failures.Add($"{name}: SP bit set");
+            }
+            if (mask == (ushort)RegisterBits.AllExceptCs) {
+                failures.Add($"{name}: conservative mask through {unhandled?.GetType().Name ?? "unknown"}");
+            }
+            if (mask != expected) {
+                failures.Add($"{name}: mask {mask:X4}, expected {expected:X4}");
+            }
+        }
+        Assert.True(failures.Count == 0, string.Join("; ", failures));
     }
 }
