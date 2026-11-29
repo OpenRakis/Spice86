@@ -159,6 +159,7 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
     private readonly RecordArrayRecognizer _recordArrayRecognizer;
     private int _drainNesting;
     private bool _drainInserted;
+    private bool _proofScanNeeded;
     private readonly SpeculativeReachabilityPruner _pruner;
     private readonly Dictionary<CfgInstruction, CfgInstruction?> _rootGuessSite = new();
     private readonly List<(CfgInstruction Root, SegmentedAddress InvalidAddress)> _wrongRoots = new();
@@ -232,13 +233,18 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
                 _pending.Remove(trigger);
             }
         }
+        bool proofStateRemoved = false;
         foreach ((SegmentedAddress callee, List<PendingCallSite> sites) in _pendingCallSites.ToList()) {
+            int before = sites.Count;
             sites.RemoveAll(site => {
+                int anchorsBefore = site.Anchors.Count;
                 site.Anchors.RemoveAll(pair => ReferenceEquals(pair.Anchor, instruction));
+                proofStateRemoved |= anchorsBefore != site.Anchors.Count;
                 return ReferenceEquals(site.Call, instruction);
             });
+            proofStateRemoved |= before != sites.Count;
             if (sites.Count == 0) {
-                _pendingCallSites.Remove(callee);
+                proofStateRemoved |= _pendingCallSites.Remove(callee);
             }
         }
         _rootGuessSite.Remove(instruction);
@@ -249,18 +255,19 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         // The registry calls the index before the explorer, so the address test runs after the
         // node's own removal: an address with no node left loses its callee proof state.
         if (!_nodeIndex.HasAddress(instruction.Address)) {
-            _provedReturnKind.Remove(instruction.Address);
-            _refusedCalleeProof.Remove(instruction.Address);
-            _incompleteCalleeProof.Remove(instruction.Address);
-            _blockedCalleeProof.Remove(instruction.Address);
+            proofStateRemoved |= _provedReturnKind.Remove(instruction.Address);
+            proofStateRemoved |= _refusedCalleeProof.Remove(instruction.Address);
+            proofStateRemoved |= _incompleteCalleeProof.Remove(instruction.Address);
+            proofStateRemoved |= _blockedCalleeProof.Remove(instruction.Address);
             foreach ((SegmentedAddress callee, BlockedOn blocker) in _blockedCalleeProof.ToList()
                 .Where(pair => pair.Value.Callee == instruction.Address)) {
-                _blockedCalleeProof.Remove(callee);
+                proofStateRemoved |= _blockedCalleeProof.Remove(callee);
             }
             _requestedCalleeProofs.Remove(instruction.Address);
             _recordArrayReportLines.Remove(instruction.Address);
             _lastProofResult.Remove(instruction.Address);
         }
+        _proofScanNeeded |= proofStateRemoved;
     }
 
     /// <summary>The registers each callee was seen to give back unchanged on its observed
@@ -1458,6 +1465,7 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
     /// when it becomes known to return for the first time.
     /// </summary>
     internal void RecordCallReturnEvidence(SegmentedAddress calleeEntry, bool aligned) {
+        _proofScanNeeded = true;
         if (_calleeReturnEvidence.Record(calleeEntry, aligned)) {
             DrainPendingCallSites(calleeEntry, null);
         }
@@ -1630,6 +1638,10 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         if (_pendingCallSites.Count == 0 && _requestedCalleeProofs.Count == 0) {
             return;
         }
+        if (!_proofScanNeeded && !_drainInserted) {
+            return;
+        }
+        _proofScanNeeded = false;
         bool progress = true;
         while (progress) {
             progress = false;
@@ -1673,6 +1685,7 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
                         if (result.BlockedOn is { } blockedOn) {
                             _blockedCalleeProof[callee] = blockedOn;
                             if (_requestedCalleeProofs.Add(blockedOn.Callee)) {
+                                _proofScanNeeded = true;
                                 progress = true;
                             }
                         } else {
@@ -1836,17 +1849,22 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
 
     private void AddPendingCallSite(SegmentedAddress callee, CfgInstruction callNode,
         ushort knownBeforeCall, CfgInstruction? anchor) {
+        bool added = false;
         if (!_pendingCallSites.TryGetValue(callee, out List<PendingCallSite>? sites)) {
             sites = _pendingCallSites[callee] = [];
+            added = true;
         }
         PendingCallSite? record = sites.Find(site => ReferenceEquals(site.Call, callNode));
         if (record is null) {
             record = new PendingCallSite(callNode, []);
             sites.Add(record);
+            added = true;
         }
         if (anchor is not null && !record.Anchors.Contains((knownBeforeCall, anchor))) {
             record.Anchors.Add((knownBeforeCall, anchor));
+            added = true;
         }
+        _proofScanNeeded |= added;
     }
 
     /// <summary>
