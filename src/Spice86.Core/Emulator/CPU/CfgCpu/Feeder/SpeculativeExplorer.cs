@@ -86,7 +86,7 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
 
     private readonly IMemory _memory;
     private readonly State _state;
-    private readonly SwitchTableRecognizer _tableRecognizer = new();
+    private readonly SwitchTableRecognizer _tableRecognizer;
     private readonly NodeToString _nodeToString = new(AsmRenderingConfig.CreateSpice86Style());
     private readonly HashSet<SegmentedAddress> _recordArrayLoggedSites = [];
     private readonly HashSet<SegmentedAddress> _proofLoggedCallees = [];
@@ -173,6 +173,7 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         _watchedCells = watchedCells;
         _loggerService = loggerService;
         _calleeReturnScanner = new CalleeReturnScanner(nodeIndex);
+        _tableRecognizer = new SwitchTableRecognizer(nodeIndex);
         CallPreservation = new ObservedCallPreservation(state);
         _calleeWriteScanner = new CalleeWriteScanner(nodeIndex, installedInterruptHandlers,
             interruptVectorTable, ReturnsBalanced, CallPreservation, loggerService);
