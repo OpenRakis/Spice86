@@ -2090,6 +2090,14 @@ public class CSharpOverrideHelper {
     /// <param name="expectedReturnCs">The excepted value of the CS register after the interruption is done.</param>
     /// <param name="expectedReturnIp">The excepted value of the IP register after the interruption is done</param>
     public void CheckExternalEvents(ushort expectedReturnCs, ushort expectedReturnIp) {
+        // Like the interpreter after iret, check again at the same address each time a handler returns.
+        bool interruptTaken;
+        do {
+            interruptTaken = CheckExternalEventsOnce(expectedReturnCs, expectedReturnIp);
+        } while (interruptTaken);
+    }
+
+    private bool CheckExternalEventsOnce(ushort expectedReturnCs, ushort expectedReturnIp) {
         if (!State.IsRunning) {
             Exit();
         }
@@ -2106,16 +2114,15 @@ public class CSharpOverrideHelper {
             Machine.InputEventHub.ProcessAllPendingInputEvents();
             Machine.EmulationLoopScheduler.ProcessEvents();
         }
-        if (!InterruptFlag || !_interruptGate.MustAsk) {
-            return;
+        if (!InterruptFlag || !_interruptGate.MustAsk
+            || _interruptGate.AcceptInterrupt(new SegmentedAddress(expectedReturnCs, expectedReturnIp)) is not { } vectorNumber) {
+            return false;
         }
-        byte? vectorNumber = _interruptGate.AcceptInterrupt(new SegmentedAddress(expectedReturnCs, expectedReturnIp));
-        if (vectorNumber != null) {
-            State.IsHalted = false;
-            SegmentedAddress target = Machine.InterruptVectorTable[vectorNumber.Value];
-            Func<int, Action> function = HardwareInterruptFunction(vectorNumber.Value, target);
-            ExecuteInterruptCall(expectedReturnCs, expectedReturnIp, target.Segment, function, NoRedirectedReturns);
-        }
+        State.IsHalted = false;
+        SegmentedAddress target = Machine.InterruptVectorTable[vectorNumber];
+        Func<int, Action> function = HardwareInterruptFunction(vectorNumber, target);
+        ExecuteInterruptCall(expectedReturnCs, expectedReturnIp, target.Segment, function, NoRedirectedReturns);
+        return true;
     }
 
     /// <summary>

@@ -283,6 +283,22 @@ internal static class AsmFixtureCatalog {
         });
     }
 
+    /// <summary>Runs irqpending with IRQ 0 and IRQ 1 pending: both were taken at the one instruction boundary
+    /// where popf enabled interrupts.</summary>
+    public static AsmFixture IrqPending() {
+        AsmRunSettings settings = new() {
+            BinName = "irqpending",
+            ConfigureMachine = machine => {
+                machine.DualPic.ActivateIrq(0);
+                machine.DualPic.ActivateIrq(1);
+            }
+        };
+        return ResultFixture(settings, result => {
+            result.Memory.UInt8[0, 0x0002].Should().Be(2, "irqpending: both pending IRQs were taken between popf and cli");
+            result.Memory.UInt8[0, 0x0000].Should().Be(10, "irqpending: the loop ran all its passes");
+        });
+    }
+
     /// <summary>Runs stipending: both tick counters advanced while interrupts were pending.</summary>
     public static AsmFixture StiPending() {
         byte[] expectedMemory = new byte[2];

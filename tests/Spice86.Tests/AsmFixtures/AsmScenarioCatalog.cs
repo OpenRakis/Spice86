@@ -579,6 +579,9 @@ internal static class AsmScenarioCatalog {
             AsmScenario.FromFixture("externalint", AsmFixtureCatalog.ExternalInt)
                 .WithTimingDependentState("the oracle counts a timer tick interrupt arriving while the program waits, so the IRQ0 landing point is timing-dependent"),
             AsmScenario.FromFixture("stipending", AsmFixtureCatalog.StiPending),
+            // irqpending starts with IRQ 0 and IRQ 1 pending and enables interrupts for one boundary:
+            // the second IRQ is taken right after the handler of the first one returns.
+            AsmScenario.FromFixture("irqpending", AsmFixtureCatalog.IrqPending),
             // tickwait calls a function that spins on a tick counter until the IRQ 0 handler increments it.
             AsmScenario.FromFixture("tickwait", AsmFixtureCatalog.TickWait)
                 .WithUncomparedRam(0x00FC, 2,
