@@ -17,14 +17,14 @@ public interface IEmulatedClock : IStatefulDevice<EmulatedClockState>, IDisposab
     double ElapsedTimeMs { get; }
 
     /// <summary>
-    /// Gets the date and time at <see cref="ElapsedTimeMs"/> 0, from which <see cref="CurrentDateTime"/>
-    /// is calculated. <see cref="SetCurrentDateTime"/> moves it.
+    /// Gets the configured start date, or the date the program last set. <see cref="CurrentDateTime"/>
+    /// counts from it; <see cref="SetCurrentDateTime"/> replaces it.
     /// </summary>
-    DateTimeOffset StartTime { get; }
+    DateTimeOffset AnchorDateTime { get; }
 
     /// <summary>
-    /// Gets the current date and time: StartTime plus the time elapsed since the clock started. After a restore,
-    /// it is the date and time of the capture plus the time elapsed since the restore.
+    /// Gets the current date and time: <see cref="AnchorDateTime"/> plus the time elapsed since the anchor.
+    /// After a restore, it is the date and time of the capture plus the time elapsed since the restore.
     /// </summary>
     DateTimeOffset CurrentDateTime { get; }
 
@@ -39,7 +39,7 @@ public interface IEmulatedClock : IStatefulDevice<EmulatedClockState>, IDisposab
 
     /// <summary>
     /// Sets the current date and time so that <see cref="CurrentDateTime"/> returns
-    /// <paramref name="value"/> at once (within jitter), by moving <see cref="StartTime"/>.
+    /// <paramref name="value"/> at once (within jitter), by moving the anchor to it.
     /// <see cref="ElapsedTimeMs"/> does not change.
     /// </summary>
     /// <param name="value">The date and time the clock reports from now on.</param>

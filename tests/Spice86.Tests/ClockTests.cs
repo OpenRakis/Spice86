@@ -78,7 +78,7 @@ public class ClockTests {
         CyclesClock clock = new CyclesClock(state, 1000, null, expectedStartTime, NullLogger.Instance);
 
         // Act
-        DateTimeOffset actualStartTime = clock.StartTime;
+        DateTimeOffset actualStartTime = clock.AnchorDateTime;
 
         // Assert
         actualStartTime.Should().Be(expectedStartTime);

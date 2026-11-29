@@ -90,6 +90,55 @@ public sealed class EmulatedClockStateTests {
         clock.CurrentDateTime.Should().Be(unchanged.CurrentDateTime);
     }
 
+    [Fact]
+    public void ProgramSetDatesCaptureTheSameAnchorAtDifferentCycleCounts() {
+        // Arrange: two clocks with the same start reach a program date set after different cycle counts,
+        // like an interpreted and a generated run of the same program.
+        DateTimeOffset setDate = new(1994, 3, 15, 12, 0, 0, TimeSpan.Zero);
+        State stateA = new(CpuModel.INTEL_80286) { Cycles = 1000 };
+        State stateB = new(CpuModel.INTEL_80286) { Cycles = 1000 };
+        using CyclesClock clockA = new(stateA, CyclesPerSecond, null, StartTime, NullLogger.Instance);
+        using CyclesClock clockB = new(stateB, CyclesPerSecond, null, StartTime, NullLogger.Instance);
+
+        // Act
+        stateA.Cycles += 100000;
+        stateB.Cycles += 250000;
+        clockA.SetCurrentDateTime(setDate);
+        clockB.SetCurrentDateTime(setDate);
+        stateA.Cycles += 4000;
+        stateB.Cycles += 9000;
+        EmulatedClockState captureA = clockA.CaptureState();
+        EmulatedClockState captureB = clockB.CaptureState();
+
+        // Assert: the anchor is the set date in both runs, only the elapsed time differs
+        captureA.AnchorDateTime.Should().Be(setDate);
+        captureB.AnchorDateTime.Should().Be(setDate);
+        captureA.ElapsedSinceAnchorMs.Should().NotBe(captureB.ElapsedSinceAnchorMs);
+
+        // And with different set dates the anchor differs
+        clockB.SetCurrentDateTime(setDate.AddDays(1));
+        clockB.CaptureState().AnchorDateTime.Should().Be(setDate.AddDays(1));
+    }
+
+    [Fact]
+    public void RestoreGivesBackTheCapturedDateExactlyAndDoesNotChangeElapsedTime() {
+        // Arrange
+        State state = new(CpuModel.INTEL_80286) { Cycles = 12345 };
+        using CyclesClock clock = new(state, CyclesPerSecond, null, StartTime, NullLogger.Instance);
+        clock.SetCurrentDateTime(new DateTimeOffset(1994, 3, 15, 12, 0, 0, TimeSpan.Zero));
+        state.Cycles += 7777;
+        EmulatedClockState captured = clock.CaptureState();
+        DateTimeOffset dateAtCapture = clock.CurrentDateTime;
+
+        // Act
+        state.Cycles += 555555;
+        clock.RestoreState(captured);
+
+        // Assert
+        clock.CurrentDateTime.Should().Be(dateAtCapture);
+        clock.ElapsedTimeMs.Should().Be((12345 + 7777 + 555555) * 1000.0 / CyclesPerSecond);
+    }
+
     private static double ElapsedWithoutJitter(State state) => (double)state.Cycles * 1000 / CyclesPerSecond;
 
     private static List<DateTimeOffset> ReadDates(CyclesClock clock, State state) {
