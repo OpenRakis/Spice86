@@ -148,6 +148,8 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
     private readonly Dictionary<SegmentedAddress, CallDistance> _provedReturnKind = new();
     private readonly HashSet<SegmentedAddress> _refusedCalleeProof = [];
     private readonly HashSet<SegmentedAddress> _incompleteCalleeProof = [];
+    private readonly Dictionary<SegmentedAddress, SegmentedAddress> _blockedCalleeProof = new();
+    private readonly HashSet<SegmentedAddress> _requestedCalleeProofs = [];
     private readonly CalleeWriteScanner _calleeWriteScanner;
     private readonly RecordArrayRecognizer _recordArrayRecognizer;
     private int _drainNesting;
@@ -243,6 +245,13 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
                 _provedReturnKind.Remove(instruction.Address);
             _refusedCalleeProof.Remove(instruction.Address);
             _incompleteCalleeProof.Remove(instruction.Address);
+            _blockedCalleeProof.Remove(instruction.Address);
+            foreach ((SegmentedAddress callee, SegmentedAddress blocker) in _blockedCalleeProof.ToList()) {
+                if (blocker == instruction.Address) {
+                    _blockedCalleeProof.Remove(callee);
+                }
+            }
+            _requestedCalleeProofs.Remove(instruction.Address);
             _proofLoggedCallees.Remove(instruction.Address);
             _recordArrayLoggedSites.Remove(instruction.Address);
             _lastProofResult.Remove(instruction.Address);
@@ -1625,17 +1634,27 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         || (_provedReturnKind.ContainsKey(entry) && !_calleeReturnEvidence.IsDisproved(entry));
 
     private void ScanPendingCallCallees() {
-        if (_pendingCallSites.Count == 0) {
+        if (_pendingCallSites.Count == 0 && _requestedCalleeProofs.Count == 0) {
             return;
         }
         bool progress = true;
         while (progress) {
             progress = false;
-            foreach (SegmentedAddress callee in _pendingCallSites.Keys.ToList()) {
+            List<SegmentedAddress> callees = _pendingCallSites.Keys
+                .Union(_requestedCalleeProofs)
+                .Order()
+                .ToList();
+            foreach (SegmentedAddress callee in callees) {
                 if (_provedReturnKind.ContainsKey(callee) || _refusedCalleeProof.Contains(callee)
                     || _calleeReturnEvidence.IsDisproved(callee)
                     || (_incompleteCalleeProof.Contains(callee) && !_drainInserted)) {
                     continue;
+                }
+                if (_blockedCalleeProof.TryGetValue(callee, out SegmentedAddress blocker)) {
+                    if (!BlockerKnownToReturn(callee, blocker)) {
+                        continue;
+                    }
+                    _blockedCalleeProof.Remove(callee);
                 }
                 _incompleteCalleeProof.Remove(callee);
                 CalleeReturnScanner.ScanResult result =
@@ -1658,7 +1677,15 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
                         _incompleteCalleeProof.Add(callee);
                         break;
                     default:
-                        _refusedCalleeProof.Add(callee);
+                        if (result.BlockedOn is { } blockedOn) {
+                            _blockedCalleeProof[callee] = blockedOn;
+                            if (_requestedCalleeProofs.Add(blockedOn)) {
+                                progress = true;
+                            }
+                        } else {
+                            _blockedCalleeProof.Remove(callee);
+                            _refusedCalleeProof.Add(callee);
+                        }
                         break;
                 }
                 if (result.Outcome is CalleeReturnScanner.Outcome.Refused or CalleeReturnScanner.Outcome.Incomplete) {
@@ -1667,6 +1694,21 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
             }
             _drainInserted = false;
         }
+    }
+
+    /// <summary>Whether a blocker now satisfies the distance of one site waiting on the blocked
+    /// callee. Observed evidence applies to every distance; a proof must match.</summary>
+    private bool BlockerKnownToReturn(SegmentedAddress callee, SegmentedAddress blocker) {
+        if (_calleeReturnEvidence.IsKnownToReturn(blocker)) {
+            return true;
+        }
+        if (!_provedReturnKind.ContainsKey(blocker) || _calleeReturnEvidence.IsDisproved(blocker)) {
+            return false;
+        }
+        if (!_pendingCallSites.TryGetValue(callee, out List<PendingCallSite>? sites) || sites.Count == 0) {
+            return true;
+        }
+        return IsProvenFor(blocker, sites[0].Call);
     }
 
     /// <summary>The one not-proven line a callee ever gets: where and why the scan stopped, and
@@ -1715,6 +1757,8 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
     /// <paramref name="callee"/> and drains the pending call sites of that distance.</summary>
     private void ProveCallee(SegmentedAddress callee, CallDistance kind) {
         _provedReturnKind[callee] = kind;
+        _requestedCalleeProofs.Remove(callee);
+        _blockedCalleeProof.Remove(callee);
         _loggerService.LogDebug("Callee {Address} proven to return ({Kind}) by its speculative subgraph",
             callee, kind);
         DrainPendingCallSites(callee, kind);

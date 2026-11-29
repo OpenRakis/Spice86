@@ -289,6 +289,33 @@ public sealed class SpeculativeExplorerEdgeWiringTest : SpeculativeTestBase {
         hasContinuation.Should().BeFalse("call continuation should NOT be speculated");
     }
 
+    [Fact]
+    public void BlockedNestedCalleeProofIsRetriedAfterTheNestedCalleeProves() {
+        // call A at 0x700; A calls the provable B at 0x740 and returns. A sorts before B,
+        // so the first scan of A happens before B has a proof.
+        SegmentedAddress callAddress = new(0, 0x700);
+        SegmentedAddress continuationAddress = new(0, 0x703);
+        SegmentedAddress calleeA = new(0, 0x720);
+        SegmentedAddress calleeB = new(0, 0x740);
+        uint physCall = MemoryUtils.ToPhysicalAddress(callAddress.Segment, callAddress.Offset);
+        Memory.UInt8[physCall] = 0xE8;
+        Memory.UInt16[physCall + 1] = 0x001D; // 0x703 + 0x1d = 0x720
+        WriteRet(continuationAddress);
+        uint physA = MemoryUtils.ToPhysicalAddress(calleeA.Segment, calleeA.Offset);
+        Memory.UInt8[physA] = 0xE8;
+        Memory.UInt16[physA + 1] = 0x001D; // 0x723 + 0x1d = 0x740
+        WriteRet(new SegmentedAddress(0, 0x723));
+        WriteRet(calleeB);
+        CfgInstruction observedCall = Parser.ParseInstructionAt(callAddress);
+        NodeIndex.Insert(observedCall);
+
+        _explorer.ExploreFrom(observedCall);
+
+        observedCall.SuccessorsPerType.TryGetValue(InstructionSuccessorType.CallToReturn, out ISet<ICfgNode>? continuations)
+            .Should().BeTrue("the outer callee must prove after its nested callee proves");
+        continuations!.Select(node => node.Address).Should().Contain(continuationAddress);
+    }
+
     /// <summary>
     /// Explorer must not converge across a different opcode at the same address.
     /// Two predecessors X and Y both target Z. Between explorations the byte at Z is rewritten with
