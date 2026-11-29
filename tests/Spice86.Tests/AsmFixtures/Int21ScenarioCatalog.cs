@@ -135,6 +135,7 @@ internal static class Int21ScenarioCatalog {
         GetTrueName(),
         PspSwitchFrameReuse(),
         ExecCtrlCChildFrame(),
+        ExecCtrlCResumeIsFunction(),
         ExecNestedTerminate(),
         DosEntryHookFunction(),
         WithHandleTestFiles("set_handle_count_relocates_jft.com"),
@@ -239,6 +240,45 @@ internal static class Int21ScenarioCatalog {
     private static AsmScenario ExecCtrlCChildFrame() {
         const string identity = "exec_ctrl_c_child_frame";
         const string programFileName = "exec_ctrl_c_child_frame.com";
+        const string childFileName = "ctrl_c_print_child.com";
+        const uint resultBase = 0x50000;
+        ushort expectedFlags = new Flags(CpuModel.ZET_86) { FlagRegister16 = 0x0E45 }.FlagRegister16;
+        return new AsmScenario(identity, scope => {
+            string directory = scope.CreateWorkingDirectory(identity);
+            CopyResourceFile(childFileName, directory, "CTRLCD.COM");
+            string programPath = CopyResourceFile(programFileName, directory);
+            AsmRunSettings settings = new() {
+                BinName = programPath,
+                ScenarioName = identity,
+                MaxCycles = MaxCycles,
+                InstallInterruptVectors = true,
+                EnableA20Gate = true,
+                CDrive = directory,
+                ConfigureMachine = machine => RegisterTestPortHandler(scope, machine)
+            };
+            return new AsmFixture(settings, [], result => {
+                TestIoPortHandler testHandler = result.Observations.Get<TestIoPortHandler>(TestPortResultsObservation);
+                testHandler.Results.Should().Contain(TestPortSuccess,
+                    $"{programFileName} must report success (details: {string.Join(",", testHandler.Details)})");
+                result.Memory.UInt16[resultBase + 0].Should().Be(expectedFlags,
+                    "the resume pops the FLAGS of the parent's untyped EXEC frame");
+                result.Memory.UInt16[resultBase + 2].Should().Be(result.Memory.UInt16[resultBase + 6],
+                    "the resume restores the parent's SS");
+                result.Memory.UInt16[resultBase + 4].Should().Be(result.Memory.UInt16[resultBase + 8],
+                    "the resume restores the parent's SP at the EXEC call");
+            });
+        }, [$"{ResourceSubDirectory}/{programFileName}", $"{ResourceSubDirectory}/{childFileName}"]) {
+            PrimaryResourceFileName = programFileName
+        };
+    }
+
+    /// <summary>Runs exec_ctrl_c_resume_is_function.com: the same Ctrl-C EXEC flow as exec_ctrl_c_child_frame, except the parent
+    /// also near-calls the EXEC resume address once before EXEC. The resume is therefore a generated
+    /// function entry independent of interrupt-vector exploration. The child's terminate must unwind
+    /// to the enclosing EXEC call even though the resume has a registered override.</summary>
+    private static AsmScenario ExecCtrlCResumeIsFunction() {
+        const string identity = "exec_ctrl_c_resume_is_function";
+        const string programFileName = "exec_ctrl_c_resume_is_function.com";
         const string childFileName = "ctrl_c_print_child.com";
         const uint resultBase = 0x50000;
         ushort expectedFlags = new Flags(CpuModel.ZET_86) { FlagRegister16 = 0x0E45 }.FlagRegister16;
