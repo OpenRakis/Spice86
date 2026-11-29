@@ -10,7 +10,6 @@ using Spice86.Core.Emulator.VM.Clock;
 using Spice86.Core.Emulator.VM.DeviceScheduler;
 using Spice86.Shared.Interfaces;
 
-using System.Diagnostics;
 
 /// <summary>
 ///     Simulates the three-channel programmable interval timer, wiring channel 0 to the PIC scheduler and channel 2 to
@@ -43,7 +42,6 @@ public sealed class PitTimer : DefaultIOPortHandler, IPitControl, ITimeMultiplie
 
     // Three PIT channels are supported. Each uses the same state machine while addressing distinct peripherals.
     private readonly PitChannel[] _pitChannels = new PitChannel[3];
-    private readonly WallClock _wallClock;
 
     private bool _isChannel2GateHigh;
 
@@ -75,17 +73,10 @@ public sealed class PitTimer : DefaultIOPortHandler, IPitControl, ITimeMultiplie
         _pcSpeaker = pcSpeaker;
         _scheduler = scheduler;
         _clock = clock;
-        _wallClock = new WallClock();
-        SystemStartTime = _wallClock.UtcNow;
 
         InstallHandlers();
         InitializeChannels();
     }
-
-    /// <summary>
-    ///     Gets the UTC timestamp captured when the timer instance was constructed.
-    /// </summary>
-    public DateTime SystemStartTime { get; }
 
     // Channel 0
     // ~~~~~~~~~
@@ -985,56 +976,6 @@ public sealed class PitTimer : DefaultIOPortHandler, IPitControl, ITimeMultiplie
         channel.CounterStatusSet = state.CounterStatusSet;
         channel.Counting = state.Counting;
         channel.UpdateCount = state.UpdateCount;
-    }
-
-    /// <summary>
-    ///     Gets the number of milliseconds that have elapsed since <see cref="SystemStartTime" />.
-    /// </summary>
-    /// <returns>Elapsed milliseconds.</returns>
-    public long GetTicks() {
-        return (long)(_wallClock.UtcNow - SystemStartTime).TotalMilliseconds;
-    }
-
-    /// <summary>
-    ///     Gets the number of microseconds that have elapsed since <see cref="SystemStartTime" />.
-    /// </summary>
-    /// <returns>Elapsed microseconds.</returns>
-    public long GetTicksUs() {
-        return (long)((_wallClock.UtcNow - SystemStartTime).TotalMilliseconds * 1000.0);
-    }
-
-    /// <summary>
-    ///     Computes the difference between two monotonic tick readings.
-    /// </summary>
-    /// <param name="newTicks">Later tick value.</param>
-    /// <param name="oldTicks">Earlier tick value.</param>
-    /// <returns>Difference in ticks.</returns>
-    public static long GetTicksDiff(long newTicks, long oldTicks) {
-        Debug.Assert(newTicks >= oldTicks);
-        return newTicks - oldTicks;
-    }
-
-    // Many subsystems (focus management, overlay logging, IPX networking, serial timeouts, MIDI SysEx pacing) call
-    // GetTicksSince to benchmark elapsed milliseconds.
-    /// <summary>
-    ///     Calculates elapsed milliseconds relative to a prior <see cref="GetTicks" /> reading.
-    /// </summary>
-    /// <param name="oldTicks">Reference tick value in milliseconds.</param>
-    /// <returns>Elapsed milliseconds.</returns>
-    public long GetTicksSince(long oldTicks) {
-        long now = GetTicks();
-        return GetTicksDiff(now, oldTicks);
-    }
-
-    // The main timing loop tracks microsecond sleep durations with GetTicksUsSince to refine the scheduler.
-    /// <summary>
-    ///     Calculates elapsed microseconds relative to a prior <see cref="GetTicksUs" /> reading.
-    /// </summary>
-    /// <param name="oldTicks">Reference tick value in microseconds.</param>
-    /// <returns>Elapsed microseconds.</returns>
-    public long GetTicksUsSince(long oldTicks) {
-        long now = GetTicksUs();
-        return GetTicksDiff(now, oldTicks);
     }
 
     [Flags]
