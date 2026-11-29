@@ -268,8 +268,7 @@ public class ExecutionContextManager : InstructionReplacer, IClearable {
     /// program that writes a handler directly into the table (no int 21h call) gets the same
     /// exploration as one that installs through AH=25h: each write re-evaluates the far pointer at
     /// the next instruction boundary and the new handler is explored with the writing instruction
-    /// as trigger. BIOS data-table vectors and the DOS terminate vector are skipped. Entry-point
-    /// registration still applies only to the machine-invocable vectors.
+    /// as trigger. Entry-point registration still applies only to the machine-invocable vectors.
     /// The IVT always sits at physical 0, so watching can start at construction.
     /// </summary>
     private void WatchInterruptVectorCells() {
