@@ -573,10 +573,8 @@ public class DosFileManager {
     }
 
     private void FlushDiskFiles() {
-        foreach (DosFile diskFile in OpenFiles.OfType<DosFile>()) {
-            if (diskFile.CanRead || diskFile.CanWrite) {
-                diskFile.Flush();
-            }
+        foreach (DosFile diskFile in OpenFiles.OfType<DosFile>().Where(file => file.CanRead || file.CanWrite)) {
+            diskFile.Flush();
         }
     }
 
