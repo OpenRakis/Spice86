@@ -196,4 +196,68 @@ public class ClockTests {
             clock.ElapsedTimeMs.Should().BeGreaterThanOrEqualTo(0.0);
         }
     }
+
+    /// <summary>
+    /// Tests that SetCurrentDateTime on a CyclesClock makes CurrentDateTime return the new value
+    /// at once, without changing ElapsedTimeMs.
+    /// </summary>
+    [Fact]
+    public void CyclesClock_SetCurrentDateTime_UpdatesCurrentDateTimeWithoutJumpInElapsed() {
+        // Arrange
+        State state = new State(CpuModel.INTEL_80286);
+        DateTimeOffset startTime = new DateTimeOffset(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        CyclesClock clock = new CyclesClock(state, 1000, null, startTime);
+        for (int i = 0; i < 2000; i++) {
+            state.IncCycles();
+        }
+        double elapsedBefore = clock.ElapsedTimeMs;
+        DateTimeOffset target = new DateTimeOffset(2024, 3, 15, 13, 14, 15, TimeSpan.Zero);
+
+        // Act
+        clock.SetCurrentDateTime(target);
+
+        // Assert
+        clock.CurrentDateTime.Should().Be(target);
+        clock.ElapsedTimeMs.Should().Be(elapsedBefore, "the set moves the date offset, not the elapsed time");
+    }
+
+    /// <summary>
+    /// Tests that SetCurrentDateTime on an EmulatedClock makes CurrentDateTime return the new
+    /// value at once, without a jump in ElapsedTimeMs.
+    /// </summary>
+    [Fact]
+    public void EmulatedClock_SetCurrentDateTime_UpdatesCurrentDateTimeWithoutJumpInElapsed() {
+        // Arrange
+        using EmulatedClock clock = new(null, new DateTimeOffset(1980, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        double elapsedBefore = clock.ElapsedTimeMs;
+        DateTimeOffset target = new DateTimeOffset(2024, 3, 15, 13, 14, 15, TimeSpan.Zero);
+
+        // Act
+        clock.SetCurrentDateTime(target);
+
+        // Assert
+        clock.CurrentDateTime.Should().BeCloseTo(target, TimeSpan.FromMilliseconds(100));
+        clock.ElapsedTimeMs.Should().BeApproximately(elapsedBefore, 100,
+            "the set moves the date offset, not the elapsed time");
+    }
+
+    /// <summary>
+    /// Tests that after a set, the CyclesClock keeps advancing from the new value.
+    /// </summary>
+    [Fact]
+    public void CyclesClock_AfterSet_CurrentDateTimeKeepsAdvancing() {
+        // Arrange
+        State state = new State(CpuModel.INTEL_80286);
+        CyclesClock clock = new CyclesClock(state, 1000, null, DateTimeOffset.UnixEpoch);
+        DateTimeOffset target = new DateTimeOffset(2024, 3, 15, 13, 14, 15, TimeSpan.Zero);
+        clock.SetCurrentDateTime(target);
+
+        // Act: 1000 cycles are one second at 1000 cycles per second.
+        for (int i = 0; i < 1000; i++) {
+            state.IncCycles();
+        }
+
+        // Assert
+        clock.CurrentDateTime.Should().Be(target.AddSeconds(1));
+    }
 }

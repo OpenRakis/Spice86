@@ -37,6 +37,13 @@ public interface IEmulatedClock : IStatefulDevice<EmulatedClockState>, IDisposab
     void EnsureCanRestore(EmulatedClockState state);
 
     /// <summary>
+    /// Sets the current date and time so that <see cref="CurrentDateTime"/> returns
+    /// <paramref name="value"/> at once (within jitter). <see cref="ElapsedTimeMs"/> does not change.
+    /// </summary>
+    /// <param name="value">The date and time the clock reports from now on.</param>
+    void SetCurrentDateTime(DateTimeOffset value);
+
+    /// <summary>
     /// Gets a value indicating whether the clock is currently paused or has been disposed.
     /// Once <see cref="IDisposable.Dispose"/> is called this returns <see langword="true"/> permanently,
     /// even if <see cref="OnResume"/> is subsequently called.

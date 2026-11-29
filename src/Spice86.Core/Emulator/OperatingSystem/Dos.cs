@@ -285,12 +285,13 @@ public sealed class Dos : IStatefulDevice<DosState>, IDriveStatusProvider, IDisc
         FcbManager = new(_memory, FileManager, DosDriveManager, _loggerService, emulatedClock);
         IBatchDisplayCommandHandler batchDisplayCommandHandler = new DosBatchDisplayCommandHandler(_vgaFunctionality);
         _driveStatusProvider = new DosDriveStatusProvider(DosDriveManager, _mscdex);
-        ProcessManager = new(_memory, stack, state, MemoryManager, DosTables, FileManager, DosDriveManager, _driveStatusProvider, _mscdex, channelCreator, _activityNotifier, batchDisplayCommandHandler, loadedImageRegistry, recordedRunFacts, envVars, _loggerService);
+        DosDateTime dosDateTime = new(emulatedClock, _loggerService);
+        ProcessManager = new(_memory, stack, state, MemoryManager, DosTables, FileManager, DosDriveManager, _driveStatusProvider, _mscdex, channelCreator, _activityNotifier, batchDisplayCommandHandler, loadedImageRegistry, recordedRunFacts, envVars, dosDateTime, _loggerService);
         DosInt22Handler = new DosInt22Handler(_memory, functionHandlerProvider, stack, state, serviceCallEvents, ProcessManager, _loggerService);
         DosInt21Handler = new DosInt21Handler(_memory, functionHandlerProvider, stack, state, serviceCallEvents,
             keyboardInt16Handler, CountryInfo, _codePageState, dosStringDecoder,
             MemoryManager, FileManager, DosDriveManager, ProcessManager,
-            ioPortDispatcher, DosTables, DosSysVars, _loggerService, FcbManager, emulatedClock, recordedRunFacts);
+            DosTables, DosSysVars, _loggerService, FcbManager, dosDateTime, recordedRunFacts);
         DosInt23Handler = new DosInt23Handler(_memory, functionHandlerProvider, stack, state, serviceCallEvents, ProcessManager, _loggerService);
         DosInt24Handler = new DosInt24Handler(_memory, functionHandlerProvider, stack, state, serviceCallEvents, _loggerService);
         DosInt20Handler = new DosInt20Handler(_memory, functionHandlerProvider, stack, state, serviceCallEvents, DosInt21Handler, _loggerService);

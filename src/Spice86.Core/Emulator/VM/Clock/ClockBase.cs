@@ -9,6 +9,11 @@ public abstract class ClockBase : IEmulatedClock {
     private DateTimeOffset _startTime;
     private long _unitsAtStartTime;
 
+    private sealed record ClockState(TimeSpan DateOffset);
+
+    private readonly System.Threading.Lock _stateLock = new();
+    private ClockState _state = new(TimeSpan.Zero);
+
     /// <summary>The jitter source for this clock instance.</summary>
     private protected readonly ClockJitter _jitter;
 
@@ -34,7 +39,7 @@ public abstract class ClockBase : IEmulatedClock {
 
     /// <inheritdoc/>
     public DateTimeOffset CurrentDateTime =>
-        StartTime.AddMilliseconds(ToJitteredMs(Units - _unitsAtStartTime, UnitsPerSecond));
+        StartTime + Volatile.Read(ref _state).DateOffset + TimeSpan.FromMilliseconds(ElapsedTimeMs);
 
     /// <summary>
     /// Gets the whole number of units counted by the time source <see cref="ElapsedTimeMs"/> is computed from.
@@ -48,6 +53,14 @@ public abstract class ClockBase : IEmulatedClock {
     /// </summary>
     private protected double ToJitteredMs(long units, long unitsPerSecond) =>
         (double)units * 1000 / unitsPerSecond + _jitter.Advance();
+
+    /// <inheritdoc/>
+    public void SetCurrentDateTime(DateTimeOffset value) {
+        lock (_stateLock) {
+            TimeSpan dateOffset = value - StartTime - TimeSpan.FromMilliseconds(ElapsedTimeMs);
+            Volatile.Write(ref _state, new ClockState(dateOffset));
+        }
+    }
 
     /// <inheritdoc/>
     public bool IsPaused => _isPaused || _isDisposed;
