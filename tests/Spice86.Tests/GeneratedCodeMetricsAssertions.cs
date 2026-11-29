@@ -411,7 +411,7 @@ internal static class GeneratedCodeMetricsAssertions {
                         continue;
                     }
                     examined++;
-                    // The interrupt shadow of sti, mov ss and lss defers the check: the window ends
+                    // The interrupt shadow of sti, mov ss, pop ss and lss defers the check: the window ends
                     // at the first following instruction that starts no shadow.
                     CfgBlock nextBlock = block;
                     int nextIndex = i;

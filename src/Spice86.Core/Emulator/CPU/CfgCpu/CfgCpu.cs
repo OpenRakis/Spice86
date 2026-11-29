@@ -153,6 +153,11 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
             _pauseHandler.WaitIfPaused();
         }
 
+        if (node is CfgInstruction) {
+            // Only an instruction that runs ends the previous one's shadow: a selector or a redirect does not.
+            _state.InterruptShadowing = false;
+        }
+
         bool faulted = false;
         try {
             _loggerState.CsIp = node.Address;
@@ -193,8 +198,6 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
                 return lastExecuted;
             }
 
-            // A shadow covers one instruction, so only the last one run can shadow the block's boundary.
-            _state.InterruptShadowing = false;
             bool ok = ExecuteOneNode(node);
             lastExecuted = node;
 
@@ -245,9 +248,7 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
     /// </summary>
     private void DeliverExternalInterrupt() {
         if (_state.InterruptShadowing) {
-            // Interrupts are inhibited for this instruction only.
-            // Is set either via POP SS, MOV SS/sreg, LSS or STI.
-            _state.InterruptShadowing = false;
+            // Set by POP SS, MOV SS/sreg, LSS or STI, until the next instruction runs.
             return;
         }
 

@@ -3,6 +3,7 @@
 ; pending before the run, and masked until the program unmasks them.
 ;   0:0000 = finished loop passes, 0:0001 = the passes the IRQ 0 handler saw,
 ;   0:0002 = SP at the entry of the IRQ 1 handler
+; Then three loops, at fixed addresses, have a shadow that must last until a real instruction ran.
 use16
 start:
     xor ax, ax
@@ -46,7 +47,11 @@ passes:
     pop ss
     mov sp, 0x200
     cli
-    hlt
+    mov bx, 0x100
+    mov di, 0x100
+    mov cx, 10
+    sti
+    jmp selectorloop
 
 irq0handler:
     push ax
@@ -68,6 +73,53 @@ irq1handler:
 masks:
     db 5 dup (0FFh)
     db 5 dup (0FEh)
+
+; Each pass changes the instruction after mov ss: mov sp, bx or mov sp, di.
+rb 200h-$
+selectorloop:
+    xor byte [cs:spload+1], 20h
+    jmp selectorbody
+rb 210h-$
+selectorbody:
+    mov ss, dx
+spload:                 ; F000:0212
+    db 89h, 0DCh
+    dec cx
+    jnz selectorloop
+    mov cx, 10
+    jmp stiloop
+
+; Each pass changes the instruction after sti: mov si, bx or mov si, di.
+rb 230h-$
+stiloop:
+    cli
+    xor byte [cs:siload+1], 20h
+    jmp stibody
+rb 240h-$
+stibody:
+    sti
+siload:                 ; F000:0241
+    db 89h, 0DEh
+    dec cx
+    jnz stiloop
+    mov cx, 10
+    jmp redirectloop
+
+; A breakpoint can send the mov sp of this loop to otherspload.
+rb 260h-$
+redirectloop:
+    mov ss, dx
+redirectedspload:       ; F000:0262
+    mov sp, bx
+redirectend:
+    dec cx
+    jnz redirectloop
+    cli
+    hlt
+rb 280h-$
+otherspload:            ; F000:0280
+    mov sp, di
+    jmp redirectend
 
 rb 65520-$
     jmp start

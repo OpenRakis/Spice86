@@ -625,8 +625,8 @@ internal static class AsmFixtureCatalog {
         });
     }
 
-    /// <summary>Runs ssshadow with IRQ 0 and IRQ 1 pending: each was taken one instruction after an SS load's
-    /// interrupt shadow ended.</summary>
+    /// <summary>Runs ssshadow with IRQ 0 and IRQ 1 pending: IRQ 0 was taken at the end of the loop pass that
+    /// unmasked it, and IRQ 1 right after the mov sp that the shadow of pop ss covers.</summary>
     public static AsmFixture SsShadow() {
         AsmRunSettings settings = new() {
             BinName = "ssshadow",

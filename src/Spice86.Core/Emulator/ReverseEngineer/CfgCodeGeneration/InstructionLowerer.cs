@@ -382,7 +382,7 @@ internal sealed class InstructionLowerer : IAstVisitor<IVisitableAstNode> {
 
     /// <summary>
     /// Whether <paramref name="node"/> only sets <c>State.InterruptShadowing</c>: the <c>if (!InterruptFlag)</c> form comes
-    /// from <c>sti</c> and the plain node from <c>mov ss</c> / <c>lss</c>. Generated code drops it: its event checks
+    /// from <c>sti</c> and the plain node from <c>mov ss</c> / <c>pop ss</c> / <c>lss</c>. Generated code drops it: its event checks
     /// never read the flag, which would only reach the interpreter stale when control returns to it.
     /// </summary>
     private static bool IsSetInterruptShadow(IVisitableAstNode node) => node switch {
