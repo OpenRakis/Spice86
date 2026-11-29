@@ -9,6 +9,8 @@ using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Value.Constant;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Visitor;
 using Spice86.Core.Emulator.CPU.CfgCpu.ControlFlowGraph;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
+using Spice86.Core.Emulator.InterruptHandlers;
+using Spice86.Core.Emulator.InterruptHandlers.Common.Contracts;
 using Spice86.Shared.Emulator.Memory;
 
 using System.Linq;
@@ -38,24 +40,28 @@ internal static class InterruptCallFacts {
         return true;
     }
 
-    /// <summary>
-    /// The value the single predecessor of <paramref name="node"/> inside its own block loads
-    /// into AH, when that predecessor is a <c>mov ah, imm8</c> or <c>mov ax, imm16</c>;
-    /// <see langword="null"/> otherwise (the byte the mov loads into AH: the immediate itself
-    /// for mov ah,imm8, the high byte for mov ax,imm16).
-    /// </summary>
-    public static byte? AhLoadedBefore(CfgInstruction node) {
-        if (SingleBlockPredecessor(node) is not { } previous
-            || FirstAssignment(previous) is not { Left: RegisterNode destination } assign
-            || Immediate(assign.Right) is not { } immediate) {
+    /// <summary>The service the selector register picks for an interrupt call, or null when the
+    /// installed handler, current vector target, selector value or declared service does not resolve.</summary>
+    public static InterruptServiceEntry? SelectedService(CfgInstruction intNode, byte vector,
+        InstalledInterruptHandlers installedHandlers, InterruptVectorTable interruptVectorTable) {
+        if (!installedHandlers.TryGetInstalledAddress(vector, out SegmentedAddress installed)
+            || installed != interruptVectorTable[vector]
+            || !installedHandlers.Handlers.TryGetValue(vector, out IInterruptHandler? handler)) {
             return null;
         }
-        ulong? ah = destination switch {
-            { DataType.BitWidth: BitWidth.BYTE_8, RegisterIndex: AhByteIndex } => immediate,
-            { DataType.BitWidth: BitWidth.WORD_16, RegisterIndex: AxIndex } => immediate >> 8,
-            _ => null
+        if (handler.Services is HandlerServices.SingleService single) {
+            return single.Service;
+        }
+        if (handler.Services is not HandlerServices.SelectedServices selected) {
+            return null;
+        }
+        (byte? al, byte? ah) = AxBytesLoadedBefore(intNode);
+        int? selector = selected.Selector switch {
+            ServiceSelector.Ah => ah,
+            ServiceSelector.Al => al,
+            _ => al is null || ah is null ? null : ah.Value << 8 | al.Value
         };
-        return ah is null ? null : (byte)ah.Value;
+        return selector is { } value ? selected.Services.GetValueOrDefault(value) : null;
     }
 
     /// <summary>

@@ -438,16 +438,8 @@ internal sealed class CalleeWriteScanner {
     /// read).
     /// </summary>
     private ushort InterruptWrites(CfgInstruction intNode, byte vector) {
-        if (!_installedHandlers.TryGetInstalledAddress(vector, out SegmentedAddress installed)
-            || installed != _interruptVectorTable[vector]
-            || !_installedHandlers.Handlers.TryGetValue(vector, out IInterruptHandler? handler)) {
-            return Unknown;
-        }
-        InterruptServiceEntry? entry = handler.Services switch {
-            HandlerServices.SingleService single => single.Service,
-            HandlerServices.SelectedServices selected => SelectedService(selected, intNode),
-            _ => null
-        };
+        InterruptServiceEntry? entry = InterruptCallFacts.SelectedService(intNode, vector,
+            _installedHandlers, _interruptVectorTable);
         if (entry is null || ReferenceEquals(entry.Contract, ServiceContract.Unknown)) {
             return Unknown;
         }
@@ -456,27 +448,6 @@ internal sealed class CalleeWriteScanner {
             writes |= variant.Contract.Registers.Writes;
         }
         return ToRegisterBits(writes);
-    }
-
-    /// <summary>The service the selector register picks: AH from the instruction right before the
-    /// <c>int</c>, AL or AX from constants the straight-line run before it loads. Null when the
-    /// selector value is not a known constant or names no declared service.</summary>
-    private static InterruptServiceEntry? SelectedService(HandlerServices.SelectedServices selected,
-        CfgInstruction intNode) {
-        int? selector = selected.Selector switch {
-            ServiceSelector.Ah => InterruptCallFacts.AhLoadedBefore(intNode),
-            ServiceSelector.Al => InterruptCallFacts.AxBytesLoadedBefore(intNode).Al,
-            _ => AxLoadedBefore(intNode)
-        };
-        return selector is { } value ? selected.Services.GetValueOrDefault(value) : null;
-    }
-
-    private static int? AxLoadedBefore(CfgInstruction intNode) {
-        (byte? al, byte? ah) = InterruptCallFacts.AxBytesLoadedBefore(intNode);
-        if (al is null || ah is null) {
-            return null;
-        }
-        return ah.Value << 8 | al.Value;
     }
 
     /// <summary>Converts contract <see cref="CpuValues"/> writes to <see cref="RegisterBits"/>:

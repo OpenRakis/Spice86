@@ -1576,12 +1576,11 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         }
         if (InterruptCallFacts.TryGetInterruptVector(callNode, out byte vector)
             && _installedInterruptHandlers.IsInstalledHandler(callee.Value)) {
-            // An int that still targets an emulator-installed handler returns, except the
-            // DOS termination services.
-            if (vector is 0x20 or 0x27) {
-                return false;
-            }
-            return vector != 0x21 || InterruptCallFacts.AxBytesLoadedBefore(callNode).Ah is not (0x00 or 0x31 or 0x4C);
+            // An int that still targets an emulator-installed handler returns unless the service the
+            // selector picks is declared as terminating. An unknown selector value returns.
+            InterruptServiceEntry? service = InterruptCallFacts.SelectedService(callNode, vector,
+                _installedInterruptHandlers, _interruptVectorTable);
+            return service?.Contract.Transfer is not ServiceTransferKind.Terminates;
         }
         return TargetMayReturn(callNode, callee.Value);
     }

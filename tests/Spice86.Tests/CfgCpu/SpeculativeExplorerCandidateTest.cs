@@ -2,10 +2,15 @@ namespace Spice86.Tests.CfgCpu;
 
 using FluentAssertions;
 
+using NSubstitute;
+
 using Spice86.Core.Emulator.CPU.CfgCpu.Feeder;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 using Spice86.Core.Emulator.CPU.Registers;
 using Spice86.Core.Emulator.LoadableFile;
+using Spice86.Core.Emulator.InterruptHandlers;
+using Spice86.Core.Emulator.InterruptHandlers.Common.Contracts;
+using Spice86.Core.Emulator.InterruptHandlers.Dos;
 using Spice86.Shared.Emulator.Memory;
 using Spice86.Shared.Utils;
 
@@ -34,6 +39,50 @@ public sealed class SpeculativeExplorerCandidateTest : SpeculativeTestBase {
             (ushort)(ImageStart >> 4), ImageStart, ImageSize, null));
 
     private CfgInstruction CreateTrigger() => CreateObservedNode(new SegmentedAddress(0x200, 0x10));
+
+
+    private void InstallSingleServiceHandler(byte vector, Type handlerType) {
+        InterruptServiceDeclarations declarations = InterruptServiceAttributes.Of(handlerType, null);
+        IInterruptHandler handler = Substitute.For<IInterruptHandler>();
+        handler.VectorNumber.Returns(vector);
+        handler.Services.Returns(new HandlerServices.SingleService(declarations.SingleService!.Value.Entry));
+        SegmentedAddress stubAddress = new(0xF000, 0x900);
+        InstalledInterrupts.Register(handler, stubAddress);
+        InterruptVectors[vector] = stubAddress;
+    }
+
+    private CfgInstruction DecodeObservedInterrupt(byte vector) {
+        RegisterImage();
+        uint physical = MemoryUtils.ToPhysicalAddress(0x200, 0x10);
+        Memory.UInt8[physical] = 0xCD;
+        Memory.UInt8[physical + 1] = vector;
+        Memory.UInt8[physical + 2] = 0x90;
+        CfgInstruction intNode = Parser.ParseInstructionAt(new SegmentedAddress(0x200, 0x10));
+        NodeIndex.Insert(intNode);
+        return intNode;
+    }
+
+    [Fact]
+    public void IntToATerminatingServiceHasNoContinuation() {
+        InstallSingleServiceHandler(0x23, typeof(DosInt23Handler));
+        CfgInstruction intNode = DecodeObservedInterrupt(0x23);
+
+        _explorer.ExploreFrom(intNode);
+
+        NodeIndex.HasAddress(new SegmentedAddress(0x200, 0x12)).Should().BeFalse(
+            "INT 23h terminates, so the byte after it is not a continuation");
+    }
+
+    [Fact]
+    public void IntToAReturningServiceHasAContinuation() {
+        InstallSingleServiceHandler(0x28, typeof(DosInt28Handler));
+        CfgInstruction intNode = DecodeObservedInterrupt(0x28);
+
+        _explorer.ExploreFrom(intNode);
+
+        NodeIndex.HasAddress(new SegmentedAddress(0x200, 0x12)).Should().BeTrue(
+            "INT 28h returns, so the byte after it is a continuation");
+    }
 
     [Fact]
     public void NonStaticInvalidDecodeDoesNotPoisonTheAddress() {

@@ -560,4 +560,15 @@ public class CalleeWriteScannerTest : SpeculativeTestBase {
         Assert.Equal(expected, scanner.MayWrite(At(0x200)));
         Assert.Equal(depth, scanner.ScanCount);
     }
+
+    [Fact]
+    public void IntWithSelectorBeforeAnAlLoadGivesContractWrites() {
+        // mov ah,30h; mov al,0; int 21h; ret - AH selects service 30h even though AL loads later.
+        InterruptServiceEntry service30 = InstallDos21(0x30, out SegmentedAddress _);
+        List<CfgInstruction> routine = DecodeRoutine(0x100, 0xB4, 0x30, 0xB0, 0x00, 0xCD, 0x21, 0xC3);
+        ChainInOneBlock(routine.Take(3).ToList());
+        ushort expected = (ushort)(ContractMask(service30.Contract.Registers.Writes)
+            | (ushort)RegisterBits.Ax);
+        Assert.Equal(expected, CreateScanner(returnsBalanced: true).MayWrite(At(0x100)));
+    }
 }
