@@ -1768,7 +1768,7 @@ public class CSharpOverrideHelper {
         try {
             return action();
         } finally {
-            _inFlightGeneratedCalls.Remove(frame);
+            _inFlightGeneratedCalls.RemoveAt(_inFlightGeneratedCalls.Count - 1);
         }
     }
 
@@ -1823,7 +1823,7 @@ public class CSharpOverrideHelper {
             return RunObservedLandingChain(caller, expectedReturn,
                 _callLandings.GetValueOrDefault((expectedReturn, landingTarget), []));
         } finally {
-            _inFlightGeneratedCalls.Remove(frame);
+            _inFlightGeneratedCalls.RemoveAt(_inFlightGeneratedCalls.Count - 1);
         }
     }
 
