@@ -1059,7 +1059,6 @@ public partial class SoundBlaster {
     private readonly IEmulatedClock _clock;
     private readonly DmaBus _dmaBus;
     private readonly RWQueue<AudioFrame> _outputQueue = new(4096);
-    private int _framesNeeded = 0;
 
     /// <inheritdoc />
     public RWQueue<AudioFrame> OutputQueue => _outputQueue;
