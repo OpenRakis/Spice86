@@ -372,7 +372,7 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
     /// <summary>
     /// Submits discovery targets produced by a trigger firing (a table read, a register value, an
     /// installed vector, ...). Refused values (data-sourced offset or segment of 0x0000/0xFFFF) are
-    /// dropped, and each site accepts at most 32 distinct non-static targets. Data-sourced
+    /// dropped, and each site accepts at most 32 distinct non-static targets except for proven table entries. Data-sourced
     /// candidates whose target bytes no longer hold their loaded values are kept pending on
     /// <paramref name="trigger"/> (dropped when it is null); everything else goes through the same
     /// decode-and-link pass as static exploration.
@@ -749,7 +749,7 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         }
         if (candidate.Source != ExploreSource.Static) {
             CfgInstruction? site = candidate.Predecessor ?? trigger;
-            if (site is not null && !AcceptForSite(site, candidate.Target)) {
+            if (site is not null && !AcceptForSite(site, candidate.Target, candidate.Source)) {
                 return;
             }
         }
@@ -765,11 +765,11 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
             GuessRoot: null));
     }
 
-    private bool AcceptForSite(CfgInstruction site, SegmentedAddress target) {
+    private bool AcceptForSite(CfgInstruction site, SegmentedAddress target, ExploreSource source) {
         HashSet<SegmentedAddress> targets = _siteTargets.TryGetValue(site, out HashSet<SegmentedAddress>? existing)
             ? existing
             : _siteTargets[site] = [];
-        if (!targets.Add(target)) {
+        if (!targets.Add(target) || source == ExploreSource.TableEntry) {
             return true;
         }
         if (targets.Count <= MaxCandidatesPerSite) {
