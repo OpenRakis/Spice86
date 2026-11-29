@@ -275,7 +275,7 @@ public class CfgGraphReloadTest {
         // observed call edges - the evidence - stay.
         const string callF = "F000:0034";
         const string callF2 = "F000:003C";
-        const string int21 = "F000:0067";
+        const string int21 = "F000:006F";
         HashSet<int> callSiteIds = new[] { callF, callF2, int21 }
             .Select(addr => dump.Nodes.Where(n => n.Addr == addr).Select(n => n.Id).Single())
             .ToHashSet();
@@ -300,12 +300,12 @@ public class CfgGraphReloadTest {
         CfgNodeIndex index = machine.CfgCpu.CfgNodeFeeder.NodeIndex;
         AssertCallContinuation(index, callF, "F000:0037");
         AssertCallContinuation(index, callF2, "F000:003F");
-        AssertCallContinuation(index, int21, "F000:0069");
+        AssertCallContinuation(index, int21, "F000:0071");
 
         // The callee of the never-taken call g only has redirected-return evidence: no continuation.
-        AssertNoCallContinuation(index, "F000:0070");
+        AssertNoCallContinuation(index, "F000:0078");
         // The int 21h termination pattern: no continuation either.
-        AssertNoCallContinuation(index, "F000:007C");
+        AssertNoCallContinuation(index, "F000:0084");
     }
 
     /// <summary>

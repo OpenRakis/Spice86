@@ -497,10 +497,10 @@ cmpneg.spec	program	0	0	0	0	0	5	5	0	0	0	0	0	84	1	-
 cmpneg.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
 commit_file_buffers.a20.ivt.spec	program	0	0	0	1	15	16	14	3	20	21	7	0	78	5	StringServiceCalls>=1 serviceCalls.Dos>=13
 commit_file_buffers.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	138	1	-
-compiled_compiler_idioms.ivt.spec	program	1	0	0	0	2352	1401	901	274	889	618	123	0	4217	240	serviceCalls.Dos>=7
-compiled_compiler_idioms.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	296	1	-
-compiled_compiler_idioms.ivt.spec.sav	program	1	0	0	0	2323	1369	902	275	892	620	125	0	4215	240	serviceCalls.Dos>=7
-compiled_compiler_idioms.ivt.spec.sav	support	0	0	0	0	9	0	0	5	10	6	0	0	296	1	-
+compiled_compiler_idioms.ivt.spec	program	1	0	0	0	2420	1449	910	279	891	629	119	0	4308	249	serviceCalls.Dos>=7
+compiled_compiler_idioms.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	298	1	-
+compiled_compiler_idioms.ivt.spec.sav	program	1	0	0	0	2391	1417	911	280	894	631	121	0	4306	249	serviceCalls.Dos>=7
+compiled_compiler_idioms.ivt.spec.sav	support	0	0	0	0	9	0	0	5	10	6	0	0	298	1	-
 console_ah01_read_key.pit.ivt.spec	program	1	0	0	0	2	6	6	0	0	0	0	0	16	2	serviceCalls.Dos>=1
 console_ah01_read_key.pit.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	138	1	-
 console_ah02_ctrl_c_break.pit.ivt.spec	program	1	0	0	0	0	9	9	0	0	0	0	0	21	2	-
@@ -1011,8 +1011,8 @@ speculative_branch	program	0	0	0	0	0	0	0	1	1	1	0	0	11	1	-
 speculative_branch	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
 speculative_branch.spec	program	0	0	0	0	0	0	0	1	1	1	0	0	13	1	-
 speculative_branch.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
-speculative_call_continuation.ivt.spec.handlersD000	program	1	0	0	0	16	14	14	6	7	6	2	0	94	2	-
-speculative_call_continuation.ivt.spec.handlersD000	support	0	0	0	0	3	0	0	4	8	4	0	0	124	0	-
+speculative_call_continuation.ivt.spec.handlersD000	program	1	0	0	0	18	16	16	6	7	6	2	0	110	2	-
+speculative_call_continuation.ivt.spec.handlersD000	support	0	0	0	0	3	0	0	4	8	4	0	0	126	0	-
 speculative_call_entry.spec	program	0	0	0	0	3	4	4	0	0	0	0	0	21	1	-
 speculative_call_entry.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	7	0	-
 speculative_call_table.spec	program	0	0	0	0	13	10	10	0	0	0	0	0	63	1	-
@@ -1037,7 +1037,7 @@ speculative_observed_preservation.spec	program	0	0	0	0	75	56	45	6	14	9	1	0	211	1
 speculative_observed_preservation.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	36	0	-
 speculative_pushed_return.spec	program	0	0	0	0	15	9	9	4	7	9	2	0	84	1	-
 speculative_pushed_return.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
-speculative_record_array.spec	program	0	0	0	0	287	176	108	34	91	86	2	0	933	5	-
+speculative_record_array.spec	program	0	0	0	0	287	176	108	34	91	86	2	0	930	5	-
 speculative_record_array.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	114	0	-
 speculative_record_transitions.spec	program	0	0	0	0	39	21	17	3	6	8	0	0	110	1	-
 speculative_record_transitions.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	19	0	-

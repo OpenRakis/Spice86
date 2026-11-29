@@ -2558,6 +2558,8 @@ internal static class AsmFixtureCatalog {
             // S6: the never-called balanced callee is proven to return by its
             // speculative subgraph, so its continuation is explored and runs.
             yield return (0x406, 0x44);
+            // S7: the cmp/je callee is proven to return the same way.
+            yield return (0x40D, 0x55);
         }
         yield return (0x405, 0xAA);
     }
