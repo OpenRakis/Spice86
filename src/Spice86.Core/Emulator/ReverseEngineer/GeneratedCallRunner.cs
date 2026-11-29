@@ -47,7 +47,7 @@ internal sealed class GeneratedCallRunner {
         try {
             return action();
         } finally {
-            _inFlightGeneratedCalls.Remove(frame);
+            _inFlightGeneratedCalls.RemoveAt(_inFlightGeneratedCalls.Count - 1);
         }
     }
 
