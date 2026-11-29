@@ -54,6 +54,16 @@ internal sealed class CalleeReturnScanner {
         Refused
     }
 
+    /// <summary>The outcome of one scan with, when it did not prove, where it stopped
+    /// (<paramref name="At"/>, the offending instruction, or null when there is no node to
+    /// name) and a short fixed reason. Reasons are fixed strings, for example
+    /// <c>unhandled statement AluCallValueNode</c>, <c>SP write</c>,
+    /// <c>store may hit the return address</c>, <c>unbalanced path (+2)</c>,
+    /// <c>mixed return distances</c>, <c>call to a callee not known to return</c>,
+    /// <c>indirect transfer</c>, <c>over 512 nodes</c>; an incomplete scan names the missing
+    /// address in its reason, for example <c>missing node at 017E:1234</c>.</summary>
+    public sealed record ScanResult(Outcome Outcome, SegmentedAddress? At, string? Reason);
+
     /// <summary>Stack state one path carries: bytes the callee pushed so far and, when a
     /// <c>mov bp,sp</c> frame is open, the pushed count at the moment BP was set to SP.</summary>
     private readonly record struct PathState(CfgInstruction Node, int Pushed, int? Frame);
@@ -70,7 +80,7 @@ internal sealed class CalleeReturnScanner {
     /// to return (CFG evidence, emulator handler or an earlier proof); its continuation is then
     /// followed at <see cref="CfgInstruction.NextInMemoryAddress32"/>.
     /// </summary>
-    public Outcome Scan(SegmentedAddress calleeEntry, Func<CfgInstruction, bool> callMayReturn) {
+    public ScanResult Scan(SegmentedAddress calleeEntry, Func<CfgInstruction, bool> callMayReturn) {
         HashSet<PathState> visited = new();
         HashSet<CfgInstruction> nodes = new();
         Stack<PathState> work = new();
@@ -78,10 +88,10 @@ internal sealed class CalleeReturnScanner {
             work.Push(new PathState(start, 0, null));
         }
         if (work.Count == 0) {
-            return Outcome.Incomplete;
+            return new ScanResult(Outcome.Incomplete, null, $"missing node at {calleeEntry}");
         }
         CallDistance? endings = null;
-        bool incomplete = false;
+        SegmentedAddress? missing = null;
         while (work.Count > 0) {
             PathState state = work.Pop();
             if (!visited.Add(state)) {
@@ -90,40 +100,46 @@ internal sealed class CalleeReturnScanner {
             CfgInstruction node = state.Node;
             nodes.Add(node);
             if (nodes.Count > MaxNodes) {
-                return Outcome.Refused;
+                return new ScanResult(Outcome.Refused, node.Address, $"over {MaxNodes} nodes");
             }
             Verdict verdict = ClassifyTerminator(node, callMayReturn,
                 out CallDistance end, out SegmentedAddress? continuation,
-                out List<SegmentedAddress>? successors, ref state);
+                out List<SegmentedAddress>? successors, ref state, out string? refusalReason);
             if (verdict == Verdict.Refuse) {
-                return Outcome.Refused;
+                return new ScanResult(Outcome.Refused, node.Address, refusalReason);
             }
             if (verdict == Verdict.End) {
-                if (state.Pushed != 0 || (endings ??= end) != end) {
-                    // Unbalanced path, or endings of different distances.
-                    return Outcome.Refused;
+                if (state.Pushed != 0) {
+                    return new ScanResult(Outcome.Refused, node.Address, $"unbalanced path (+{state.Pushed})");
+                }
+                if ((endings ??= end) != end) {
+                    return new ScanResult(Outcome.Refused, node.Address, "mixed return distances");
                 }
                 continue;
             }
             if (continuation is { } next) {
-                incomplete |= !PushAll(work, next, state);
+                if (!PushAll(work, next, state)) {
+                    missing ??= next;
+                }
                 continue;
             }
             if (successors is { } list) {
                 foreach (SegmentedAddress successor in list) {
-                    incomplete |= !PushAll(work, successor, state);
+                    if (!PushAll(work, successor, state)) {
+                        missing ??= successor;
+                    }
                 }
             }
         }
-        if (incomplete) {
-            return Outcome.Incomplete;
+        if (missing is { } missingAddress) {
+            return new ScanResult(Outcome.Incomplete, null, $"missing node at {missingAddress}");
         }
         return endings switch {
-            CallDistance.Near => Outcome.Near,
-            CallDistance.Far => Outcome.Far,
-            CallDistance.Interrupt => Outcome.Interrupt,
+            CallDistance.Near => new ScanResult(Outcome.Near, null, null),
+            CallDistance.Far => new ScanResult(Outcome.Far, null, null),
+            CallDistance.Interrupt => new ScanResult(Outcome.Interrupt, null, null),
             // No return was reached at all; the caller treats it as a refusal.
-            _ => Outcome.Refused
+            _ => new ScanResult(Outcome.Refused, null, "no return reached")
         };
     }
 
@@ -153,11 +169,13 @@ internal sealed class CalleeReturnScanner {
     /// </summary>
     private Verdict ClassifyTerminator(CfgInstruction node, Func<CfgInstruction, bool> callMayReturn,
         out CallDistance end, out SegmentedAddress? continuation,
-        out List<SegmentedAddress>? successors, ref PathState state) {
+        out List<SegmentedAddress>? successors, ref PathState state, out string? refusalReason) {
         end = default;
         continuation = null;
         successors = null;
+        refusalReason = null;
         if (node.IsInvalid || node.ExecutionAst is null) {
+            refusalReason = "invalid node";
             return Verdict.Refuse;
         }
         IVisitableAstNode last = node.ExecutionAst is BlockNode block && block.Statements.Count > 0
@@ -170,20 +188,25 @@ internal sealed class CalleeReturnScanner {
                 ReturnInterruptNode => CallDistance.Interrupt,
                 _ => CallDistance.Near
             };
-            return last is ReturnNearNode or ReturnFarNode or ReturnInterruptNode
-                ? Verdict.End
-                : Verdict.Refuse;
+            if (last is ReturnNearNode or ReturnFarNode or ReturnInterruptNode) {
+                return Verdict.End;
+            }
+            refusalReason = "unhandled terminator shape";
+            return Verdict.Refuse;
         }
         if (node.IsCall) {
             if (last is not (CallNearNode or CallFarNode or InterruptCallNode)) {
+                refusalReason = "unhandled terminator shape";
                 return Verdict.Refuse;
             }
             // Indirect calls carry no static successor; a call or int to a callee not
             // known to return cannot be proven either.
             if (last is not InterruptCallNode && node.StaticSuccessorAddresses.Count == 0) {
+                refusalReason = "indirect transfer";
                 return Verdict.Refuse;
             }
             if (!callMayReturn(node)) {
+                refusalReason = "call to a callee not known to return";
                 return Verdict.Refuse;
             }
             continuation = node.NextInMemoryAddress32.ToSegmentedAddress();
@@ -192,6 +215,7 @@ internal sealed class CalleeReturnScanner {
         if (node.IsJump) {
             if (last is JumpFarNode || node.StaticSuccessorAddresses.Count == 0) {
                 // A far jump leaves the callee; an indirect one cannot be proven to come back.
+                refusalReason = "indirect transfer";
                 return Verdict.Refuse;
             }
             successors = [..node.StaticSuccessorAddresses];
@@ -199,11 +223,13 @@ internal sealed class CalleeReturnScanner {
         }
         if (node.StaticSuccessorAddresses.Count == 0) {
             // Callback, hlt or unrecognised terminator: the path cannot be proven to come back.
+            refusalReason = "unhandled terminator shape";
             return Verdict.Refuse;
         }
         int pushed = state.Pushed;
         int? frame = state.Frame;
-        if (!ApplyStackEffect(node, ref pushed, ref frame)) {
+        if (!ApplyStackEffect(node, ref pushed, ref frame, out string? stackRefusal)) {
+            refusalReason = stackRefusal;
             return Verdict.Refuse;
         }
         state = state with { Pushed = pushed, Frame = frame };
@@ -216,21 +242,24 @@ internal sealed class CalleeReturnScanner {
     /// <paramref name="frame"/>. Accepts only the statement shapes the scan tracks; uses
     /// <see cref="RegisterWriteSet"/> so a write to SP outside those shapes refuses.
     /// </summary>
-    internal static bool ApplyStackEffect(CfgInstruction node, ref int pushed, ref int? frame) {
+    internal static bool ApplyStackEffect(CfgInstruction node, ref int pushed, ref int? frame, out string? refusal) {
         bool spAccounted = false;
         bool opensFrame = false;
+        refusal = null;
         IVisitableAstNode ast = node.ExecutionAst!;
         IEnumerable<IVisitableAstNode> statements = ast is BlockNode block ? block.Statements : [ast];
         foreach (IVisitableAstNode statement in statements) {
             switch (statement) {
                 case StackCallNode stack:
                     if (!ApplyStackOperation(stack.Operation, stack.Width, ref pushed, ref frame)) {
+                        refusal = "SP write";
                         return false;
                     }
                     spAccounted = true;
                     break;
                 case BinaryOperationNode { BinaryOperation: BinaryOperation.ASSIGN } assign:
-                    if (!ApplyAssign(assign, ref pushed, ref frame, ref spAccounted, ref opensFrame)) {
+                    if (!ApplyAssign(assign, ref pushed, ref frame, ref spAccounted, ref opensFrame, out string? assignRefusal)) {
+                        refusal = assignRefusal;
                         return false;
                     }
                     break;
@@ -241,6 +270,7 @@ internal sealed class CalleeReturnScanner {
                     // apply its stack effect like an assign's right side.
                     foreach (StackCallValueNode stack in StackValues(declaration.Initializer)) {
                         if (!ApplyStackOperation(stack.Operation, stack.Width, ref pushed, ref frame)) {
+                            refusal = "SP write";
                             return false;
                         }
                         spAccounted = true;
@@ -248,10 +278,12 @@ internal sealed class CalleeReturnScanner {
                     break;
                 default:
                     // A shape the scan does not understand may do anything to the stack.
+                    refusal = $"unhandled statement {statement.GetType().Name}";
                     return false;
             }
             if (pushed < 0) {
                 // The path popped into the caller's frame, return address included.
+                refusal = "unbalanced path";
                 return false;
             }
         }
@@ -260,7 +292,11 @@ internal sealed class CalleeReturnScanner {
             // Any BP write but mov bp,sp (pop bp, popa, mov bp,ax, ...) leaves the frame unknown.
             frame = null;
         }
-        return spAccounted || (writes & (ushort)RegisterBits.Sp) == 0;
+        if (!spAccounted && (writes & (ushort)RegisterBits.Sp) != 0) {
+            refusal = "SP write";
+            return false;
+        }
+        return true;
     }
 
     private static bool ApplyStackOperation(StackOperation operation, BitWidth width, ref int pushed, ref int? frame) {
@@ -294,10 +330,12 @@ internal sealed class CalleeReturnScanner {
     }
 
     private static bool ApplyAssign(BinaryOperationNode assign, ref int pushed, ref int? frame, ref bool spAccounted,
-        ref bool opensFrame) {
+        ref bool opensFrame, out string? refusal) {
+        refusal = null;
         // Pops and peeks on the right side move SP like their void counterparts.
         foreach (StackCallValueNode stack in StackValues(assign.Right)) {
             if (!ApplyStackOperation(stack.Operation, stack.Width, ref pushed, ref frame)) {
+                refusal = "SP write";
                 return false;
             }
             spAccounted = true;
@@ -307,6 +345,7 @@ internal sealed class CalleeReturnScanner {
                 if (assign.Right is RegisterNode { RegisterIndex: (int)RegisterIndex.BpIndex }) {
                     // mov sp,bp: only valid inside a tracked frame.
                     if (frame is null) {
+                        refusal = "SP write";
                         return false;
                     }
                     pushed = frame.Value;
@@ -330,6 +369,7 @@ internal sealed class CalleeReturnScanner {
                     return true;
                 }
                 // Any other SP write (mov sp,imm, xchg, pop sp, ...).
+                refusal = "SP write";
                 return false;
             case RegisterNode { RegisterIndex: (int)RegisterIndex.BpIndex, DataType.BitWidth: not BitWidth.BYTE_8 }
                 when assign.Right is RegisterNode { RegisterIndex: (int)RegisterIndex.SpIndex }:
@@ -338,7 +378,11 @@ internal sealed class CalleeReturnScanner {
                 opensFrame = true;
                 return true;
             case SegmentedPointerNode pointer:
-                return CheckStackWrite(pointer, pushed, frame);
+                if (!CheckStackWrite(pointer, pushed, frame)) {
+                    refusal = "store may hit the return address";
+                    return false;
+                }
+                return true;
             default:
                 return true;
         }

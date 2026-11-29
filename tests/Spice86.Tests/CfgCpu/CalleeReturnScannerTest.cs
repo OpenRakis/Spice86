@@ -10,7 +10,7 @@ using Xunit;
 /// </summary>
 public class CalleeReturnScannerTest : SpeculativeTestBase {
     private CalleeReturnScanner.Outcome Scan(ushort entry) =>
-        new CalleeReturnScanner(NodeIndex).Scan(At(entry), _ => true);
+        new CalleeReturnScanner(NodeIndex).Scan(At(entry), _ => true).Outcome;
 
     [Fact]
     public void FrameRestoredFromBpReturnsBalanced() {

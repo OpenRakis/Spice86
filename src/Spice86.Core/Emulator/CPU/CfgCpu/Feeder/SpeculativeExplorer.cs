@@ -10,6 +10,7 @@ using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Value;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Value.Constant;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Visitor;
 using Spice86.Core.Emulator.CPU.CfgCpu.ControlFlowGraph;
+using Spice86.Core.Emulator.CPU.CfgCpu.InstructionRenderer;
 using Spice86.Core.Emulator.CPU.CfgCpu.Linker;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 using Spice86.Core.Emulator.CPU.CfgCpu.Parser;
@@ -86,6 +87,10 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
     private readonly IMemory _memory;
     private readonly State _state;
     private readonly SwitchTableRecognizer _tableRecognizer = new();
+    private readonly NodeToString _nodeToString = new(AsmRenderingConfig.CreateSpice86Style());
+    private readonly HashSet<SegmentedAddress> _recordArrayLoggedSites = [];
+    private readonly HashSet<SegmentedAddress> _proofLoggedCallees = [];
+    private readonly Dictionary<SegmentedAddress, CalleeReturnScanner.ScanResult> _lastProofResult = new();
     private readonly InstructionParser _instructionParser;
     private readonly CfgNodeIndex _nodeIndex;
     private readonly NodeLinker _nodeLinker;
@@ -234,9 +239,12 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         // The registry calls the index before the explorer, so the address test runs after the
         // node's own removal: an address with no node left loses its callee proof state.
         if (!_nodeIndex.HasAddress(instruction.Address)) {
-            _provedReturnKind.Remove(instruction.Address);
+                _provedReturnKind.Remove(instruction.Address);
             _refusedCalleeProof.Remove(instruction.Address);
             _incompleteCalleeProof.Remove(instruction.Address);
+            _proofLoggedCallees.Remove(instruction.Address);
+            _recordArrayLoggedSites.Remove(instruction.Address);
+            _lastProofResult.Remove(instruction.Address);
         }
     }
 
@@ -385,15 +393,22 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         if (!newTargetEdge) {
             return;
         }
-        SwitchTableRecognizer.TableShape? table = _tableRecognizer.Recognize(transfer);
+        SwitchTableRecognizer.SwitchResult switchResult = _tableRecognizer.RecognizeDetailed(transfer);
+        SwitchTableRecognizer.TableShape? table = switchResult.Shape;
         if (table is null) {
             // Not a bounded table: maybe an index into an array of records a search loop walked.
+            // Diagnostics are filled only while the site has no failure line yet, and the line is
+            // written only the first time the site fails; a site that succeeds never logs.
+            bool alreadyLogged = _recordArrayLoggedSites.Contains(transfer.Address);
             RecordArrayRecognizer.WalkDiagnostics? diagnostics =
-                _loggerService.IsEnabled(LogLevel.Information) ? new() : null;
+                !alreadyLogged && _loggerService.IsEnabled(LogLevel.Information) ? new() : null;
             RecordArrayRecognizer.RecordArrayShape? shape =
                 _recordArrayRecognizer.Recognize(transfer, diagnostics);
-            if (diagnostics is not null) {
-                LogRecordArrayWalk(transfer, shape, diagnostics);
+            if (shape is null && !alreadyLogged) {
+                _recordArrayLoggedSites.Add(transfer.Address);
+                if (diagnostics is not null) {
+                    LogRecordArrayWalk(transfer, diagnostics, switchResult);
+                }
             }
             if (shape is not null) {
                 EvaluateRecordArray(transfer, shape, transfer);
@@ -452,24 +467,70 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         Drain(worklist);
     }
 
-    /// <summary>One line per record-array recognition tried on a new indirect-target edge: the
-    /// lists found (or none), the walk's path budget and node visits, and every call the walk
-    /// could not cross because the callee write mask names the tracked register. The uncrossed
-    /// calls discriminate "the callee's write evidence was not recorded yet" (mask still
-    /// unknown) from "the path budget ran out".</summary>
-    private void LogRecordArrayWalk(CfgInstruction site, RecordArrayRecognizer.RecordArrayShape? shape,
-        RecordArrayRecognizer.WalkDiagnostics diagnostics) {
-        string lists = shape is null
-            ? "none"
-            : string.Join("; ", shape.Lists.Select(DescribeRecordList));
+    /// <summary>The one record-array failure line a site ever gets: the rendered transfer and
+    /// the tracked register, the walk's budget numbers, every stop grouped by (address, reason)
+    /// with the instruction rendered, the uncrossed calls, and the step the switch-table
+    /// recognizer refused at. Emitted only the first time the site fails, so the volume is
+    /// bounded at one line per failing site.</summary>
+    private void LogRecordArrayWalk(CfgInstruction site,
+        RecordArrayRecognizer.WalkDiagnostics diagnostics, SwitchTableRecognizer.SwitchResult switchResult) {
+        string tracks = diagnostics.TrackedRegisterIndex >= 0
+            ? $", tracks {RegisterName(diagnostics.TrackedRegisterIndex)}"
+            : "";
+        string stops = RenderStops(diagnostics);
         string calls = diagnostics.UncrossedCalls.Count == 0
             ? "-"
             : string.Join(", ", diagnostics.UncrossedCalls.Distinct().Select(call =>
                 $"{call.CallSite}->{call.Callee?.ToString() ?? "?"} mask {call.Mask:X4}"));
+        string switchRefusal = switchResult.StopStep is { } step
+            ? $"at {step.Address} {RenderInstruction(step.Address)} ({switchResult.StopReason})"
+            : $"({switchResult.StopReason})";
         _loggerService.LogInformation(
-            "Record array at {Address}: lists {Lists}, {Paths} paths used, {Truncated} truncated at {Max}, {Visits} nodes visited, uncrossed calls {Calls}",
-            site.Address, lists, diagnostics.PathsUsed, diagnostics.PathsTruncated,
-            RecordArrayRecognizer.MaxPaths, diagnostics.NodeVisits, calls);
+            "Record array at {Address} ({Transfer}{Tracks}): no lists, {Visits} nodes visited, {Paths} paths used, {Truncated} truncated at {Max}; stops: {Stops}; uncrossed calls {Calls}; switch refused {SwitchRefusal}",
+            site.Address, _nodeToString.ToAssemblyString(site), tracks, diagnostics.NodeVisits,
+            diagnostics.PathsUsed, diagnostics.PathsTruncated,
+            RecordArrayRecognizer.MaxPaths, stops, calls, switchRefusal);
+    }
+
+    private string RenderStops(RecordArrayRecognizer.WalkDiagnostics diagnostics) {
+        if (diagnostics.Stops.Count == 0) {
+            return "-";
+        }
+        List<string> groups = [];
+        foreach (IGrouping<(SegmentedAddress, RecordArrayRecognizer.WalkStop), (SegmentedAddress At, RecordArrayRecognizer.WalkStop Stop)> group
+            in diagnostics.Stops.GroupBy(stop => (stop.At, stop.Stop))) {
+            groups.Add($"{group.Key.Item1} {RenderInstruction(group.Key.Item1)} {StopText(group.Key.Item2, diagnostics.TrackedRegisterIndex)} x{group.Count()}");
+            if (groups.Count == 8) {
+                break;
+            }
+        }
+        int remaining = diagnostics.Stops
+            .GroupBy(stop => (stop.At, stop.Stop))
+            .Count() - groups.Count;
+        string suffix = remaining > 0 ? $" and {remaining} more" : "";
+        return string.Join("; ", groups) + suffix;
+    }
+
+    private static string StopText(RecordArrayRecognizer.WalkStop stop, int registerIndex) => stop switch {
+        RecordArrayRecognizer.WalkStop.NoPredecessor => "no predecessor",
+        RecordArrayRecognizer.WalkStop.UnreadablePredecessor => "predecessor not readable",
+        RecordArrayRecognizer.WalkStop.UnhandledRegisterWrite => $"writes {RegisterName(registerIndex)} in an unhandled shape",
+        RecordArrayRecognizer.WalkStop.WritesAllRegisters => "writes all registers",
+        RecordArrayRecognizer.WalkStop.TransitionLimit => "transition limit",
+        RecordArrayRecognizer.WalkStop.NodeVisitLimit => "node visit limit",
+        _ => "already on path"
+    };
+
+    private static string RegisterName(int registerIndex) =>
+        registerIndex >= 0
+            ? ((RegisterIndex)registerIndex).ToString().Replace("Index", "").ToUpper()
+            : "?";
+
+    /// <summary>The assembly text of the first node decoded at <paramref name="address"/>, or
+    /// nothing when no node exists there.</summary>
+    private string RenderInstruction(SegmentedAddress address) {
+        CfgInstruction? node = _nodeIndex.GetAtAddress(address).FirstOrDefault();
+        return node is null ? "" : _nodeToString.ToAssemblyString(node);
     }
 
     private static string DescribeRecordList(RecordArrayRecognizer.RecordList list) {
@@ -670,6 +731,7 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         foreach (CfgInstruction trigger in _pending.Keys.ToList()) {
             RetryPending(trigger);
         }
+        LogPendingCalleesSummary();
     }
 
     private void TryEnqueueCandidate(CfgInstruction? trigger, DiscoveryCandidate candidate, Queue<ExploreItem> worklist) {
@@ -1455,7 +1517,10 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
                     continue;
                 }
                 _incompleteCalleeProof.Remove(callee);
-                switch (_calleeReturnScanner.Scan(callee, node => IsCalleeKnownToReturn(node, out _))) {
+                CalleeReturnScanner.ScanResult result =
+                    _calleeReturnScanner.Scan(callee, node => IsCalleeKnownToReturn(node, out _));
+                _lastProofResult[callee] = result;
+                switch (result.Outcome) {
                     case CalleeReturnScanner.Outcome.Near:
                         ProveCallee(callee, CallDistance.Near);
                         progress = true;
@@ -1475,8 +1540,53 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
                         _refusedCalleeProof.Add(callee);
                         break;
                 }
+                if (result.Outcome is CalleeReturnScanner.Outcome.Refused or CalleeReturnScanner.Outcome.Incomplete) {
+                    LogCalleeNotProven(callee, result);
+                }
             }
             _drainInserted = false;
+        }
+    }
+
+    /// <summary>The one not-proven line a callee ever gets: where and why the scan stopped, and
+    /// the call sites waiting on it. The first not-proven outcome logs even when it is
+    /// Incomplete: a later Refused does not log again, and the dump summary shows the last
+    /// result.</summary>
+    private void LogCalleeNotProven(SegmentedAddress callee, CalleeReturnScanner.ScanResult result) {
+        if (!_proofLoggedCallees.Add(callee) || !_loggerService.IsEnabled(LogLevel.Information)) {
+            return;
+        }
+        _loggerService.LogInformation("Callee {Address} not proven to return: {OutcomePart}; pending calls {Sites}",
+            callee, DescribeProofResult(result), DescribePendingSites(callee));
+    }
+
+    private string DescribeProofResult(CalleeReturnScanner.ScanResult result) {
+        string instruction = result.At is { } at ? RenderInstruction(at) : "";
+        string atPart = result.At is { } atAddress
+            ? $" at {atAddress}{(instruction.Length > 0 ? $" {instruction}" : "")}"
+            : "";
+        string outcome = result.Outcome == CalleeReturnScanner.Outcome.Incomplete ? "incomplete" : "refused";
+        return $"{outcome}{atPart} ({result.Reason})";
+    }
+
+    private string DescribePendingSites(SegmentedAddress callee) =>
+        !_pendingCallSites.TryGetValue(callee, out List<PendingCallSite>? sites)
+            ? "-"
+            : string.Join(", ", sites.Select(site => site.Call.Address.ToString()));
+
+    /// <summary>Dump-time summary: one line per callee that still has pending call sites, with
+    /// its last scan result. These are exactly the calls that become
+    /// <c>Untested return from call</c> in generated code.</summary>
+    private void LogPendingCalleesSummary() {
+        if (_pendingCallSites.Count == 0 || !_loggerService.IsEnabled(LogLevel.Information)) {
+            return;
+        }
+        foreach ((SegmentedAddress callee, List<PendingCallSite> sites) in _pendingCallSites) {
+            string resultPart = _lastProofResult.TryGetValue(callee, out CalleeReturnScanner.ScanResult? result)
+                ? DescribeProofResult(result)
+                : "never scanned";
+            _loggerService.LogInformation("Callee {Address} still has pending call sites at dump: {OutcomePart}; pending calls {Sites}",
+                callee, resultPart, string.Join(", ", sites.Select(site => site.Call.Address.ToString())));
         }
     }
 

@@ -48,11 +48,33 @@ internal sealed class RecordArrayRecognizer {
     /// (a null argument allocates and reads nothing): paths the budget was charged, continuations
     /// the budget dropped, nodes visited, and every call predecessor the walk could not cross
     /// because the callee write mask still names the tracked register.</summary>
+    /// <summary>Why one backward path of the walk ended without a record list.</summary>
+    internal enum WalkStop {
+        /// <summary>The cursor has no predecessor at all.</summary>
+        NoPredecessor,
+        /// <summary>A predecessor exists but IsReadable is false.</summary>
+        UnreadablePredecessor,
+        /// <summary>The predecessor writes the tracked register and is not mov R,imm or add R,imm.</summary>
+        UnhandledRegisterWrite,
+        /// <summary>The predecessor writes all registers.</summary>
+        WritesAllRegisters,
+        /// <summary>The path crossed more block transitions than the walk allows.</summary>
+        TransitionLimit,
+        /// <summary>The walk visited its maximum number of nodes.</summary>
+        NodeVisitLimit,
+        /// <summary>The predecessor is already on the current path.</summary>
+        AlreadyOnPath
+    }
+
     internal sealed class WalkDiagnostics {
         public int PathsUsed { get; internal set; }
         public int PathsTruncated { get; internal set; }
         public int NodeVisits { get; internal set; }
         public List<(SegmentedAddress CallSite, SegmentedAddress? Callee, ushort Mask)> UncrossedCalls { get; } = [];
+        /// <summary>One record per place where a path ends without a list.</summary>
+        public List<(SegmentedAddress At, WalkStop Stop)> Stops { get; } = [];
+        /// <summary>The register the walk tracks, or -1 when the site's index expression did not parse.</summary>
+        public int TrackedRegisterIndex { get; internal set; } = -1;
     }
 
     private readonly CfgNodeIndex _nodeIndex;
@@ -88,6 +110,9 @@ internal sealed class RecordArrayRecognizer {
                 out ushort displacement)
             || SwitchTableRecognizer.GetSegmentRegisterIndex(pointer) is not int segmentRegisterIndex) {
             return null;
+        }
+        if (diagnostics is not null) {
+            diagnostics.TrackedRegisterIndex = registerIndex;
         }
         List<RecordList> lists = [];
         int paths = 0;
@@ -185,12 +210,28 @@ internal sealed class RecordArrayRecognizer {
     private void Walk(CfgInstruction cursor, int registerIndex, ushort delta, int transitions,
         HashSet<CfgInstruction> visited, List<RecordList> lists, ref int paths) {
         if (_nodeVisits >= CalleeReturnScanner.MaxNodes) {
+            _diagnostics?.Stops.Add((cursor.Address, WalkStop.NodeVisitLimit));
             return;
         }
         _nodeVisits++;
         ushort registerBit = (ushort)(1 << registerIndex);
         List<(CfgInstruction Node, bool PassThrough)> continuations =
             Continuations(cursor, registerBit).ToList();
+        if (_diagnostics is not null) {
+            bool anyInstructionPredecessor = false;
+            foreach (ICfgNode predecessorNode in cursor.Predecessors) {
+                if (predecessorNode is not CfgInstruction instruction) {
+                    continue;
+                }
+                anyInstructionPredecessor = true;
+                if (!IsReadable(instruction)) {
+                    _diagnostics.Stops.Add((instruction.Address, WalkStop.UnreadablePredecessor));
+                }
+            }
+            if (!anyInstructionPredecessor) {
+                _diagnostics.Stops.Add((cursor.Address, WalkStop.NoPredecessor));
+            }
+        }
         // The budget counts paths: a node with n continuations adds n-1 branches.
         paths += Math.Max(0, continuations.Count - 1);
         foreach ((CfgInstruction predecessor, bool passThrough) in continuations) {
@@ -201,10 +242,12 @@ internal sealed class RecordArrayRecognizer {
                 continue;
             }
             if (visited.Contains(predecessor)) {
+                _diagnostics?.Stops.Add((predecessor.Address, WalkStop.AlreadyOnPath));
                 continue;
             }
             int nextTransitions = transitions + TransitionCount(cursor, predecessor);
             if (nextTransitions > MaxTransitions) {
+                _diagnostics?.Stops.Add((predecessor.Address, WalkStop.TransitionLimit));
                 continue;
             }
             ushort writes = passThrough ? (ushort)0 : RegisterWriteSet.MayWrite(predecessor);
@@ -215,6 +258,7 @@ internal sealed class RecordArrayRecognizer {
                 continue;
             }
             if (writes == (ushort)RegisterBits.AllExceptCs) {
+                _diagnostics?.Stops.Add((predecessor.Address, WalkStop.WritesAllRegisters));
                 continue;
             }
             if (IsMovRegisterImmediate(predecessor, registerIndex, out ushort immediate)) {
@@ -228,7 +272,9 @@ internal sealed class RecordArrayRecognizer {
                 visited.Add(predecessor);
                 Walk(predecessor, registerIndex, (ushort)(delta + step), nextTransitions, visited, lists, ref paths);
                 visited.Remove(predecessor);
+                continue;
             }
+            _diagnostics?.Stops.Add((predecessor.Address, WalkStop.UnhandledRegisterWrite));
         }
     }
 
