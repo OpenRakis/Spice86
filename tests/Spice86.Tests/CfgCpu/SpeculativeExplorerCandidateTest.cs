@@ -531,7 +531,7 @@ public sealed class SpeculativeExplorerCandidateTest : SpeculativeTestBase {
         for (int i = 0; i < 33; i++) {
             SegmentedAddress target = new(0x200, (ushort)(0x80 + i));
             WriteRet(target);
-            candidates.Add(new DiscoveryCandidate(target, site, InstructionSuccessorType.Normal, ExploreSource.TableEntry));
+            candidates.Add(new DiscoveryCandidate(target, site, InstructionSuccessorType.Normal, ExploreSource.RegisterValue));
         }
         RegisterImage();
 
@@ -541,6 +541,48 @@ public sealed class SpeculativeExplorerCandidateTest : SpeculativeTestBase {
         // Assert: 32 accepted, the 33rd dropped.
         int decoded = candidates.Count(c => NodeIndex.HasAddress(c.Target));
         decoded.Should().Be(32, "the per-site cap drops targets past 32 distinct ones");
+        NodeIndex.HasAddress(candidates[32].Target).Should().BeFalse();
+    }
+
+
+    [Fact]
+    public void TableEntryTargetsAreNotCappedPerSite() {
+        // Arrange: 40 distinct trusted targets reached from the same site, each a RET.
+        CfgInstruction site = CreateObservedNode(new SegmentedAddress(0x200, 0x20));
+        List<DiscoveryCandidate> candidates = [];
+        for (int i = 0; i < 40; i++) {
+            SegmentedAddress target = new(0x200, (ushort)(0x80 + i));
+            WriteRet(target);
+            candidates.Add(new DiscoveryCandidate(target, site, InstructionSuccessorType.Normal, ExploreSource.TableEntry));
+        }
+        RegisterImage();
+
+        // Act
+        _explorer.ExploreCandidates(CreateTrigger(), candidates);
+
+        // Assert
+        int decoded = candidates.Count(c => NodeIndex.HasAddress(c.Target));
+        decoded.Should().Be(40, "a proven table explores all its entries");
+    }
+
+    [Fact]
+    public void CodeBoundedTableTargetsKeepTheCap() {
+        // Arrange: 33 distinct trusted targets reached from the same site, each a RET.
+        CfgInstruction site = CreateObservedNode(new SegmentedAddress(0x200, 0x20));
+        List<DiscoveryCandidate> candidates = [];
+        for (int i = 0; i < 33; i++) {
+            SegmentedAddress target = new(0x200, (ushort)(0x80 + i));
+            WriteRet(target);
+            candidates.Add(new DiscoveryCandidate(target, site, InstructionSuccessorType.Normal, ExploreSource.CodeBoundedTable));
+        }
+        RegisterImage();
+
+        // Act
+        _explorer.ExploreCandidates(CreateTrigger(), candidates);
+
+        // Assert
+        int decoded = candidates.Count(c => NodeIndex.HasAddress(c.Target));
+        decoded.Should().Be(32, "only proven table entries bypass the per-site cap");
         NodeIndex.HasAddress(candidates[32].Target).Should().BeFalse();
     }
 
