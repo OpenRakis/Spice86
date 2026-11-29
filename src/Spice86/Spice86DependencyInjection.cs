@@ -547,7 +547,7 @@ public class Spice86DependencyInjection : IDisposable {
                 { "BLASTER", soundBlaster.BlasterString } }, ioPortDispatcher, loggerService,
             floppyDiskTimingService,
             mixer, driveActivityNotifier, a20Gate, memoryAsmWriter, callbackHandler, emsManager,
-            loadedImageRegistry, emulatedClock, serviceCallEvents, recordedRunFacts, cfgCpu.ExecutionContextManager);
+            loadedImageRegistry, emulatedClock, serviceCallEvents, recordedRunFacts);
 
         if (configuration.Xms is not false && loggerService.IsEnabled(LogLevel.Information)) {
             loggerService.LogInformation("DOS XMS driver created...");

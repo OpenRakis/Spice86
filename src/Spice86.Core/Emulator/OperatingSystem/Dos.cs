@@ -4,7 +4,6 @@ namespace Spice86.Core.Emulator.OperatingSystem;
 
 using Spice86.Core.CLI.RuntimeOptions;
 using Spice86.Core.Emulator.CPU;
-using Spice86.Core.Emulator.CPU.CfgCpu;
 using Spice86.Core.Emulator.Devices;
 using Spice86.Core.Emulator.Devices.ExternalInput;
 using Spice86.Core.Emulator.Devices.Sound;
@@ -214,7 +213,6 @@ public sealed class Dos : IStatefulDevice<DosState>, IDriveStatusProvider, IDisc
     /// <param name="emulatedClock">The emulated clock backing the DOS date/time services and FCB timestamps.</param>
     /// <param name="serviceCallEvents">The service call events the DOS interrupt handlers report their service calls to.</param>
     /// <param name="recordedRunFacts">Records the run facts DOS observes for the code generator.</param>
-    /// <param name="executionContextManager">Tracks execution contexts for speculative exploration.</param>
     public Dos(DosOptions options, IMemory memory,
         IFunctionHandlerProvider functionHandlerProvider, Stack stack, State state,
         BiosKeyboardBuffer biosKeyboardBuffer, KeyboardInt16Handler keyboardInt16Handler,
@@ -230,8 +228,7 @@ public sealed class Dos : IStatefulDevice<DosState>, IDriveStatusProvider, IDisc
         LoadedImageRegistry loadedImageRegistry,
         IEmulatedClock emulatedClock,
         ServiceCallEvents serviceCallEvents,
-        RecordedRunFacts recordedRunFacts,
-        ExecutionContextManager executionContextManager) {
+        RecordedRunFacts recordedRunFacts) {
         _loggerService = loggerService;
         _biosKeyboardBuffer = biosKeyboardBuffer;
         _memory = memory;
@@ -294,8 +291,7 @@ public sealed class Dos : IStatefulDevice<DosState>, IDriveStatusProvider, IDisc
         DosInt21Handler = new DosInt21Handler(_memory, functionHandlerProvider, stack, state, serviceCallEvents,
             keyboardInt16Handler, CountryInfo, _codePageState, dosStringDecoder,
             MemoryManager, FileManager, DosDriveManager, ProcessManager,
-            DosTables, DosSysVars, _loggerService, FcbManager, dosDateTime, recordedRunFacts,
-            executionContextManager);
+            DosTables, DosSysVars, _loggerService, FcbManager, dosDateTime, recordedRunFacts);
         DosInt23Handler = new DosInt23Handler(_memory, functionHandlerProvider, stack, state, serviceCallEvents, ProcessManager, _loggerService);
         DosInt24Handler = new DosInt24Handler(_memory, functionHandlerProvider, stack, state, serviceCallEvents, _loggerService);
         DosInt20Handler = new DosInt20Handler(_memory, functionHandlerProvider, stack, state, serviceCallEvents, DosInt21Handler, _loggerService);

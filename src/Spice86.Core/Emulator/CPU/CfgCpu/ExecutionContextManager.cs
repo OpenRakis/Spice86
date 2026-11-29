@@ -42,6 +42,17 @@ public class ExecutionContextManager : InstructionReplacer, IClearable {
     // handlers declare are covered through InstalledInterruptHandlers instead.
     private static readonly HashSet<byte> MachineInvocableDosVectors = [0x1B, 0x22, 0x23, 0x24, 0x28];
 
+    // By BIOS convention these vectors hold pointers to data tables, not handlers: 1Dh video
+    // parameters, 1Eh diskette parameters, 1Fh 8x8 graphics font for characters 80h-FFh, 41h and
+    // 46h hard disk parameters, 43h current character font. The video BIOS rewrites 1Fh and 43h
+    // on every mode set (VgaFunctionality.SetMode). Programs read them and never call them, so
+    // exploring them would decode table bytes as code. 22h is the DOS terminate address: at EXEC,
+    // DOS saves the parent's resume point in the child's PSP and copies it back here at terminate,
+    // then jumps to it. It is always the code after the parent's EXEC int 21h, which execution
+    // reaches as the return of that call, so exploring it only adds a second entry point for the
+    // same code.
+    private static readonly HashSet<byte> UnexploredVectors = [0x1D, 0x1E, 0x1F, 0x22, 0x41, 0x43, 0x46];
+
     public ExecutionContextManager(IMemory memory,
         State state,
         CfgNodeFeeder cfgNodeFeeder,
@@ -60,7 +71,7 @@ public class ExecutionContextManager : InstructionReplacer, IClearable {
         _functionCatalogue = functionCatalogue;
         _installedInterruptHandlers = installedInterruptHandlers;
         if (_cfgNodeFeeder.IsSpeculativeExplorationEnabled) {
-            WatchMachineInvocableVectorCells();
+            WatchInterruptVectorCells();
         }
         _useCodeOverride = useCodeOverride;
         _cpuHeavyLogger = cpuHeavyLogger;
@@ -207,21 +218,18 @@ public class ExecutionContextManager : InstructionReplacer, IClearable {
     }
 
     /// <summary>
-    /// Explores an interrupt handler the program just installed through <c>int 21h AH=25h</c> and,
-    /// when <paramref name="vector"/> is one the machine can invoke on its own (hardware IRQs,
+    /// Explores an interrupt handler the IVT watch just saw installed and, when
+    /// <paramref name="vector"/> is one the machine can invoke on its own (hardware IRQs,
     /// chained vectors the installed handlers raise, and the DOS vectors the emulator routes to
     /// program code), registers the handler entry node as a generation root once it exists with a
     /// block. Handlers on other vectors are explored but not registered: nothing outside the
-    /// program can invoke them. No-op for the exploration itself when speculation is off.
+    /// program can invoke them.
     /// </summary>
     /// <param name="vector">The interrupt vector the handler was installed on.</param>
     /// <param name="handler">The installed handler's entry address.</param>
-    /// <param name="trigger">The <c>int 21h</c> node that invoked the install; pending candidates
+    /// <param name="trigger">The program instruction that installed the handler; pending candidates
     /// are keyed on it and retried at the start of each of its executions.</param>
-    public void ExploreInstalledHandler(byte vector, SegmentedAddress handler, CfgInstruction? trigger) {
-        if (!_cfgNodeFeeder.IsSpeculativeExplorationEnabled) {
-            return;
-        }
+    private void ExploreInstalledHandler(byte vector, SegmentedAddress handler, CfgInstruction? trigger) {
         if (!IsMachineInvocableVector(vector)) {
             _cfgNodeFeeder.ExploreInstalledHandler(handler, trigger);
             return;
@@ -256,37 +264,40 @@ public class ExecutionContextManager : InstructionReplacer, IClearable {
         || MachineInvocableDosVectors.Contains(vector);
 
     /// <summary>
-    /// Watches the four-byte IVT entry of every vector <see cref="ExploreInstalledHandler"/> can
-    /// register: hardware vectors, chained vectors, and the DOS vectors the emulator routes to
-    /// program code. A program that writes a handler directly into the table (no int 21h call)
-    /// gets the same exploration as one that installs through AH=25h: each write re-evaluates the
-    /// far pointer at the next instruction boundary and the new handler is explored with the
-    /// writing instruction as trigger. The IVT always sits at physical 0, so watching can start at
-    /// construction.
+    /// Watches the four-byte IVT entry of every vector except the BIOS data-pointer vectors. A
+    /// program that writes a handler directly into the table (no int 21h call) gets the same
+    /// exploration as one that installs through AH=25h: each write re-evaluates the far pointer at
+    /// the next instruction boundary and the new handler is explored with the writing instruction
+    /// as trigger. BIOS data-table vectors and the DOS terminate vector are skipped. Entry-point
+    /// registration still applies only to the machine-invocable vectors.
+    /// The IVT always sits at physical 0, so watching can start at construction.
     /// </summary>
-    private void WatchMachineInvocableVectorCells() {
-        IEnumerable<byte> vectors = _installedInterruptHandlers.HardwareVectorNumbers
-            .Concat(_installedInterruptHandlers.ChainedVectorNumbers)
-            .Concat(MachineInvocableDosVectors);
-        foreach (byte vector in vectors) {
+    private void WatchInterruptVectorCells() {
+        for (int vector = 0; vector < 256; vector++) {
+            byte vectorNumber = (byte)vector;
+            if (UnexploredVectors.Contains(vectorNumber)) {
+                continue;
+            }
             _cfgNodeFeeder.WatchedPointerCells.Watch((uint)vector * 4, 4,
                 new WatchedPointerCells.WatchedCellDependent(
-                    (value, trigger) => OnIvtVectorValue(vector, value, trigger)));
+                    (value, trigger) => OnIvtVectorValue(vectorNumber, value, trigger)));
         }
     }
 
     private void OnIvtVectorValue(byte vector, uint value, CfgInstruction? trigger) {
         SegmentedAddress handler = new((ushort)(value >> 16), (ushort)value);
-        if (_installedInterruptHandlers.IsInstalledHandler(handler)) {
+        if (trigger is null || _installedInterruptHandlers.IsInstalledHandler(handler)) {
             // The emulator's own installs write these cells too; their handlers are already
             // seeded known-safe and must not be explored again.
             return;
         }
-        if (trigger is null || trigger.ExecutionAst is InterruptCallNode or CallbackNode) {
-            // Only a program instruction that stores to memory is a real install: writes made
-            // inside an emulated interrupt service or callback (the BIOS installs, DOS exec
-            // recording a child's vectors, the int 21h AH=25h path the handler seam already
-            // reports) would otherwise seed DOS bookkeeping as handlers.
+        if (trigger.ExecutionAst is CallbackNode) {
+            // An emulator service wrote the vector (int 21h AH=25h, or the terminate path restoring
+            // the parent's vectors): pending candidates are keyed on the program's int node.
+            trigger = CurrentExecutionContext.FunctionHandler.CurrentCallInitiator;
+        } else if (trigger.ExecutionAst is InterruptCallNode) {
+            // Writes made inside an emulated interrupt service would otherwise seed DOS
+            // bookkeeping as handlers.
             return;
         }
         ExploreInstalledHandler(vector, handler, trigger);
