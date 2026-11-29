@@ -74,6 +74,7 @@
 ;   [0x0412] = 0xDD or 0x1B (PB: dec step)
 ;   [0x0413] = 0xDD or 0x1C (PC: mul by a constant, DS table)
 ;   [0x0414] = 0xDD or 0x1D (PD: and;je lower bound)
+;   [0x0415] = 0xDD or 0x1E (PE: index bounded by the callee that returns it)
 ;   [0x0407] = 0xAA (done)
 
 use16
@@ -412,12 +413,63 @@ pd_default:
     hlt
 pd_case1:
     mov byte [0x0414], 0xDD
-    jmp u_switch
+    jmp pe
 pd_case2:
     mov byte [0x0414], 0x1D
-    jmp u_switch
+    jmp pe
 pd_case3:
     hlt
+
+    ; PE: callee-bounded index (the 017E:1B7D shape) - the index is the return
+    ; value of pe_f, which ends with and ax,0Fh, so the table bound is the
+    ; callee's mask. The transfer is an indirect near call: entries are called
+    ; and must ret. Index 0 (discovery) or 1 (unobserved); entries 2..15 are
+    ; negative hlt targets the speculative read decodes but never executes.
+pe:
+    call pe_f
+    shl ax, 1
+    mov si, ax
+    call word [cs:si+pe_table]
+    jmp u_switch
+pe_case0:
+    mov byte [0x0415], 0xDD
+    ret
+pe_case1:
+    mov byte [0x0415], 0x1E
+    ret
+pe_case2:
+    hlt
+pe_case3:
+    hlt
+pe_case4:
+    hlt
+pe_case5:
+    hlt
+pe_case6:
+    hlt
+pe_case7:
+    hlt
+pe_case8:
+    hlt
+pe_case9:
+    hlt
+pe_case10:
+    hlt
+pe_case11:
+    hlt
+pe_case12:
+    hlt
+pe_case13:
+    hlt
+pe_case14:
+    hlt
+pe_case15:
+    hlt
+pe_f:
+    mov al, [0x0500]
+    mov ah, 0
+    and ax, 0x0F
+    ret
 
     ; U: unscaled mask index. bx = selector*2 (0 on the discovery run, 2 on the
     ; unobserved run), bounded by and bx,1Fh; the scale step sits outside the
@@ -685,6 +737,7 @@ pa_table:      dw pa_case0, pa_case1, pa_case2
 pb_table:      dw pb_case0, pb_case1
 pc_table:      dw pc_case0, pc_case1
 pd_table:      dw done, pd_case1, pd_case2, pd_case3
+pe_table:      dw pe_case0, pe_case1, pe_case2, pe_case3, pe_case4, pe_case5, pe_case6, pe_case7, pe_case8, pe_case9, pe_case10, pe_case11, pe_case12, pe_case13, pe_case14, pe_case15
 p1_table:      dw p1_case0, p1_case1, p1_case2
 p2_table:      dw p2_case0, p2_case1, p2_case2
 p3_table:      dw p3_case0, p3_case1, p3_case2

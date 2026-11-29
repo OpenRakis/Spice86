@@ -66,10 +66,6 @@ internal sealed class CalleeReturnScanner {
     /// address in its reason, for example <c>missing node at 017E:1234</c>.</summary>
     public sealed record ScanResult(Outcome Outcome, SegmentedAddress? At, string? Reason);
 
-    /// <summary>Stack state one path carries: bytes the callee pushed so far and, when a
-    /// <c>mov bp,sp</c> frame is open, the pushed count at the moment BP was set to SP.</summary>
-    private readonly record struct PathState(CfgInstruction Node, int Pushed, int? Frame);
-
     private readonly CfgNodeIndex _nodeIndex;
 
     public CalleeReturnScanner(CfgNodeIndex nodeIndex) {
@@ -83,58 +79,40 @@ internal sealed class CalleeReturnScanner {
     /// followed at <see cref="CfgInstruction.NextInMemoryAddress32"/>.
     /// </summary>
     public ScanResult Scan(SegmentedAddress calleeEntry, Func<CfgInstruction, bool> callMayReturn) {
-        HashSet<PathState> visited = new();
-        HashSet<CfgInstruction> nodes = new();
-        Stack<PathState> work = new();
-        foreach (CfgInstruction start in _nodeIndex.GetAtAddress(calleeEntry)) {
-            work.Push(new PathState(start, 0, null));
-        }
-        if (work.Count == 0) {
-            return new ScanResult(Outcome.Incomplete, null, $"missing node at {calleeEntry}");
-        }
         CallDistance? endings = null;
-        SegmentedAddress? missing = null;
-        while (work.Count > 0) {
-            PathState state = work.Pop();
-            if (!visited.Add(state)) {
-                continue;
-            }
-            CfgInstruction node = state.Node;
-            nodes.Add(node);
-            if (nodes.Count > MaxNodes) {
-                return new ScanResult(Outcome.Refused, node.Address, $"over {MaxNodes} nodes");
-            }
-            Verdict verdict = ClassifyTerminator(node, callMayReturn,
-                out CallDistance end, out SegmentedAddress? continuation,
-                out List<SegmentedAddress>? successors, ref state, out string? refusalReason);
-            if (verdict == Verdict.Refuse) {
-                return new ScanResult(Outcome.Refused, node.Address, refusalReason);
-            }
-            if (verdict == Verdict.End) {
+        WalkStatus status = WalkCallee(calleeEntry, new StackPath(0, null), callMayReturn,
+            (CfgInstruction node, ref StackPath state, out string? refusal) => {
+                if (node.IsCall) {
+                    // A call stepped over at its continuation is balanced by construction.
+                    refusal = null;
+                    return true;
+                }
+                int pushed = state.Pushed;
+                int? frame = state.Frame;
+                if (!ApplyStackEffect(node, ref pushed, ref frame, out refusal)) {
+                    return false;
+                }
+                state = new StackPath(pushed, frame);
+                return true;
+            },
+            (CfgInstruction node, in StackPath state, CallDistance distance, out string? refusal) => {
                 if (state.Pushed != 0) {
-                    return new ScanResult(Outcome.Refused, node.Address, $"unbalanced path (+{state.Pushed})");
+                    refusal = $"unbalanced path (+{state.Pushed})";
+                    return false;
                 }
-                if ((endings ??= end) != end) {
-                    return new ScanResult(Outcome.Refused, node.Address, "mixed return distances");
+                if ((endings ??= distance) != distance) {
+                    refusal = "mixed return distances";
+                    return false;
                 }
-                continue;
-            }
-            if (continuation is { } next) {
-                if (!PushAll(work, next, state)) {
-                    missing ??= next;
-                }
-                continue;
-            }
-            if (successors is { } list) {
-                foreach (SegmentedAddress successor in list) {
-                    if (!PushAll(work, successor, state)) {
-                        missing ??= successor;
-                    }
-                }
-            }
+                refusal = null;
+                return true;
+            },
+            out SegmentedAddress? failureAt, out string? failureReason);
+        if (status == WalkStatus.Incomplete) {
+            return new ScanResult(Outcome.Incomplete, null, failureReason);
         }
-        if (missing is { } missingAddress) {
-            return new ScanResult(Outcome.Incomplete, null, $"missing node at {missingAddress}");
+        if (status == WalkStatus.Refused) {
+            return new ScanResult(Outcome.Refused, failureAt, failureReason);
         }
         return endings switch {
             CallDistance.Near => new ScanResult(Outcome.Near, null, null),
@@ -145,40 +123,194 @@ internal sealed class CalleeReturnScanner {
         };
     }
 
-    private bool PushAll(Stack<PathState> work, SegmentedAddress address, PathState state) {
+    /// <summary>
+    /// Proves a bound on the value a callee returns in the register <paramref name="registerIndex"/>
+    /// (a 16-bit parent index in <see cref="RegisterBits"/> order): every path to a near
+    /// <c>ret</c> must reach it with the last write to the register being an
+    /// <c>and R,mask</c> with <c>mask = 2^n-1</c>. A nested call stepped over clobbers the
+    /// register. Returns false when the callee is not fully decoded or a path fails the rule.
+    /// </summary>
+    public bool TryScanReturnValueMask(SegmentedAddress calleeEntry, int registerIndex,
+        Func<CfgInstruction, bool> callMayReturn, out ushort mask) {
+        int best = -1;
+        WalkStatus status = WalkCallee(calleeEntry, new MaskPath(-1), callMayReturn,
+            (CfgInstruction node, ref MaskPath state, out string? refusal) => {
+                refusal = null;
+                if (node.IsCall) {
+                    // A nested callee returns its own value in the register.
+                    state = new MaskPath(-1);
+                    return true;
+                }
+                if ((RegisterWriteSet.MayWrite(node) & (1 << registerIndex)) == 0) {
+                    return true;
+                }
+                state = new MaskPath(SwitchTableRecognizer.MatchAndMask(node, registerIndex));
+                return true;
+            },
+            (CfgInstruction node, in MaskPath state, CallDistance distance, out string? refusal) => {
+                if (distance != CallDistance.Near) {
+                    refusal = "not a near return";
+                    return false;
+                }
+                if (state.Mask < 0) {
+                    refusal = "return value not masked";
+                    return false;
+                }
+                best = Math.Max(best, state.Mask);
+                refusal = null;
+                return true;
+            },
+            out _, out _);
+        if (status != WalkStatus.Complete || best < 0) {
+            mask = 0;
+            return false;
+        }
+        mask = (ushort)best;
+        return true;
+    }
+
+    /// <summary>Stack state one return-proof path carries: bytes the callee pushed so far and,
+    /// when a <c>mov bp,sp</c> frame is open, the pushed count at the moment BP was set to SP.</summary>
+    private readonly record struct StackPath(int Pushed, int? Frame);
+
+    /// <summary>Return-value-mask state one path carries: the mask of the last write to the
+    /// tracked register, or -1 when the value is not known to be masked.</summary>
+    private readonly record struct MaskPath(int Mask);
+
+    private enum WalkStatus {
+        Complete,
+        Incomplete,
+        Refused
+    }
+
+    private delegate bool PlainInstructionEffect<TState>(CfgInstruction node, ref TState state, out string? refusal);
+
+    private delegate bool ReturnReached<TState>(CfgInstruction node, in TState state, CallDistance distance, out string? refusal);
+
+    /// <summary>
+    /// The callee subgraph walk shared by the return proof and the return-value scans: static
+    /// successors from the entry, nested calls and interrupts known to return stepped over at
+    /// their in-memory continuation, at most <see cref="MaxNodes"/> distinct instructions.
+    /// <paramref name="plainEffect"/> applies one non-control-flow instruction (and one
+    /// stepped-over call) to the per-path state; <paramref name="returnReached"/> records a
+    /// path ending at a return. Both refuse the walk by returning false.
+    /// </summary>
+    private WalkStatus WalkCallee<TState>(
+        SegmentedAddress calleeEntry,
+        TState initialState,
+        Func<CfgInstruction, bool> callMayReturn,
+        PlainInstructionEffect<TState> plainEffect,
+        ReturnReached<TState> returnReached,
+        out SegmentedAddress? failureAt,
+        out string? failureReason) where TState : notnull {
+        failureAt = null;
+        failureReason = null;
+        HashSet<(CfgInstruction, TState)> visited = new();
+        HashSet<CfgInstruction> nodes = new();
+        Stack<(CfgInstruction Node, TState State)> work = new();
+        foreach (CfgInstruction start in _nodeIndex.GetAtAddress(calleeEntry)) {
+            work.Push((start, initialState));
+        }
+        if (work.Count == 0) {
+            failureReason = $"missing node at {calleeEntry}";
+            return WalkStatus.Incomplete;
+        }
+        SegmentedAddress? missing = null;
+        while (work.Count > 0) {
+            (CfgInstruction node, TState state) = work.Pop();
+            if (!visited.Add((node, state))) {
+                continue;
+            }
+            nodes.Add(node);
+            if (nodes.Count > MaxNodes) {
+                failureAt = node.Address;
+                failureReason = $"over {MaxNodes} nodes";
+                return WalkStatus.Refused;
+            }
+            FlowKind flow = ClassifyFlow(node, callMayReturn,
+                out CallDistance end, out SegmentedAddress? continuation,
+                out List<SegmentedAddress>? successors, out string? refusalReason);
+            if (flow == FlowKind.Refuse) {
+                failureAt = node.Address;
+                failureReason = refusalReason;
+                return WalkStatus.Refused;
+            }
+            if (flow == FlowKind.Return) {
+                if (!returnReached(node, state, end, out refusalReason)) {
+                    failureAt = node.Address;
+                    failureReason = refusalReason;
+                    return WalkStatus.Refused;
+                }
+                continue;
+            }
+            TState nextState = state;
+            if (flow == FlowKind.Plain || flow == FlowKind.StepOverCall) {
+                if (!plainEffect(node, ref nextState, out refusalReason)) {
+                    failureAt = node.Address;
+                    failureReason = refusalReason;
+                    return WalkStatus.Refused;
+                }
+            }
+            if (continuation is { } next) {
+                if (!PushAll(work, next, nextState)) {
+                    missing ??= next;
+                }
+                continue;
+            }
+            if (successors is { } list) {
+                foreach (SegmentedAddress successor in list) {
+                    if (!PushAll(work, successor, nextState)) {
+                        missing ??= successor;
+                    }
+                }
+            }
+        }
+        if (missing is { } missingAddress) {
+            failureReason = $"missing node at {missingAddress}";
+            return WalkStatus.Incomplete;
+        }
+        return WalkStatus.Complete;
+    }
+
+    private bool PushAll<TState>(Stack<(CfgInstruction Node, TState State)> work, SegmentedAddress address, TState state) {
         bool found = false;
         foreach (CfgInstruction target in _nodeIndex.GetAtAddress(address)) {
             found = true;
-            work.Push(state with { Node = target });
+            work.Push((target, state));
         }
         return found;
     }
 
-    private enum Verdict {
-        /// <summary>The node ends this path in a return of <see cref="CallDistance"/> kind.</summary>
-        End,
-        /// <summary>The path continues at <c>continuation</c> or <c>successors</c>.</summary>
-        Advance,
-        /// <summary>A rule was violated; the callee cannot be proven.</summary>
+    private enum FlowKind {
+        /// <summary>The node is a return; the path ends here.</summary>
+        Return,
+        /// <summary>The node is a call or interrupt call stepped over at its continuation.</summary>
+        StepOverCall,
+        /// <summary>The node is a jump; the path follows its static successors.</summary>
+        Branch,
+        /// <summary>Any other instruction; the path falls through to its static successors.</summary>
+        Plain,
+        /// <summary>A rule was violated; the walk refuses.</summary>
         Refuse
     }
 
     /// <summary>
-    /// Classifies one instruction. <see cref="Verdict.End"/> fills <paramref name="end"/> with
-    /// the return kind; <see cref="Verdict.Advance"/> fills <paramref name="continuation"/>
-    /// (call/int to a callee known to return) or <paramref name="successors"/> (jumps and
-    /// fall-throughs); <see cref="Verdict.Refuse"/> on a rule violation.
+    /// Classifies one instruction's control flow for the callee subgraph walk. Returns end in
+    /// <paramref name="end"/> when the node is a return; fills <paramref name="continuation"/>
+    /// for a call or interrupt call to a callee known to return and <paramref name="successors"/>
+    /// for jumps and fall-throughs. Indirect transfers, far jumps out of the callee and
+    /// unrecognized terminators refuse.
     /// </summary>
-    private Verdict ClassifyTerminator(CfgInstruction node, Func<CfgInstruction, bool> callMayReturn,
+    private static FlowKind ClassifyFlow(CfgInstruction node, Func<CfgInstruction, bool> callMayReturn,
         out CallDistance end, out SegmentedAddress? continuation,
-        out List<SegmentedAddress>? successors, ref PathState state, out string? refusalReason) {
+        out List<SegmentedAddress>? successors, out string? refusalReason) {
         end = default;
         continuation = null;
         successors = null;
         refusalReason = null;
         if (node.IsInvalid || node.ExecutionAst is null) {
             refusalReason = "invalid node";
-            return Verdict.Refuse;
+            return FlowKind.Refuse;
         }
         IVisitableAstNode last = node.ExecutionAst is BlockNode block && block.Statements.Count > 0
             ? block.Statements[^1]
@@ -191,52 +323,45 @@ internal sealed class CalleeReturnScanner {
                 _ => CallDistance.Near
             };
             if (last is ReturnNearNode or ReturnFarNode or ReturnInterruptNode) {
-                return Verdict.End;
+                return FlowKind.Return;
             }
             refusalReason = "unhandled terminator shape";
-            return Verdict.Refuse;
+            return FlowKind.Refuse;
         }
         if (node.IsCall) {
             if (last is not (CallNearNode or CallFarNode or InterruptCallNode)) {
                 refusalReason = "unhandled terminator shape";
-                return Verdict.Refuse;
+                return FlowKind.Refuse;
             }
             // Indirect calls carry no static successor; a call or int to a callee not
             // known to return cannot be proven either.
             if (last is not InterruptCallNode && node.StaticSuccessorAddresses.Count == 0) {
                 refusalReason = "indirect transfer";
-                return Verdict.Refuse;
+                return FlowKind.Refuse;
             }
             if (!callMayReturn(node)) {
                 refusalReason = "call to a callee not known to return";
-                return Verdict.Refuse;
+                return FlowKind.Refuse;
             }
             continuation = node.NextInMemoryAddress32.ToSegmentedAddress();
-            return Verdict.Advance;
+            return FlowKind.StepOverCall;
         }
         if (node.IsJump) {
             if (last is JumpFarNode || node.StaticSuccessorAddresses.Count == 0) {
                 // A far jump leaves the callee; an indirect one cannot be proven to come back.
                 refusalReason = "indirect transfer";
-                return Verdict.Refuse;
+                return FlowKind.Refuse;
             }
             successors = [..node.StaticSuccessorAddresses];
-            return Verdict.Advance;
+            return FlowKind.Branch;
         }
         if (node.StaticSuccessorAddresses.Count == 0) {
             // Callback, hlt or unrecognised terminator: the path cannot be proven to come back.
             refusalReason = "unhandled terminator shape";
-            return Verdict.Refuse;
+            return FlowKind.Refuse;
         }
-        int pushed = state.Pushed;
-        int? frame = state.Frame;
-        if (!ApplyStackEffect(node, ref pushed, ref frame, out string? stackRefusal)) {
-            refusalReason = stackRefusal;
-            return Verdict.Refuse;
-        }
-        state = state with { Pushed = pushed, Frame = frame };
         successors = [..node.StaticSuccessorAddresses];
-        return Verdict.Advance;
+        return FlowKind.Plain;
     }
 
     /// <summary>

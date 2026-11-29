@@ -8,6 +8,7 @@ using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Value.Constant;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Visitor;
 using Spice86.Core.Emulator.CPU.CfgCpu.ControlFlowGraph;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
+using Spice86.Core.Emulator.CPU.Registers;
 using Spice86.Shared.Emulator.Memory;
 
 using System;
@@ -57,6 +58,13 @@ internal class SwitchTableRecognizer {
     internal sealed record SwitchResult(TableShape? Shape, CfgInstruction? StopStep, string? StopReason);
 
     private readonly Dictionary<CfgInstruction, SwitchResult> _cache = new();
+    private readonly CfgNodeIndex? _nodeIndex;
+
+    /// <summary>Creates a recognizer. <paramref name="nodeIndex"/> is needed only for the
+    /// callee return-value scan: without it a backward walk that reaches a call finds no bound.</summary>
+    public SwitchTableRecognizer(CfgNodeIndex? nodeIndex = null) {
+        _nodeIndex = nodeIndex;
+    }
 
     /// <summary>
     /// Recognizes the table shape ending at an observed <paramref name="transfer"/>, or null when
@@ -72,7 +80,7 @@ internal class SwitchTableRecognizer {
             return cached;
         }
         SwitchResult result = IsIndirectTransfer(transfer)
-            ? TryRecognize(transfer, speculative: false)
+            ? TryRecognize(transfer, speculative: false, _nodeIndex)
             : new SwitchResult(null, null, NoBoundFound);
         _cache[transfer] = result;
         return result;
@@ -83,7 +91,7 @@ internal class SwitchTableRecognizer {
     /// backward walk, but predecessor steps may go through speculative nodes too.
     /// </summary>
     internal static TableShape? RecognizeSpeculative(CfgInstruction transfer) =>
-        TryRecognize(transfer, speculative: true).Shape;
+        TryRecognize(transfer, speculative: true, null).Shape;
 
     /// <summary>
     /// True when <paramref name="node"/> is a live near indirect jmp/call reading a word memory
@@ -95,7 +103,7 @@ internal class SwitchTableRecognizer {
             Operation: InstructionOperation.JMP_NEAR or InstructionOperation.CALL_NEAR,
             Parameters: [SegmentedPointerNode { DataType.BitWidth: BitWidth.WORD_16 }] } };
 
-    private static SwitchResult TryRecognize(CfgInstruction transfer, bool speculative) {
+    private static SwitchResult TryRecognize(CfgInstruction transfer, bool speculative, CfgNodeIndex? nodeIndex) {
         if (transfer.DisplayAst is not InstructionNode {
                 Parameters: [SegmentedPointerNode pointer] } display
             || display.Operation is not (InstructionOperation.JMP_NEAR or InstructionOperation.CALL_NEAR)
@@ -180,6 +188,14 @@ internal class SwitchTableRecognizer {
                     new IndexBound(zeroTestOnPath ? 1 : null, mask));
                 zeroTestOnPath = false;
                 continue;
+            }
+            if (node.IsCall && TrackedParent(tracked, byteWidth) == (int)RegisterIndex.AxIndex
+                && TryCalleeReturnMask(node, nodeIndex, out ushort calleeMask)) {
+                // The backward walk reached the call that produces the index: when every path of
+                // the callee ends in `and AX,mask`, the return value is bounded by the mask
+                // exactly as if the and were in the caller. Nothing before the call shapes AX.
+                MergeBound(pendingBounds, BoundKey(tracked, byteWidth), new IndexBound(null, calleeMask));
+                break;
             }
             if (PushedAddressMatcher.TouchesStack(node)) {
                 if (!AcceptStackStep(node, chain, chainIndex, tracked, byteWidth)
@@ -639,12 +655,49 @@ internal class SwitchTableRecognizer {
         while (chain.Count < MaxWalkBack) {
             CfgInstruction? previous = PreviousInstruction(cursor, speculative);
             if (previous is null) {
+                // A call continuation has no unique predecessor: the call links it through its
+                // CallToReturn edge and the callee's ret links it again. When the chain stalls at
+                // such a continuation, the call is still the instruction the walk conceptually
+                // reaches, so it is appended as the last element for the callee scan. The walk
+                // never continues above the call: nothing before it shapes its result register.
+                if (FindContinuationCall(cursor, speculative) is CfgInstruction continuationCall) {
+                    chain.Add(continuationCall);
+                }
                 break;
             }
             chain.Add(previous);
             cursor = previous;
         }
         return chain;
+    }
+
+    /// <summary>The direct near call <paramref name="node"/> is the continuation of, when every
+    /// usable instruction predecessor is either that call (through its <see
+    /// cref="InstructionSuccessorType.CallToReturn"/> edge) or a return instruction, and the call
+    /// is present. Null otherwise.</summary>
+    private static CfgInstruction? FindContinuationCall(CfgInstruction node, bool speculative) {
+        CfgInstruction? call = null;
+        bool sawPredecessor = false;
+        foreach (ICfgNode predecessor in node.Predecessors) {
+            if (predecessor is not CfgInstruction instruction
+                || !(instruction.IsLive || (speculative && instruction.IsSpeculative))) {
+                continue;
+            }
+            sawPredecessor = true;
+            if (instruction.IsReturn) {
+                continue;
+            }
+            if (call is not null
+                || instruction.DisplayAst is not InstructionNode { Operation: InstructionOperation.CALL_NEAR }
+                || instruction.StaticSuccessorAddresses.Count == 0
+                || !instruction.SuccessorsPerType.TryGetValue(InstructionSuccessorType.CallToReturn,
+                        out ISet<ICfgNode>? continuations)
+                || !continuations.Contains(node)) {
+                return null;
+            }
+            call = instruction;
+        }
+        return sawPredecessor ? call : null;
     }
 
     /// <summary>
@@ -788,7 +841,7 @@ internal class SwitchTableRecognizer {
         _ => false
     };
 
-    private static bool TryMatchAnd(CfgInstruction node, out int register, out bool byteWidth,
+    internal static bool TryMatchAnd(CfgInstruction node, out int register, out bool byteWidth,
         out ushort mask) {
         register = 0;
         byteWidth = false;
@@ -806,5 +859,29 @@ internal class SwitchTableRecognizer {
         byteWidth = width is BitWidth.BYTE_8;
         mask = (ushort)immediate;
         return true;
+    }
+
+    private static bool TryCalleeReturnMask(CfgInstruction call, CfgNodeIndex? nodeIndex, out ushort mask) {
+        mask = 0;
+        if (nodeIndex is null
+            || call.DisplayAst is not InstructionNode { Operation: InstructionOperation.CALL_NEAR }
+            || call.StaticSuccessorAddresses.Count == 0) {
+            return false;
+        }
+        return new CalleeReturnScanner(nodeIndex).TryScanReturnValueMask(
+            call.StaticSuccessorAddresses[0], (int)RegisterIndex.AxIndex, _ => true, out mask);
+    }
+
+    /// <summary>The mask when <paramref name="node"/> is exactly <c>and R,mask</c> on the 16-bit
+    /// parent register <paramref name="parentIndex"/> with <c>mask = 2^n-1</c>, else -1. Any
+    /// other write shape does not match, including an and on a different register.</summary>
+    internal static int MatchAndMask(CfgInstruction node, int parentIndex) {
+        // Only a full-width and bounds the whole 16-bit register: `and al,mask` leaves the
+        // high byte untouched, so it cannot bound AX.
+        if (!TryMatchAnd(node, out int register, out bool byteWidth, out ushort mask)
+            || byteWidth) {
+            return -1;
+        }
+        return register == parentIndex ? mask : -1;
     }
 }
