@@ -487,5 +487,57 @@ public class SwitchTableRecognizerTest : SpeculativeTestBase {
         Assert.Equal(15, shape.Bound);
         Assert.Equal(Table, shape.BaseOffset);
     }
+
+    [Fact]
+    public void IndexBoundedByCalleeReturnMask() {
+        // callee f: mov ax,[0x0300] ; and ax,0x000F ; ret
+        // caller:   call f ; shl ax,1 ; mov si,ax ; call [cs:si+T]
+        DecodeRoutine(0x200, 0xA1, 0x00, 0x03, 0x83, 0xE0, 0x0F, 0xC3);
+        uint physical = (uint)(Seg * 16 + 0x100);
+        byte[] caller = [0xE8, 0xFD, 0x00, 0xD1, 0xE0, 0x89, 0xC6, 0x2E, 0xFF, 0x94, 0x24, 0x0E];
+        for (int i = 0; i < caller.Length; i++) {
+            Memory.UInt8[physical + (uint)i] = caller[i];
+        }
+        CfgInstruction call = Parser.ParseInstructionAt(At(0x100));
+        CfgInstruction shl = Parser.ParseInstructionAt(At(0x103));
+        CfgInstruction mov = Parser.ParseInstructionAt(At(0x105));
+        CfgInstruction transfer = Parser.ParseInstructionAt(At(0x107));
+        NodeIndex.Insert(call);
+        NodeIndex.Insert(shl);
+        NodeIndex.Insert(mov);
+        NodeIndex.Insert(transfer);
+        WireEdge(call, shl);
+        WireEdge(shl, mov);
+        WireEdge(mov, transfer);
+        SwitchTableRecognizer.TableShape? shape = new SwitchTableRecognizer(NodeIndex).Recognize(transfer);
+        Assert.NotNull(shape);
+        Assert.Equal(15, shape.Bound);
+        Assert.Equal(2, shape.Step);
+        Assert.True(shape.IsCall);
+    }
+
+    [Fact]
+    public void IndexNotBoundedWhenCalleePathSkipsTheMask() {
+        // callee f: mov ax,[0x0300] ; cmp ax,1 ; je +3 ; and ax,0x000F ; ret
+        // The je jumps over the and: one path to the ret never masks AX.
+        DecodeRoutine(0x200, 0xA1, 0x00, 0x03, 0x83, 0xF8, 0x01, 0x74, 0x03, 0x83, 0xE0, 0x0F, 0xC3);
+        uint physical = (uint)(Seg * 16 + 0x100);
+        byte[] caller = [0xE8, 0xFD, 0x00, 0xD1, 0xE0, 0x89, 0xC6, 0x2E, 0xFF, 0x94, 0x24, 0x0E];
+        for (int i = 0; i < caller.Length; i++) {
+            Memory.UInt8[physical + (uint)i] = caller[i];
+        }
+        CfgInstruction call = Parser.ParseInstructionAt(At(0x100));
+        CfgInstruction shl = Parser.ParseInstructionAt(At(0x103));
+        CfgInstruction mov = Parser.ParseInstructionAt(At(0x105));
+        CfgInstruction transfer = Parser.ParseInstructionAt(At(0x107));
+        NodeIndex.Insert(call);
+        NodeIndex.Insert(shl);
+        NodeIndex.Insert(mov);
+        NodeIndex.Insert(transfer);
+        WireEdge(call, shl);
+        WireEdge(shl, mov);
+        WireEdge(mov, transfer);
+        Assert.Null(new SwitchTableRecognizer(NodeIndex).Recognize(transfer));
+    }
 }
 
