@@ -66,6 +66,7 @@ internal static class RegisterWriteSet {
             (ushort)(MaskForTarget(target) | MaskForValue(value)),
         VariableDeclarationNode declaration => MaskForValue(declaration.Initializer),
         StackCallNode stackCall => MaskForStackCall(stackCall),
+        PortWriteCallNode portWrite => MaskForArguments(portWrite),
         AluCallNode or AluCallValueNode => 0,
         JumpNearNode or JumpFarNode or MoveIpNextNode or SelectorNode => 0,
         _ => (ushort)RegisterBits.AllExceptCs
@@ -89,6 +90,7 @@ internal static class RegisterWriteSet {
 
     private static ushort MaskForValue(IVisitableAstNode value) => value switch {
         StackCallValueNode stackCall => (ushort)((ushort)RegisterBits.Sp | MaskForArguments(stackCall)),
+        PortReadCallNode portRead => MaskForArguments(portRead),
         AluCallValueNode aluCall => MaskForArguments(aluCall),
         AbsolutePointerNode absolute => MaskForValue(absolute.AbsoluteAddress),
         SegmentedPointerNode segmented => (ushort)(MaskForValue(segmented.Segment)
