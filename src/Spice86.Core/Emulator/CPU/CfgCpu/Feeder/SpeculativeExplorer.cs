@@ -1585,12 +1585,16 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
             }
             return vector != 0x21 || InterruptCallFacts.AxBytesLoadedBefore(callNode).Ah is not (0x00 or 0x31 or 0x4C);
         }
-        if (_calleeReturnEvidence.IsKnownToReturn(callee.Value)) {
+        return TargetMayReturn(callNode, callee.Value);
+    }
+
+    /// <summary>Whether the target is known to return for this call site: observed return
+    /// evidence, or a proof of the site's distance that unaligned evidence has not disproved.</summary>
+    private bool TargetMayReturn(CfgInstruction callNode, SegmentedAddress target) {
+        if (_calleeReturnEvidence.IsKnownToReturn(target)) {
             return true;
         }
-        // A callee the scan proved to return also qualifies, for sites of the distance its
-        // endings are uniform on - unless observed unaligned evidence has disproved it since.
-        return IsProvenFor(callee.Value, callNode);
+        return IsProvenFor(target, callNode);
     }
 
     private bool IsProvenFor(SegmentedAddress calleeEntry, CfgInstruction callNode) =>
@@ -1635,7 +1639,7 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
                 }
                 _incompleteCalleeProof.Remove(callee);
                 CalleeReturnScanner.ScanResult result =
-                    _calleeReturnScanner.Scan(callee, node => IsCalleeKnownToReturn(node, out _));
+                    _calleeReturnScanner.Scan(callee, node => IsCalleeKnownToReturn(node, out _), TargetMayReturn);
                 _lastProofResult[callee] = result;
                 switch (result.Outcome) {
                     case CalleeReturnScanner.Outcome.Near:
