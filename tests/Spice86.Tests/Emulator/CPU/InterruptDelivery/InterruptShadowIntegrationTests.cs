@@ -14,8 +14,8 @@ using Spice86.Tests.AsmFixtures;
 using Xunit;
 
 /// <summary>
-/// Checks on the last three loops of the <c>ssshadow</c> program that the interpreter does not ask for an
-/// interrupt before a real instruction ran after the one that started the interrupt shadow.
+/// Checks on the loops of variants 5 and 6 of the <c>cc_irq_shadow</c> program that the interpreter does not ask
+/// for an interrupt before a real instruction ran after the one that started the interrupt shadow.
 /// </summary>
 public sealed class InterruptShadowIntegrationTests {
     private const int HitsBeforeRedirect = 5;
@@ -31,8 +31,8 @@ public sealed class InterruptShadowIntegrationTests {
         PointRecorder recorder = new();
 
         // Act
-        using AsmFixtureRun run = AsmFixtureRunner.RunSettings(RecordingSettings(recorder, _ => { }),
-            JitMode.InterpretedOnly);
+        using AsmFixtureRun run = AsmFixtureRunner.RunSettings(
+            RecordingSettings(AsmFixtureCatalog.IrqShadowModified(), recorder, _ => { }), JitMode.InterpretedOnly);
 
         // Assert: the loops ran, and no ask came between the shadowing instruction and the one it covers
         recorder.Points.Should().Contain(SelectorLoop);
@@ -45,7 +45,7 @@ public sealed class InterruptShadowIntegrationTests {
         // Arrange: once the loop's block has run as a whole, a breakpoint on its mov sp jumps to another one
         PointRecorder recorder = new();
         int hits = 0;
-        AsmRunSettings settings = RecordingSettings(recorder, machine =>
+        AsmRunSettings settings = RecordingSettings(AsmFixtureCatalog.IrqShadowRedirect(), recorder, machine =>
             machine.EmulatorBreakpointsManager.ToggleBreakPoint(
                 new AddressBreakPoint(BreakPointType.CPU_EXECUTION_ADDRESS,
                     MemoryUtils.ToPhysicalAddress(RedirectedSpLoad.Segment, RedirectedSpLoad.Offset), (_, _) => {
@@ -63,9 +63,11 @@ public sealed class InterruptShadowIntegrationTests {
         recorder.Points.Should().NotContain(OtherSpLoad);
     }
 
-    private static AsmRunSettings RecordingSettings(PointRecorder recorder, Action<Machine> configure) {
-        return AsmFixtureCatalog.SsShadow().Settings with {
+    private static AsmRunSettings RecordingSettings(AsmFixture fixture, PointRecorder recorder,
+        Action<Machine> configure) {
+        return fixture.Settings with {
             ConfigureMachine = machine => {
+                fixture.Settings.ConfigureMachine(machine);
                 machine.CfgCpu.InterruptGate.HoldDelivery(recorder);
                 configure(machine);
             }
