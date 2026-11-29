@@ -447,6 +447,161 @@ public class DosFileManager {
         }
     }
 
+    /// <summary>
+    /// Captures the open file table: the device or disk file in each slot, the positions and the reference counts.
+    /// </summary>
+    /// <remarks>
+    /// Data the program wrote and the host did not get yet is written to the host files, so a copy of them made
+    /// after the capture is complete.
+    /// </remarks>
+    /// <returns>The captured state. It holds no host handle and no host path outside the mounted drives.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// A slot holds a file that <see cref="RestoreOpenFiles"/> could not open again: it is closed, it is on no
+    /// mounted drive, or it is neither a disk file nor a device of the DOS kernel.
+    /// </exception>
+    /// <exception cref="IOException">The host refused the data the program wrote.</exception>
+    public DosOpenFilesState CaptureOpenFiles() {
+        List<DosFile> diskFiles = new();
+        ImmutableArray<DosDiskFileState>.Builder diskFileStates = ImmutableArray.CreateBuilder<DosDiskFileState>();
+        ImmutableArray<DosOpenFileSlotState>.Builder slots = ImmutableArray.CreateBuilder<DosOpenFileSlotState>();
+        for (int i = 0; i < OpenFiles.Length; i++) {
+            if (OpenFiles[i] is not VirtualFileBase openFile) {
+                continue;
+            }
+            byte slot = (byte)i;
+            string? deviceName = null;
+            int? diskFileIndex = null;
+            if (openFile is DosFile diskFile) {
+                int index = diskFiles.IndexOf(diskFile);
+                if (index < 0) {
+                    index = diskFiles.Count;
+                    diskFiles.Add(diskFile);
+                    diskFileStates.Add(CaptureDiskFile(slot, diskFile));
+                }
+                diskFileIndex = index;
+            } else if (ReferenceEquals(FindDevice(openFile.Name), openFile)) {
+                deviceName = openFile.Name;
+            } else {
+                throw new InvalidOperationException(
+                    $"Slot {slot} of the open file table holds '{openFile.Name}', which is not a DOS device or disk file.");
+            }
+            slots.Add(new DosOpenFileSlotState(slot, deviceName, diskFileIndex, GetHandleReferenceCount(slot),
+                _characterDevicePositions[slot]));
+        }
+        FlushWritableDiskFiles();
+        return new DosOpenFilesState(diskFileStates.ToImmutable(), slots.ToImmutable());
+    }
+
+    /// <summary>
+    /// Replaces the open file table with a captured one. The captured disk files are opened again from the mounted
+    /// drives, and all the disk files open before the call are closed.
+    /// </summary>
+    /// <remarks>
+    /// The content of the files is not restored. A caller that restores host files calls
+    /// <see cref="CloseAllOpenFiles"/>, then restores the host files, then calls this method, and runs no emulated
+    /// code in between. Otherwise, data the program wrote and the host did not get yet is written over the restored
+    /// content. Files are never created, and a file changed on the host is opened as it is. The same drives must
+    /// be mounted as at capture.
+    /// </remarks>
+    /// <param name="state">State captured by <see cref="CaptureOpenFiles"/>.</param>
+    /// <exception cref="InvalidOperationException">
+    /// A captured file or device is missing, the host refuses to open a file or to take the data written to one,
+    /// or the state is not valid. The open file table and the files in it stay as they are, except that written
+    /// data may have reached the host.
+    /// </exception>
+    public void RestoreOpenFiles(DosOpenFilesState state) {
+        List<DosFile> diskFiles = new();
+        VirtualFileBase[] slotFiles;
+        try {
+            FlushWritableDiskFiles();
+            foreach (DosDiskFileState diskFile in state.DiskFiles) {
+                DosFile reopened = ReopenDiskFile(diskFile);
+                diskFiles.Add(reopened);
+                reopened.Position = diskFile.Position;
+            }
+            slotFiles = state.Slots.Select(slot => GetSlotFile(slot, diskFiles)).ToArray();
+        } catch (Exception e) when (e is InvalidOperationException or IOException) {
+            CloseDiskFiles(diskFiles);
+            throw new InvalidOperationException($"The open files cannot be restored: {e.Message}", e);
+        }
+
+        DosFile[] replacedFiles = OpenFiles.OfType<DosFile>().Distinct().ToArray();
+        for (int i = 0; i < OpenFiles.Length; i++) {
+            SetOpenFile((ushort)i, null);
+        }
+        for (int i = 0; i < slotFiles.Length; i++) {
+            DosOpenFileSlotState slot = state.Slots[i];
+            SetOpenFile(slot.Slot, slotFiles[i]);
+            _jobFileTableReferenceCounts[slot.Slot] = slot.ReferenceCount;
+            _characterDevicePositions[slot.Slot] = slot.DevicePosition;
+        }
+        CloseDiskFiles(replacedFiles);
+    }
+
+    private static void CloseDiskFiles(IEnumerable<DosFile> diskFiles) {
+        foreach (DosFile diskFile in diskFiles) {
+            diskFile.Close();
+        }
+    }
+
+    private void FlushWritableDiskFiles() {
+        foreach (DosFile diskFile in OpenFiles.OfType<DosFile>()) {
+            if (diskFile.CanWrite) {
+                diskFile.Flush();
+            }
+        }
+    }
+
+    private VirtualFileBase? FindDevice(string name) {
+        return _dosVirtualDevices.OfType<VirtualFileBase>().FirstOrDefault(device => device.IsName(name));
+    }
+
+    private DosDiskFileState CaptureDiskFile(byte slot, DosFile diskFile) {
+        FileAccess access = 0;
+        if (diskFile.CanRead) {
+            access |= FileAccess.Read;
+        }
+        if (diskFile.CanWrite) {
+            access |= FileAccess.Write;
+        }
+        if (access == 0) {
+            throw new InvalidOperationException(
+                $"Slot {slot} of the open file table holds '{diskFile.Name}', which is closed.");
+        }
+        string fullDosPath = _dosDriveManager.GetDosPathToReopen(diskFile) ?? throw new InvalidOperationException(
+            $"Slot {slot} of the open file table holds '{diskFile.Name}', which is on no mounted drive.");
+        return new DosDiskFileState(diskFile.Name, fullDosPath, access, diskFile.Position, diskFile.Descriptor,
+            diskFile.Drive, diskFile.DeviceInformation, diskFile.Flags, diskFile.Date, diskFile.Time);
+    }
+
+    private DosFile ReopenDiskFile(DosDiskFileState state) {
+        if (state.Position < 0) {
+            throw new InvalidOperationException($"The position of '{state.FullDosPath}' is negative.");
+        }
+        Stream stream = _dosDriveManager.Reopen(state.FullDosPath, state.Access);
+        return new DosFile(state.Name, state.Descriptor, stream) {
+            Drive = state.Drive,
+            DeviceInformation = state.DeviceInformation,
+            Flags = state.Flags,
+            Date = state.Date,
+            Time = state.Time
+        };
+    }
+
+    private VirtualFileBase GetSlotFile(DosOpenFileSlotState slot, List<DosFile> diskFiles) {
+        if (!IsHandleInRange(slot.Slot)) {
+            throw new InvalidOperationException($"Slot {slot.Slot} is not in the open file table.");
+        }
+        if (slot is { DeviceName: { } deviceName, DiskFileIndex: null }) {
+            return FindDevice(deviceName) ??
+                throw new InvalidOperationException($"There is no DOS device '{deviceName}'.");
+        }
+        if (slot is { DeviceName: null, DiskFileIndex: { } index } && index >= 0 && index < diskFiles.Count) {
+            return diskFiles[index];
+        }
+        throw new InvalidOperationException($"Slot {slot.Slot} does not name one device or one disk file of the state.");
+    }
+
     private uint GenerateNewKey() {
         if (_activeFileSearches.Count == 0) {
             return 0;

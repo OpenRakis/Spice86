@@ -72,7 +72,14 @@ public enum MachineDevices {
     Clock = 1024,
 
     /// <summary>
-    ///     Every device that supports state capture.
+    ///     The DOS open file table (<see cref="Spice86.Core.Emulator.OperatingSystem.DosFileManager.OpenFiles" />). Its
+    ///     capture writes pending data to the host files, and its restore closes and opens host files.
+    /// </summary>
+    DosOpenFiles = 2048,
+
+    /// <summary>
+    ///     Every device whose capture and restore do not touch host files. <see cref="DosOpenFiles" /> is not part
+    ///     of it: its restore fails when a host file is missing or locked.
     /// </summary>
     All = Pic | Pit | A20Gate | Xms | Ems | Vga | Dos | Mouse | Dma | SoundBlaster | Clock
 }

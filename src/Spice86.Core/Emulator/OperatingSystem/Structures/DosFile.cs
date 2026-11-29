@@ -61,6 +61,11 @@ public class DosFile : VirtualFileBase {
     /// </summary>
     public IList<MemoryRange> LoadedMemoryRanges => _loadedMemoryRanges;
 
+    /// <summary>
+    /// Full path of the host file, or <see langword="null"/> when the content does not come from one.
+    /// </summary>
+    internal string? HostPath => (_randomAccessStream as FileStream)?.Name;
+
     public virtual bool IsOnReadOnlyMedium { get; }
 
     public ushort Time { get; set; }
