@@ -11,6 +11,8 @@ using Spice86.Core.Emulator.CPU.CfgCpu.ControlFlowGraph;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 using Spice86.Shared.Emulator.Memory;
 
+using System.Linq;
+
 /// <summary>
 /// Facts an <c>int</c> instruction node carries: which vector it calls, and the AH, AL or AX
 /// value the code right before it loads. Shared by the speculative explorer (handler seeding,
@@ -119,13 +121,12 @@ internal static class InterruptCallFacts {
     /// there is none or more than one.</summary>
     private static CfgInstruction? SingleBlockPredecessor(CfgInstruction node) {
         CfgInstruction? previous = null;
-        foreach (ICfgNode predecessor in node.Predecessors) {
-            if (predecessor is CfgInstruction instruction && instruction.ContainingBlock == node.ContainingBlock) {
-                if (previous is not null) {
-                    return null;
-                }
-                previous = instruction;
+        foreach (CfgInstruction instruction in node.Predecessors.OfType<CfgInstruction>()
+            .Where(instruction => instruction.ContainingBlock == node.ContainingBlock)) {
+            if (previous is not null) {
+                return null;
             }
+            previous = instruction;
         }
         return previous;
     }
