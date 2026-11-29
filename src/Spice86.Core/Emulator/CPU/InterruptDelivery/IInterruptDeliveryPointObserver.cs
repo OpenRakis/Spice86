@@ -17,7 +17,10 @@ namespace Spice86.Core.Emulator.CPU.InterruptDelivery;
 ///         <see cref="InterruptDeliveryPoint" />), and their cycle counts differ, so a tool that delivers an
 ///         interrupt in both should choose a point both forms reach the same number of times: the n-th time the
 ///         CPU asks at a loop head or at the entry of a called function is such a point, since both forms ask
-///         there each time a backward jump or a call reaches it. A tool can
+///         there each time a backward jump or a call reaches it. The ask after a handler returns to such a point
+///         counts too (see <see cref="InterruptDeliveryPoint" /> for when the interpreter skips it). An override
+///         that runs a handler with <c>CfgCpu.ExecuteNext</c> up to its return adds one more ask, because the
+///         interpreter asks after <c>iret</c> before generated code does. A tool can
 ///         also call <see cref="InterruptDeliveryHold.Deliver" /> from any other hook (a memory breakpoint, a port
 ///         handler); the CPU then takes the interrupt at the next point where it asks.
 ///     </para>

@@ -10,7 +10,9 @@ using Spice86.Shared.Emulator.Memory;
 ///     the interrupt flag is set and no interrupt shadow (after <c>sti</c>, <c>mov ss</c>, <c>pop ss</c>) is
 ///     active. Generated code asks in <c>CSharpOverrideHelper.CheckExternalEvents</c> when the interrupt flag is
 ///     set: at each method entry, at each loop head on every pass, and after <c>sti</c>, <c>popf</c> and
-///     <c>popfd</c>.
+///     <c>popfd</c>. After it runs an interrupt handler, it asks again at the same address when the interrupt
+///     flag is set. The interpreter does so after the handler's <c>iret</c>, except when it runs the block
+///     that ends in <c>iret</c> as a whole and that block has a <c>mov ss</c> or <c>lss</c>: the interrupt shadow lasts until the block ends.
 /// </remarks>
 /// <param name="Cycles">Value of the CPU cycle counter when the CPU asked.</param>
 /// <param name="Address">
