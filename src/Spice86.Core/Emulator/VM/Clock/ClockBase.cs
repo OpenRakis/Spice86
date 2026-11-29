@@ -69,8 +69,8 @@ public abstract class ClockBase : IEmulatedClock {
             ClockState state = Volatile.Read(ref _state);
             double elapsedSinceAnchorMs = ElapsedTimeMsWithJitter(state) - state.AnchorMs;
             // Round to the nearest tick, do not truncate: double rounding noise in the anchor arithmetic
-            // must not move a date that lands exactly on a tick down by one tick, so that save states
-            // restored on another clock give the same dates.
+            // must not move a date that lands exactly on a tick down by one tick. A date about halfway
+            // between two ticks can still differ by one tick after a restore, which is accepted.
             return state.AnchorDateTime + TimeSpan.FromTicks((long)Math.Round(elapsedSinceAnchorMs * TimeSpan.TicksPerMillisecond));
         }
     }
