@@ -347,10 +347,8 @@ internal sealed class CalleeWriteScanner {
             if (!predecessors.TryGetValue(work.Dequeue(), out List<CfgInstruction>? list)) {
                 continue;
             }
-            foreach (CfgInstruction predecessor in list) {
-                if (reaching.Add(predecessor)) {
-                    work.Enqueue(predecessor);
-                }
+            foreach (CfgInstruction predecessor in list.Where(reaching.Add)) {
+                work.Enqueue(predecessor);
             }
         }
         return reaching;
@@ -364,10 +362,9 @@ internal sealed class CalleeWriteScanner {
         if (!site.SuccessorsPerType.TryGetValue(InstructionSuccessorType.Normal, out ISet<ICfgNode>? successors)) {
             return targets;
         }
-        foreach (ICfgNode successor in successors) {
-            if (!successor.IsSpeculative && !site.SpeculativelyWiredSuccessors.Contains(successor)) {
-                targets.Add(successor.Address);
-            }
+        foreach (ICfgNode successor in successors
+            .Where(successor => !successor.IsSpeculative && !site.SpeculativelyWiredSuccessors.Contains(successor))) {
+            targets.Add(successor.Address);
         }
         return targets;
     }
@@ -392,8 +389,7 @@ internal sealed class CalleeWriteScanner {
         bool cacheable = true;
         HashSet<SegmentedAddress> addresses = [];
         bool observed = false;
-        foreach (SegmentedAddress target in targets) {
-            NestedResult result = MayWrite(target, context);
+        foreach (NestedResult result in targets.Select(target => MayWrite(target, context))) {
             if (result.Mask == Unknown) {
                 return NestedResult.UnknownResult;
             }
@@ -535,9 +531,10 @@ internal sealed class CalleeWriteScanner {
         if (!_cache.Remove(entry, out CachedScan? scan)) {
             return;
         }
-        foreach (SegmentedAddress visitedAddress in scan.Addresses) {
-            if (_cachedEntriesByAddress.TryGetValue(visitedAddress, out List<SegmentedAddress>? entries)
-                && entries.Remove(entry) && entries.Count == 0) {
+        foreach (SegmentedAddress visitedAddress in scan.Addresses
+            .Where(visitedAddress => _cachedEntriesByAddress.ContainsKey(visitedAddress))) {
+            List<SegmentedAddress> entries = _cachedEntriesByAddress[visitedAddress];
+            if (entries.Remove(entry) && entries.Count == 0) {
                 _cachedEntriesByAddress.Remove(visitedAddress);
             }
         }

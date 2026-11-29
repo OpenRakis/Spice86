@@ -92,6 +92,7 @@ public sealed class InstalledInterruptHandlers {
         handler = null;
         return false;
     }
+    /// <summary>
     /// Returns whether <paramref name="address"/> is the entry stub of a handler installed by the
     /// emulator, whatever its vector. Compare against an address read from the IVT to decide whether
     /// a software interrupt still targets emulator code.

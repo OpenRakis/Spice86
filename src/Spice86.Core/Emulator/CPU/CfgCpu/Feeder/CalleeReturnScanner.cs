@@ -265,12 +265,11 @@ internal sealed class CalleeReturnScanner {
                 continue;
             }
             TState nextState = state;
-            if (flow == FlowKind.Plain || flow == FlowKind.StepOverCall) {
-                if (!plainEffect(node, ref nextState, out refusalReason)) {
-                    failureAt = node.Address;
-                    failureReason = refusalReason;
-                    return WalkStatus.Refused;
-                }
+            if ((flow == FlowKind.Plain || flow == FlowKind.StepOverCall)
+                && !plainEffect(node, ref nextState, out refusalReason)) {
+                failureAt = node.Address;
+                failureReason = refusalReason;
+                return WalkStatus.Refused;
             }
             if (continuation is { } next) {
                 if (!PushAll(work, next, nextState)) {
@@ -279,10 +278,9 @@ internal sealed class CalleeReturnScanner {
                 continue;
             }
             if (successors is { } list) {
-                foreach (SegmentedAddress successor in list) {
-                    if (!PushAll(work, successor, nextState)) {
-                        missing ??= successor;
-                    }
+                foreach (SegmentedAddress successor in list
+                    .Where(successor => !PushAll(work, successor, nextState))) {
+                    missing ??= successor;
                 }
             }
         }
@@ -425,6 +423,13 @@ internal sealed class CalleeReturnScanner {
         return targets.Select(target => target.Address).Distinct().Order().ToList();
     }
 
+    private sealed class StackScanState {
+        public int Pushed;
+        public int? Frame;
+        public bool SpAccounted;
+        public bool OpensFrame;
+    }
+
     /// <summary>
     /// Applies one instruction's stack effect to <paramref name="pushed"/> and
     /// <paramref name="frame"/>. Walks the whole statement tree and refuses only on stack
@@ -436,58 +441,62 @@ internal sealed class CalleeReturnScanner {
     /// is accepted with no stack effect.
     /// </summary>
     internal static bool ApplyStackEffect(CfgInstruction node, ref int pushed, ref int? frame, out string? refusal) {
-        bool spAccounted = false;
-        bool opensFrame = false;
+        StackScanState state = new() { Pushed = pushed, Frame = frame };
         refusal = null;
-        if (!ApplyStatement(node.ExecutionAst!, false, ref pushed, ref frame, ref spAccounted, ref opensFrame, out refusal)) {
-            return false;
+        try {
+            if (!ApplyStatement(node.ExecutionAst!, false, state, out refusal)) {
+                return false;
+            }
+            ushort writes = RegisterWriteSet.MayWrite(node, out IVisitableAstNode? unhandled);
+            if (!state.OpensFrame && (writes & (ushort)RegisterBits.Bp) != 0) {
+                // Any BP write but mov bp,sp (pop bp, popa, mov bp,ax, ...) leaves the frame unknown.
+                state.Frame = null;
+            }
+            if (!state.SpAccounted && (writes & (ushort)RegisterBits.Sp) != 0) {
+                refusal = unhandled is null ? "SP write" : $"unknown statement {unhandled.GetType().Name}";
+                return false;
+            }
+            return true;
+        } finally {
+            pushed = state.Pushed;
+            frame = state.Frame;
         }
-        ushort writes = RegisterWriteSet.MayWrite(node, out IVisitableAstNode? unhandled);
-        if (!opensFrame && (writes & (ushort)RegisterBits.Bp) != 0) {
-            // Any BP write but mov bp,sp (pop bp, popa, mov bp,ax, ...) leaves the frame unknown.
-            frame = null;
-        }
-        if (!spAccounted && (writes & (ushort)RegisterBits.Sp) != 0) {
-            refusal = unhandled is null ? "SP write" : $"unknown statement {unhandled.GetType().Name}";
-            return false;
-        }
-        return true;
     }
 
     /// <summary>Applies one statement and everything nested in it. <paramref name="pathDependent"/>
     /// is true inside an <see cref="IfElseNode"/> branch or a loop body, where a stack effect
     /// depends on the path the CPU takes through the instruction.</summary>
     private static bool ApplyStatement(IVisitableAstNode statement, bool pathDependent,
-        ref int pushed, ref int? frame, ref bool spAccounted, ref bool opensFrame, out string? refusal) {
+        StackScanState state, out string? refusal) {
         refusal = null;
         switch (statement) {
             case BlockNode block:
                 foreach (IVisitableAstNode child in block.Statements) {
-                    if (!ApplyStatement(child, pathDependent, ref pushed, ref frame, ref spAccounted, ref opensFrame, out refusal)) {
+                    if (!ApplyStatement(child, pathDependent, state, out refusal)) {
                         return false;
                     }
                 }
                 return true;
             case IfElseNode ifElse:
-                return ApplyStatement(ifElse.TrueCase, true, ref pushed, ref frame, ref spAccounted, ref opensFrame, out refusal)
-                    && ApplyStatement(ifElse.FalseCase, true, ref pushed, ref frame, ref spAccounted, ref opensFrame, out refusal);
+                return ApplyStatement(ifElse.TrueCase, true, state, out refusal)
+                    && ApplyStatement(ifElse.FalseCase, true, state, out refusal);
             case WhileNode whileNode:
-                return ApplyStatement(whileNode.Body, true, ref pushed, ref frame, ref spAccounted, ref opensFrame, out refusal);
+                return ApplyStatement(whileNode.Body, true, state, out refusal);
             case WhileWithExitNode whileWithExit:
-                return ApplyStatement(whileWithExit.Body, true, ref pushed, ref frame, ref spAccounted, ref opensFrame, out refusal);
+                return ApplyStatement(whileWithExit.Body, true, state, out refusal);
             case BinaryOperationNode { BinaryOperation: BinaryOperation.ASSIGN } assign:
-                if (!ApplyValue(assign.Right, pathDependent, ref pushed, ref frame, ref spAccounted, out refusal)) {
+                if (!ApplyValue(assign.Right, pathDependent, state, out refusal)) {
                     return false;
                 }
-                return ApplyAssignTarget(assign, pathDependent, ref pushed, ref frame, ref spAccounted, ref opensFrame, out refusal);
+                return ApplyAssignTarget(assign, pathDependent, state, out refusal);
             case VariableDeclarationNode declaration:
-                return ApplyValue(declaration.Initializer, pathDependent, ref pushed, ref frame, ref spAccounted, out refusal);
+                return ApplyValue(declaration.Initializer, pathDependent, state, out refusal);
             case StackCallNode stack:
                 return ApplyTrackedStackOperation(stack.Operation, stack.Width, pathDependent,
-                    ref pushed, ref frame, ref spAccounted, out refusal);
+                    state, out refusal);
             case MethodCallNode call:
                 foreach (IVisitableAstNode argument in call.Arguments) {
-                    if (!ApplyValue(argument, pathDependent, ref pushed, ref frame, ref spAccounted, out refusal)) {
+                    if (!ApplyValue(argument, pathDependent, state, out refusal)) {
                         return false;
                     }
                 }
@@ -504,34 +513,34 @@ internal sealed class CalleeReturnScanner {
     /// side of an assign moves SP like its void counterpart. Anything else in a value is a
     /// pure read and carries no effect.</summary>
     private static bool ApplyValue(IVisitableAstNode value, bool pathDependent,
-        ref int pushed, ref int? frame, ref bool spAccounted, out string? refusal) {
+        StackScanState state, out string? refusal) {
         refusal = null;
         switch (value) {
             case StackCallValueNode stack:
                 return ApplyTrackedStackOperation(stack.Operation, stack.Width, pathDependent,
-                    ref pushed, ref frame, ref spAccounted, out refusal);
+                    state, out refusal);
             case BinaryOperationNode binary:
-                return ApplyValue(binary.Left, pathDependent, ref pushed, ref frame, ref spAccounted, out refusal)
-                    && ApplyValue(binary.Right, pathDependent, ref pushed, ref frame, ref spAccounted, out refusal);
+                return ApplyValue(binary.Left, pathDependent, state, out refusal)
+                    && ApplyValue(binary.Right, pathDependent, state, out refusal);
             case UnaryOperationNode unary:
-                return ApplyValue(unary.Value, pathDependent, ref pushed, ref frame, ref spAccounted, out refusal);
+                return ApplyValue(unary.Value, pathDependent, state, out refusal);
             case TypeConversionNode conversion:
-                return ApplyValue(conversion.Value, pathDependent, ref pushed, ref frame, ref spAccounted, out refusal);
+                return ApplyValue(conversion.Value, pathDependent, state, out refusal);
             case ConditionalValueNode conditional:
-                return ApplyValue(conditional.Condition, pathDependent, ref pushed, ref frame, ref spAccounted, out refusal)
-                    && ApplyValue(conditional.WhenTrue, pathDependent, ref pushed, ref frame, ref spAccounted, out refusal)
-                    && ApplyValue(conditional.WhenFalse, pathDependent, ref pushed, ref frame, ref spAccounted, out refusal);
+                return ApplyValue(conditional.Condition, pathDependent, state, out refusal)
+                    && ApplyValue(conditional.WhenTrue, pathDependent, state, out refusal)
+                    && ApplyValue(conditional.WhenFalse, pathDependent, state, out refusal);
             case AbsolutePointerNode absolute:
-                return ApplyValue(absolute.AbsoluteAddress, pathDependent, ref pushed, ref frame, ref spAccounted, out refusal);
+                return ApplyValue(absolute.AbsoluteAddress, pathDependent, state, out refusal);
             case SegmentedPointerNode segmented:
-                if (!ApplyValue(segmented.Offset, pathDependent, ref pushed, ref frame, ref spAccounted, out refusal)) {
+                if (!ApplyValue(segmented.Offset, pathDependent, state, out refusal)) {
                     return false;
                 }
                 return segmented.DefaultSegment is null
-                    || ApplyValue(segmented.DefaultSegment, pathDependent, ref pushed, ref frame, ref spAccounted, out refusal);
+                    || ApplyValue(segmented.DefaultSegment, pathDependent, state, out refusal);
             case MethodCallValueNode call:
                 foreach (IVisitableAstNode argument in call.CallNode.Arguments) {
-                    if (!ApplyValue(argument, pathDependent, ref pushed, ref frame, ref spAccounted, out refusal)) {
+                    if (!ApplyValue(argument, pathDependent, state, out refusal)) {
                         return false;
                     }
                 }
@@ -542,19 +551,19 @@ internal sealed class CalleeReturnScanner {
     }
 
     private static bool ApplyTrackedStackOperation(StackOperation operation, BitWidth width, bool pathDependent,
-        ref int pushed, ref int? frame, ref bool spAccounted, out string? refusal) {
+        StackScanState state, out string? refusal) {
         refusal = null;
         if (pathDependent) {
             // A stack operation inside a branch or a loop body: its effect depends on the path.
             refusal = "SP write";
             return false;
         }
-        if (!ApplyStackOperation(operation, width, ref pushed, ref frame)) {
+        if (!ApplyStackOperation(operation, width, state)) {
             refusal = "SP write";
             return false;
         }
-        spAccounted = true;
-        if (pushed < 0) {
+        state.SpAccounted = true;
+        if (state.Pushed < 0) {
             // The path popped into the caller's frame, return address included.
             refusal = "unbalanced path";
             return false;
@@ -562,30 +571,30 @@ internal sealed class CalleeReturnScanner {
         return true;
     }
 
-    private static bool ApplyStackOperation(StackOperation operation, BitWidth width, ref int pushed, ref int? frame) {
+    private static bool ApplyStackOperation(StackOperation operation, BitWidth width, StackScanState state) {
         int bytes = width == BitWidth.DWORD_32 ? 4 : 2;
         switch (operation) {
             case StackOperation.Push:
-                pushed += bytes;
+                state.Pushed += bytes;
                 return true;
             case StackOperation.Pop:
-                pushed -= bytes;
+                state.Pushed -= bytes;
                 return true;
             case StackOperation.Peek:
                 return true;
             case StackOperation.PushAll:
-                pushed += bytes * 8;
+                state.Pushed += bytes * 8;
                 return true;
             case StackOperation.PopAll:
-                pushed -= bytes * 8;
+                state.Pushed -= bytes * 8;
                 return true;
             case StackOperation.Leave:
-                if (frame is null) {
+                if (state.Frame is null) {
                     return false;
                 }
                 // mov sp,bp; pop bp: only the saved BP remains popped off the callee's count.
-                pushed = frame.Value - bytes;
-                frame = null;
+                state.Pushed = state.Frame.Value - bytes;
+                state.Frame = null;
                 return true;
             default:
                 return false;
@@ -596,34 +605,34 @@ internal sealed class CalleeReturnScanner {
     /// tracked SP and BP shapes, and the store check. An SP write is a 16 or 32-bit write:
     /// 8-bit register nodes use the hardware encoding, where index 4 is AH, not SP.</summary>
     private static bool ApplyAssignTarget(BinaryOperationNode assign, bool pathDependent,
-        ref int pushed, ref int? frame, ref bool spAccounted, ref bool opensFrame, out string? refusal) {
+        StackScanState state, out string? refusal) {
         refusal = null;
         switch (assign.Left) {
             case RegisterNode { RegisterIndex: (int)RegisterIndex.SpIndex, DataType.BitWidth: not BitWidth.BYTE_8 }:
                 if (!pathDependent && assign.Right is RegisterNode { RegisterIndex: (int)RegisterIndex.BpIndex, DataType.BitWidth: not BitWidth.BYTE_8 }) {
                     // mov sp,bp: only valid inside a tracked frame.
-                    if (frame is null) {
+                    if (state.Frame is null) {
                         refusal = "SP write";
                         return false;
                     }
-                    pushed = frame.Value;
-                    spAccounted = true;
+                    state.Pushed = state.Frame.Value;
+                    state.SpAccounted = true;
                     return true;
                 }
                 if (!pathDependent && assign.Right is BinaryOperationNode {
                         BinaryOperation: BinaryOperation.PLUS or BinaryOperation.MINUS,
                         Left: RegisterNode { RegisterIndex: (int)RegisterIndex.SpIndex, DataType.BitWidth: not BitWidth.BYTE_8 }
                     } adjust && TryConst(adjust.Right, out long imm)) {
-                    pushed += adjust.BinaryOperation == BinaryOperation.MINUS ? (int)imm : -(int)imm;
-                    spAccounted = true;
+                    state.Pushed += adjust.BinaryOperation == BinaryOperation.MINUS ? (int)imm : -(int)imm;
+                    state.SpAccounted = true;
                     return true;
                 }
                 if (!pathDependent && assign.Right is AluCallValueNode {
                         Operation: AluOperation.Add or AluOperation.Sub,
                         CallNode.Arguments: [RegisterNode { RegisterIndex: (int)RegisterIndex.SpIndex, DataType.BitWidth: not BitWidth.BYTE_8 }, var aluImmNode]
                     } alu && TryConst(aluImmNode, out long aluImm)) {
-                    pushed += alu.Operation == AluOperation.Sub ? (int)aluImm : -(int)aluImm;
-                    spAccounted = true;
+                    state.Pushed += alu.Operation == AluOperation.Sub ? (int)aluImm : -(int)aluImm;
+                    state.SpAccounted = true;
                     return true;
                 }
                 // Any other SP write (mov sp,imm, xchg, pop sp, a shape whose effect depends
@@ -636,12 +645,12 @@ internal sealed class CalleeReturnScanner {
                     // mov bp,sp: opens or refreshes the tracked frame. Inside a branch or a loop
                     // the frame effect is path-dependent, so the frame is left to the write-mask
                     // logic, which closes it.
-                    frame = pushed;
-                    opensFrame = true;
+                    state.Frame = state.Pushed;
+                    state.OpensFrame = true;
                 }
                 return true;
             case SegmentedPointerNode pointer:
-                if (!CheckStackWrite(pointer, pushed, frame)) {
+                if (!CheckStackWrite(pointer, state.Pushed, state.Frame)) {
                     refusal = "store may hit the return address";
                     return false;
                 }

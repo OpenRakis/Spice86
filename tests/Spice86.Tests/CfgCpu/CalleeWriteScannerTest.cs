@@ -483,7 +483,7 @@ public class CalleeWriteScannerTest : SpeculativeTestBase {
     [Fact]
     public void IntWithForeignVectorIsUnknown() {
         // The IVT entry no longer names the emulator's stub: the handler may be anything.
-        InterruptServiceEntry _ = InstallDos21(0x30, out SegmentedAddress _);
+        InstallDos21(0x30, out SegmentedAddress _);
         InterruptVectors[0x21] = new SegmentedAddress(0x1234, 0x5678);
         List<CfgInstruction> routine = DecodeRoutine(0x100, 0xB4, 0x30, 0xCD, 0x21, 0xC3);
         CfgInstruction movAh = routine[0];

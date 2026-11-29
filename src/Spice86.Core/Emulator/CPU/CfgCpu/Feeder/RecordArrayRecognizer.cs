@@ -159,10 +159,9 @@ internal sealed class RecordArrayRecognizer {
                         across));
                 }
                 if (node.StaticSuccessorAddresses is [SegmentedAddress callee]) {
-                    foreach (CfgInstruction returnNode in CalleeReturns(callee)) {
-                        if (!cursor.Predecessors.Contains(returnNode)) {
-                            yield return (returnNode, true);
-                        }
+                    foreach (CfgInstruction returnNode in CalleeReturns(callee)
+                        .Where(returnNode => !cursor.Predecessors.Contains(returnNode))) {
+                        yield return (returnNode, true);
                     }
                 }
                 continue;
@@ -197,10 +196,9 @@ internal sealed class RecordArrayRecognizer {
                     }
                     continue;
                 }
-                foreach (CfgInstruction successor in ForwardSuccessors(node)) {
-                    if (seen.Add(successor.Address)) {
-                        frontier.Enqueue(successor.Address);
-                    }
+                foreach (CfgInstruction successor in ForwardSuccessors(node)
+                    .Where(successor => seen.Add(successor.Address))) {
+                    frontier.Enqueue(successor.Address);
                 }
             }
         }
@@ -335,10 +333,9 @@ internal sealed class RecordArrayRecognizer {
             yield return fallThrough;
         }
         foreach (SegmentedAddress successor in node.StaticSuccessorAddresses) {
-            foreach (CfgInstruction target in _nodeIndex.GetAtAddress(successor)) {
-                if (target != fallThrough) {
-                    yield return target;
-                }
+            foreach (CfgInstruction target in _nodeIndex.GetAtAddress(successor)
+                .Where(target => target != fallThrough)) {
+                yield return target;
             }
         }
     }
@@ -354,10 +351,9 @@ internal sealed class RecordArrayRecognizer {
         }
         CfgInstruction? head = null;
         foreach (SegmentedAddress successor in node.StaticSuccessorAddresses) {
-            foreach (CfgInstruction target in _nodeIndex.GetAtAddress(successor)) {
-                if (visited.Contains(target)) {
-                    head = target;
-                }
+            foreach (CfgInstruction target in _nodeIndex.GetAtAddress(successor)
+                .Where(visited.Contains)) {
+                head = target;
             }
         }
         if (head is null) {
@@ -367,12 +363,10 @@ internal sealed class RecordArrayRecognizer {
             return (head, node, node);
         }
         CfgInstruction? decrement = null;
-        foreach (ICfgNode predecessor in node.Predecessors) {
-            if (predecessor is CfgInstruction candidate
-                && candidate.DisplayAst is InstructionNode { Operation: InstructionOperation.DEC, Parameters: [var operand] }
-                && SwitchTableRecognizer.AsRegister(operand) is { RegisterIndex: CxRegisterIndex }) {
-                decrement = candidate;
-            }
+        foreach (CfgInstruction candidate in node.Predecessors.OfType<CfgInstruction>()
+            .Where(candidate => candidate.DisplayAst is InstructionNode { Operation: InstructionOperation.DEC, Parameters: [var operand] }
+                && SwitchTableRecognizer.AsRegister(operand) is { RegisterIndex: CxRegisterIndex })) {
+            decrement = candidate;
         }
         return decrement is null ? null : (head, node, decrement);
     }
@@ -395,10 +389,9 @@ internal sealed class RecordArrayRecognizer {
                 && (RegisterWriteSet.MayWrite(node) & checkBits) != 0) {
                 return false;
             }
-            foreach (CfgInstruction successor in ForwardSuccessors(node)) {
-                if (IsInRange(successor, head, backEdge) && seen.Add(successor)) {
-                    frontier.Enqueue(successor);
-                }
+            foreach (CfgInstruction successor in ForwardSuccessors(node)
+                .Where(successor => IsInRange(successor, head, backEdge) && seen.Add(successor))) {
+                frontier.Enqueue(successor);
             }
         }
         return true;
