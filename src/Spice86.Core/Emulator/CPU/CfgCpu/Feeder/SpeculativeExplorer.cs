@@ -214,10 +214,9 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         _pendingAnchorWalks.Remove(instruction);
         _siteTargets.Remove(instruction);
         _recordArrayTargets.Remove(instruction);
-        foreach ((CfgInstruction Site, SegmentedAddress Target) edgeKey in _edgeSources.Keys.ToList()) {
-            if (ReferenceEquals(edgeKey.Site, instruction)) {
-                _edgeSources.Remove(edgeKey);
-            }
+        foreach ((CfgInstruction Site, SegmentedAddress Target) edgeKey in _edgeSources.Keys.ToList()
+            .Where(edgeKey => ReferenceEquals(edgeKey.Site, instruction))) {
+            _edgeSources.Remove(edgeKey);
         }
         _cappedSites.Remove(instruction);
         _watchedSiteCells.RemoveWhere(cell => ReferenceEquals(cell.Site, instruction));
@@ -238,10 +237,9 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
             }
         }
         _rootGuessSite.Remove(instruction);
-        foreach ((CfgInstruction root, CfgInstruction? site) in _rootGuessSite.ToList()) {
-            if (ReferenceEquals(site, instruction)) {
-                _rootGuessSite.Remove(root);
-            }
+        foreach ((CfgInstruction root, CfgInstruction? site) in _rootGuessSite.ToList()
+            .Where(pair => ReferenceEquals(pair.Value, instruction))) {
+            _rootGuessSite.Remove(root);
         }
         // The registry calls the index before the explorer, so the address test runs after the
         // node's own removal: an address with no node left loses its callee proof state.
@@ -250,10 +248,9 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
             _refusedCalleeProof.Remove(instruction.Address);
             _incompleteCalleeProof.Remove(instruction.Address);
             _blockedCalleeProof.Remove(instruction.Address);
-            foreach ((SegmentedAddress callee, BlockedOn blocker) in _blockedCalleeProof.ToList()) {
-                if (blocker.Callee == instruction.Address) {
-                    _blockedCalleeProof.Remove(callee);
-                }
+            foreach ((SegmentedAddress callee, BlockedOn blocker) in _blockedCalleeProof.ToList()
+                .Where(pair => pair.Value.Callee == instruction.Address)) {
+                _blockedCalleeProof.Remove(callee);
             }
             _requestedCalleeProofs.Remove(instruction.Address);
             _recordArrayReportLines.Remove(instruction.Address);
@@ -1019,19 +1016,16 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
                 // here would pre-empt it, so the walk converges onto the wired node instead.
                 existing = wiredInstruction;
             }
-            if (existing is not null) {
-                if (item.Predecessor is not null) {
-                    bool edgeExisted = item.Predecessor.SuccessorsPerAddress.ContainsKey(address);
-                    _nodeLinker.Link(item.EdgeType, item.Predecessor, existing);
-                    if (!edgeExisted
-                        && !existing.IsSpeculative
-                        && item.Predecessor is CfgInstruction predecessorInstruction
-                        && IsDataSource(item.Source)) {
-                        // The explorer wired this edge to live code without executing it: the edge is
-                        // not observed yet. Marking it lets a later observed link confirm it (NodeLinker
-                        // drops the mark then) or a retraction take it back.
-                        predecessorInstruction.SpeculativelyWiredSuccessors.Add(existing);
-                    }
+            if (existing is not null && item.Predecessor is { } predecessorInstruction) {
+                bool edgeExisted = predecessorInstruction.SuccessorsPerAddress.ContainsKey(address);
+                _nodeLinker.Link(item.EdgeType, predecessorInstruction, existing);
+                if (!edgeExisted
+                    && !existing.IsSpeculative
+                    && IsDataSource(item.Source)) {
+                    // The explorer wired this edge to live code without executing it: the edge is
+                    // not observed yet. Marking it lets a later observed link confirm it (NodeLinker
+                    // drops the mark then) or a retraction take it back.
+                    predecessorInstruction.SpeculativelyWiredSuccessors.Add(existing);
                 }
                 TryRegisterAnchorSite(item, existing);
                 // Anchored items keep walking through already-decoded speculative nodes so
@@ -1488,11 +1482,10 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         // Restored observed nodes were never parsed in this run, so no anchor walk registered
         // their speculative-site dependents. Mark each for a one-shot walk at first execution;
         // speculative nodes are skipped because the walks of the observed ones already reach them.
-        foreach (ICfgNode node in nodes) {
-            if (node is CfgInstruction { IsSpeculative: false } instruction) {
-                _pendingAnchorWalks.Add(instruction);
-                instruction.HasDiscoveryDependents = true;
-            }
+        foreach (CfgInstruction instruction in nodes.OfType<CfgInstruction>()
+            .Where(instruction => !instruction.IsSpeculative)) {
+            _pendingAnchorWalks.Add(instruction);
+            instruction.HasDiscoveryDependents = true;
         }
     }
 

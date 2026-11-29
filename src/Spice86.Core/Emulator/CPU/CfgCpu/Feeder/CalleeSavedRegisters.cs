@@ -9,6 +9,8 @@ using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 using Spice86.Core.Emulator.CPU.Registers;
 using Spice86.Shared.Emulator.Memory;
 
+using System.Linq;
+
 /// <summary>
 /// Computes the registers a callee provably saves and restores: pushed on its straight-line
 /// entry run (<c>push R</c>, <c>pusha</c>), popped back in mirror order on the straight-line
@@ -100,13 +102,12 @@ internal static class CalleeSavedRegisters {
                 && !CalleeReturnScanner.ApplyStackEffect(node, ref pushed, ref frame, out _)) {
                 return null;
             }
-            foreach (IVisitableAstNode statement in Statements(node)) {
-                if (statement is StackCallNode { Operation: StackOperation.Push or StackOperation.PushAll } push) {
-                    Slot slot = new(PushSlotMask(push, writtenBefore), pushed, push.Operation == StackOperation.PushAll);
-                    slots.Add(slot);
-                    if (slot.Mask != 0) {
-                        lastSaving = run.Count - 1;
-                    }
+            foreach (StackCallNode push in Statements(node).OfType<StackCallNode>()
+                .Where(push => push.Operation is StackOperation.Push or StackOperation.PushAll)) {
+                Slot slot = new(PushSlotMask(push, writtenBefore), pushed, push.Operation == StackOperation.PushAll);
+                slots.Add(slot);
+                if (slot.Mask != 0) {
+                    lastSaving = run.Count - 1;
                 }
             }
             writtenBefore |= (ushort)(writes & ~Sp);
@@ -208,12 +209,11 @@ internal static class CalleeSavedRegisters {
     /// <summary>The single register bit one node's 16-bit <c>push R</c> saves, or 0: SP and CS
     /// pushes, <c>pusha</c> and non-register pushes are not brackets.</summary>
     private static ushort PushedRegisterMask(CfgInstruction node) {
-        foreach (IVisitableAstNode statement in Statements(node)) {
-            if (statement is StackCallNode { Operation: StackOperation.Push } push) {
-                ushort mask = PushSlotMask(push, 0);
-                if (mask != 0 && (mask & (mask - 1)) == 0) {
-                    return mask;
-                }
+        foreach (StackCallNode push in Statements(node).OfType<StackCallNode>()
+            .Where(push => push.Operation == StackOperation.Push)) {
+            ushort mask = PushSlotMask(push, 0);
+            if (mask != 0 && (mask & (mask - 1)) == 0) {
+                return mask;
             }
         }
         return 0;
@@ -362,14 +362,11 @@ internal static class CalleeSavedRegisters {
         return predecessors;
     }
 
-    /// <summary>Rule 3: the register bits one return node provably restores. Walks the
-    /// straight-line run ending at <paramref name="ret"/> backwards, lists its pops in order,
-    /// requires them to mirror the slots, and grants each matched slot's registers minus what
-    /// later run nodes write. Records a <see cref="PopBinding"/> per granted pop for the depth
-    /// check.</summary>
-    private static ushort RestoredByReturn(CfgInstruction ret, List<Slot> slots,
-        Dictionary<CfgInstruction, List<CfgInstruction>> predecessors, CfgNodeIndex nodeIndex,
-        Dictionary<CfgInstruction, List<PopBinding>> bindings) {
+
+    /// <summary>The straight-line run ending just before <paramref name="ret"/>, in execution
+    /// order. The walk stops at a transfer, a fork, a join, a variant, or a cycle.</summary>
+    private static List<CfgInstruction> StraightLineRunBeforeReturn(CfgInstruction ret,
+        Dictionary<CfgInstruction, List<CfgInstruction>> predecessors, CfgNodeIndex nodeIndex) {
         List<CfgInstruction> run = [];
         HashSet<CfgInstruction> seen = [ret];
         CfgInstruction current = ret;
@@ -391,6 +388,18 @@ internal static class CalleeSavedRegisters {
             current = predecessor;
         }
         run.Reverse();
+        return run;
+    }
+
+    /// <summary>Rule 3: the register bits one return node provably restores. Walks the
+    /// straight-line run ending at <paramref name="ret"/> backwards, lists its pops in order,
+    /// requires them to mirror the slots, and grants each matched slot's registers minus what
+    /// later run nodes write. Records a <see cref="PopBinding"/> per granted pop for the depth
+    /// check.</summary>
+    private static ushort RestoredByReturn(CfgInstruction ret, List<Slot> slots,
+        Dictionary<CfgInstruction, List<CfgInstruction>> predecessors, CfgNodeIndex nodeIndex,
+        Dictionary<CfgInstruction, List<PopBinding>> bindings) {
+        List<CfgInstruction> run = StraightLineRunBeforeReturn(ret, predecessors, nodeIndex);
         List<Pop> pops = [];
         bool pushAfterPop = false;
         foreach (CfgInstruction runNode in run) {
