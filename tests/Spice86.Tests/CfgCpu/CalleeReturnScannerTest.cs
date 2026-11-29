@@ -169,7 +169,7 @@ public class CalleeReturnScannerTest : SpeculativeTestBase {
             targetMayReturn: (_, target) => target != At(0x201));
 
         Assert.Equal(CalleeReturnScanner.Outcome.Refused, result.Outcome);
-        Assert.Equal(new BlockedOn(At(0x201), CallDistance.Near), result.BlockedOn);
+        Assert.Equal(new BlockedOn(At(0x201), ReturnDistance.Near), result.BlockedOn);
     }
 
     [Fact]
@@ -181,6 +181,6 @@ public class CalleeReturnScannerTest : SpeculativeTestBase {
         CalleeReturnScanner.ScanResult result = ScanDetailed(0x100, callMayReturn: _ => false);
 
         Assert.Equal(CalleeReturnScanner.Outcome.Refused, result.Outcome);
-        Assert.Equal(new BlockedOn(At(0x200), CallDistance.Near), result.BlockedOn);
+        Assert.Equal(new BlockedOn(At(0x200), ReturnDistance.Near), result.BlockedOn);
     }
 }

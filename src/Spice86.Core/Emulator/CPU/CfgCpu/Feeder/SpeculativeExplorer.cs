@@ -150,7 +150,7 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
     private readonly Dictionary<SegmentedAddress, List<PendingCallSite>> _pendingCallSites = new();
     private readonly HashSet<CfgInstruction> _cappedSites = [];
     private readonly CalleeReturnScanner _calleeReturnScanner;
-    private readonly Dictionary<SegmentedAddress, CallDistance> _provedReturnKind = new();
+    private readonly Dictionary<SegmentedAddress, ReturnDistance> _provedReturnKind = new();
     private readonly HashSet<SegmentedAddress> _refusedCalleeProof = [];
     private readonly HashSet<SegmentedAddress> _incompleteCalleeProof = [];
     private readonly Dictionary<SegmentedAddress, BlockedOn> _blockedCalleeProof = new();
@@ -1633,8 +1633,8 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
     }
 
     private bool IsProvenFor(SegmentedAddress calleeEntry, CfgInstruction callNode) =>
-        _provedReturnKind.TryGetValue(calleeEntry, out CallDistance kind)
-            && kind == CallDistanceFacts.SiteDistance(callNode)
+        _provedReturnKind.TryGetValue(calleeEntry, out ReturnDistance kind)
+            && kind == ReturnDistanceFacts.SiteDistance(callNode)
             && !_calleeReturnEvidence.IsDisproved(calleeEntry);
 
     /// <summary>Whether the callee at <paramref name="entry"/> is known to return with its own
@@ -1685,15 +1685,15 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
                 _lastProofResult[callee] = result;
                 switch (result.Outcome) {
                     case CalleeReturnScanner.Outcome.Near:
-                        ProveCallee(callee, CallDistance.Near);
+                        ProveCallee(callee, ReturnDistance.Near);
                         progress = true;
                         break;
                     case CalleeReturnScanner.Outcome.Far:
-                        ProveCallee(callee, CallDistance.Far);
+                        ProveCallee(callee, ReturnDistance.Far);
                         progress = true;
                         break;
                     case CalleeReturnScanner.Outcome.Interrupt:
-                        ProveCallee(callee, CallDistance.Interrupt);
+                        ProveCallee(callee, ReturnDistance.Interrupt);
                         progress = true;
                         break;
                     case CalleeReturnScanner.Outcome.Incomplete:
@@ -1722,7 +1722,7 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         if (_calleeReturnEvidence.IsKnownToReturn(blocker.Callee)) {
             return true;
         }
-        return _provedReturnKind.TryGetValue(blocker.Callee, out CallDistance kind)
+        return _provedReturnKind.TryGetValue(blocker.Callee, out ReturnDistance kind)
             && kind == blocker.Distance
             && !_calleeReturnEvidence.IsDisproved(blocker.Callee);
     }
@@ -1818,12 +1818,12 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
     private string DescribeProofResult(SegmentedAddress callee, CalleeReturnScanner.ScanResult result) {
         if (result.Outcome is CalleeReturnScanner.Outcome.Near or CalleeReturnScanner.Outcome.Far
             or CalleeReturnScanner.Outcome.Interrupt) {
-            CallDistance provenDistance = result.Outcome switch {
-                CalleeReturnScanner.Outcome.Near => CallDistance.Near,
-                CalleeReturnScanner.Outcome.Far => CallDistance.Far,
-                _ => CallDistance.Interrupt
+            ReturnDistance provenDistance = result.Outcome switch {
+                CalleeReturnScanner.Outcome.Near => ReturnDistance.Near,
+                CalleeReturnScanner.Outcome.Far => ReturnDistance.Far,
+                _ => ReturnDistance.Interrupt
             };
-            List<CallDistance> needed = _blockedCalleeProof.Values
+            List<ReturnDistance> needed = _blockedCalleeProof.Values
                 .Where(blocker => blocker.Callee == callee && blocker.Distance != provenDistance)
                 .Select(blocker => blocker.Distance)
                 .Distinct()
@@ -1847,7 +1847,7 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
 
     /// <summary>Records <paramref name="kind"/> as the return distance the scan proved for
     /// <paramref name="callee"/> and drains the pending call sites of that distance.</summary>
-    private void ProveCallee(SegmentedAddress callee, CallDistance kind) {
+    private void ProveCallee(SegmentedAddress callee, ReturnDistance kind) {
         _provedReturnKind[callee] = kind;
         _requestedCalleeProofs.Remove(callee);
         _blockedCalleeProof.Remove(callee);
@@ -1896,13 +1896,13 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
     /// <param name="provenDistance">The proven return distance, or null when the evidence is an
     /// observed return that applies to every distance: a proof is uniform per distance, so sites
     /// of another distance stay pending.</param>
-    private void DrainPendingCallSites(SegmentedAddress callee, CallDistance? provenDistance) {
+    private void DrainPendingCallSites(SegmentedAddress callee, ReturnDistance? provenDistance) {
         if (!_pendingCallSites.TryGetValue(callee, out List<PendingCallSite>? sites)) {
             return;
         }
         // A proof is uniform per distance: sites of another distance stay pending.
         List<PendingCallSite> matching = sites
-            .Where(site => provenDistance is null || CallDistanceFacts.SiteDistance(site.Call) == provenDistance.Value)
+            .Where(site => provenDistance is null || ReturnDistanceFacts.SiteDistance(site.Call) == provenDistance.Value)
             .ToList();
         sites.RemoveAll(matching.Contains);
         if (sites.Count == 0) {
