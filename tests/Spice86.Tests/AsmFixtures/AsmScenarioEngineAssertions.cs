@@ -1074,6 +1074,30 @@ internal static class AsmScenarioEngineAssertions {
         }
     }
 
+    /// <summary>speculative_switch_table CB: bp is a value the backward walk cannot bound, so the
+    /// code-bounded fallback reads cb_table from the bytes: the site at F000:0290 must gain exactly
+    /// the three entries in the gap between cb_before's retf and cb_case0 - nothing past the gap -
+    /// and the unobserved run reaches cb_case1 (marker [0x0416]).</summary>
+    public static void SpeculativeSwitchTableCodeBoundedTableDecodesEveryGapEntry(AsmRunScope scope, Machine machine) {
+        const string key = "speculative_switch_table";
+        SegmentedAddress site = new(0xF000, 0x0290);
+        ICfgNode[] nodes = machine.CfgCpu.CfgNodeFeeder.NodeIndex.GetAtAddress(site).Cast<ICfgNode>().ToArray();
+        nodes.Should().NotBeEmpty($"{key}: the code-bounded site {EntryOf(site)} must be in the CFG");
+        HashSet<ushort> successors = nodes.SelectMany(node => node.Successors)
+            .Where(successor => successor.Address.Segment == 0xF000)
+            .Select(successor => successor.Address.Offset)
+            .ToHashSet();
+        successors.Should().BeEquivalentTo(new ushort[] { 0x08FA, 0x0902, 0x090A },
+            $"{key}: the code-bounded site must target exactly the three gap entries cb_case0/cb_case1/cb_case2");
+    }
+
+    /// <summary>speculative_switch_table CN: the table's last word points inside cn_transfer, a
+    /// decoded instruction, so the scan refuses the whole table instead of stopping after the valid
+    /// entries: the site at F000:0299 never targets cn_case2 (F000:091B).</summary>
+    public static void SpeculativeSwitchTableCodeBoundedInsideEntryRefuses(AsmRunScope scope, Machine machine) =>
+        AssertSiteHasNoSuccessorTo(machine, "speculative_switch_table", new SegmentedAddress(0xF000, 0x0299),
+            new SegmentedAddress(0xF000, 0x091B));
+
     /// <summary>speculative_record_array negative sections: the recognizer refuses the dead-arm loops,
     /// so their sites never gain the full record set the recognized loops read. N1 (DI written after the
     /// return, F000:034F) and N2 (a DI-writing call, F000:0367) gain no record handler at all; N3 (a

@@ -397,6 +397,14 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         SwitchTableRecognizer.SwitchResult switchResult = _tableRecognizer.RecognizeDetailed(transfer);
         SwitchTableRecognizer.TableShape? table = switchResult.Shape;
         if (table is null) {
+            // No bound from the recognizers: the fallback reads the table end from the decoded
+            // code around it. It runs only for an index the walk proved doubled with no offset
+            // (`[seg:R*2+disp]`): a record pointer is never doubled, so record arrays still
+            // reach their walk. When it produces entries they are submitted as guesses and the
+            // record-array walk does not run.
+            if (switchResult is { Scale: 2, Bias: 0 } && TrySubmitCodeBoundedTable(transfer)) {
+                return;
+            }
             // Not a bounded table: maybe an index into an array of records a search loop walked.
             // Diagnostics are filled only while the site has no failure line yet, and the line is
             // written only the first time the site fails; a site that succeeds never logs.
@@ -785,9 +793,110 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         trigger.HasDiscoveryDependents = true;
     }
 
+    /// <summary>
+    /// Fallback for a memory-indirect transfer no recognizer bounded: reads the table from the
+    /// bytes, bounding its end by the decoded code around it. The scan starts at the first word
+    /// at or after the pointer displacement no decoded instruction covers, then reads words while
+    /// the word's address stays uncovered and below the smallest entry read so far that points
+    /// after the table start. A word pointing inside a decoded instruction is not an entry of any
+    /// real table: the scan refuses entirely rather than stopping early. The transfer is only
+    /// eligible when its table lives in the transfer's own code segment; a data-segment table has
+    /// no code around it. Entries go out as <see cref="ExploreSource.CodeBoundedTable"/> guesses.
+    /// </summary>
+    private bool TrySubmitCodeBoundedTable(CfgInstruction transfer) {
+        if (transfer.DisplayAst is not InstructionNode {
+                Operation: InstructionOperation.JMP_NEAR or InstructionOperation.CALL_NEAR,
+                Parameters: [SegmentedPointerNode pointer] }
+            || pointer.DataType.BitWidth is not BitWidth.WORD_16
+            || !SwitchTableRecognizer.TryGetIndexExpression(pointer.Offset, out _, out ushort displacement)
+            || SwitchTableRecognizer.GetSegmentRegisterIndex(pointer) is not int segmentRegisterIndex) {
+            return false;
+        }
+        ushort segment = _state.SegmentRegisters.UInt16[(uint)segmentRegisterIndex];
+        if (segment != transfer.Address.Segment) {
+            return false;
+        }
+        uint position = displacement;
+        int guard = 0;
+        while (guard++ < MaxTableEntries && position <= 0xFFFE && IsCoveredByDecodedNode(segment, position)) {
+            position += 2;
+        }
+        ushort tableStart = (ushort)position;
+        HashSet<ushort> entries = new();
+        int smallestEntryAfterStart = -1;
+        while (entries.Count < MaxTableEntries && position <= 0xFFFE) {
+            if (IsCoveredByDecodedNode(segment, position)
+                || smallestEntryAfterStart >= 0 && position >= (uint)smallestEntryAfterStart) {
+                break;
+            }
+            ushort entry = (ushort)(SneakilyReadCodeByte(segment, position)
+                | SneakilyReadCodeByte(segment, position + 1) << 8);
+            if (entry is 0x0000 or 0xFFFF) {
+                break;
+            }
+            if (IsInsideDecodedInstruction(transfer.Address.Segment, entry)) {
+                return false;
+            }
+            entries.Add(entry);
+            if (entry > tableStart && (smallestEntryAfterStart < 0 || entry < smallestEntryAfterStart)) {
+                smallestEntryAfterStart = entry;
+            }
+            position += 2;
+        }
+        if (entries.Count == 0) {
+            return false;
+        }
+        if (!transfer.SuccessorsPerType.TryGetValue(InstructionSuccessorType.Normal, out ISet<ICfgNode>? targetSuccessors)) {
+            targetSuccessors = new HashSet<ICfgNode>();
+        }
+        foreach (ICfgNode successor in targetSuccessors) {
+            if (!successor.IsSpeculative
+                && !(successor.Address.Segment == transfer.Address.Segment && entries.Contains(successor.Address.Offset))) {
+                // An observed target outside the table refuses it, exactly as for a proven table.
+                return false;
+            }
+        }
+        List<DiscoveryCandidate> candidates = entries
+            .Select(entry => new SegmentedAddress(transfer.Address.Segment, entry))
+            .Where(address => !transfer.SuccessorsPerAddress.ContainsKey(address))
+            .Select(address => new DiscoveryCandidate(address, transfer, InstructionSuccessorType.Normal,
+                ExploreSource.CodeBoundedTable))
+            .ToList();
+        ExploreCandidates(transfer, candidates);
+        return true;
+    }
+
+    /// <summary>True when some instruction in the node index covers the byte at
+    /// <paramref name="segment"/>:<paramref name="offset"/>: a node starting at most fifteen
+    /// bytes earlier whose byte range reaches the address. Fifteen is the longest x86
+    /// instruction, so no covering instruction can start earlier.</summary>
+    private bool IsCoveredByDecodedNode(ushort segment, uint offset) {
+        for (int back = 0; back < 15 && offset >= (uint)back; back++) {
+            SegmentedAddress start = new(segment, (ushort)(offset - back));
+            foreach (CfgInstruction node in _nodeIndex.GetAtAddress(start)) {
+                if (back < node.Length) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /// <summary>True when <paramref name="segment"/>:<paramref name="offset"/> is inside a decoded
+    /// instruction without being its first byte: a table entry can only name the first byte of an
+    /// instruction or undecoded bytes.</summary>
+    private bool IsInsideDecodedInstruction(ushort segment, ushort offset) {
+        SegmentedAddress address = new(segment, offset);
+        if (_nodeIndex.GetAtAddress(address).Any()) {
+            return false;
+        }
+        return IsCoveredByDecodedNode(segment, offset);
+    }
+
     private static bool IsDataSource(ExploreSource source) => source is
         ExploreSource.TableEntry or ExploreSource.CatalogueEntry or ExploreSource.InterruptVector
-        or ExploreSource.RegisterValue or ExploreSource.PointerValue or ExploreSource.RecordEntry;
+        or ExploreSource.RegisterValue or ExploreSource.PointerValue or ExploreSource.RecordEntry
+        or ExploreSource.CodeBoundedTable;
 
     private static bool IsGuess(ExploreSource source) =>
         IsDataSource(source) || source is ExploreSource.PushedReturn;

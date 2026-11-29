@@ -430,6 +430,30 @@ pe:
     shl ax, 1
     mov si, ax
     call word [cs:si+pe_table]
+    ; CB: code-bounded table fallback (the 24C9:3A20 shape) - bp is zeroed and
+    ; its low half loaded from the selector byte, a value the backward walk
+    ; cannot bound, so the bounded recognizers leave the site without a bound
+    ; and the fallback reads the table from the bytes: cb_table sits in the gap
+    ; between cb_before's retf and cb_case0, and the scan ends where the
+    ; smallest entry value starts. Index 0 (discovery) or 1 (unobserved).
+cb:
+    call 0xF000:cb_before
+    mov al, byte [0x0500]
+    xor ah, ah
+    mov bp, ax
+    shl bp, 1
+cb_transfer:
+    jmp word [cs:bp+cb_table]
+cb_cont:
+    ; CN: negative twin - the table's last word points inside cn_transfer, a
+    ; decoded instruction, so the scan refuses the whole table instead of
+    ; stopping after the valid entries: cn_case2 must stay undecoded.
+cn:
+    xor bp, bp
+    shl bp, 1
+cn_transfer:
+    jmp word [cs:bp+cn_table]
+cn_cont:
     jmp u_switch
 pe_case0:
     mov byte [0x0415], 0xDD
@@ -756,6 +780,20 @@ n4_table:      dw n4_cont
 n5_table:      dw n5_cont, done, done
 n6_table:      dw n6_cont, done, done
 n7_table:      dw n7_cont, done, done
+cb_before:
+    inc ax
+    retf
+cb_table:      dw cb_case0, cb_case1, cb_case2
+cb_case0:      mov byte [0x0416], 0xDD
+               jmp cb_cont
+cb_case1:      mov byte [0x0416], 0xCB
+               jmp cb_cont
+cb_case2:      mov byte [0x0417], 0xC2
+               jmp cb_cont
+cn_table:      dw cn_case0, cn_case2, cn_transfer+1
+cn_case0:      jmp cn_cont
+cn_case2:      mov byte [0x0418], 0xC3
+               jmp cn_cont
 retry_table:   dw retry_case0, retry_entry
 p6_table:      dw p6_case0, poison_target
 ; 16 word entries pointing at consecutive 3-byte near-jump stubs: a word read
