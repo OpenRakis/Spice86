@@ -713,6 +713,7 @@ internal static class AsmScenarioCatalog {
             AsmScenario.FromFixture("speculative_catalogue_entry", () => AsmFixtureCatalog.SpeculativeCatalogueEntry(SpeculativeArm.Unobserved)),
             AsmScenario.FromFixture("speculative_set_vector", () => AsmFixtureCatalog.SpeculativeSetVector(SpeculativeArm.Observed)),
             AsmScenario.FromFixture("speculative_set_vector", () => AsmFixtureCatalog.SpeculativeSetVector(SpeculativeArm.Unobserved)),
+            AsmScenario.FromFixture("speculative_set_vector", AsmFixtureCatalog.SpeculativeSetVectorWithoutSpeculation),
             AsmScenario.FromFixture("speculative_ivt_write", () => AsmFixtureCatalog.SpeculativeIvtWrite(SpeculativeArm.Observed)),
             AsmScenario.FromFixture("speculative_ivt_write", () => AsmFixtureCatalog.SpeculativeIvtWrite(SpeculativeArm.Unobserved)),
             AsmScenario.FromFixture("speculative_dump_retry", () => AsmFixtureCatalog.SpeculativeDumpRetry()),

@@ -54,6 +54,8 @@ public class InstructionsFeeder : IClearable {
         }
     }
     
+    internal bool IsSpeculativeExplorationEnabled => _speculativeExplorer is not null;
+
     public CurrentInstructions CurrentInstructions { get; }
     public PreviousInstructions PreviousInstructions { get; }
     public CfgNodeIndex NodeIndex { get; }

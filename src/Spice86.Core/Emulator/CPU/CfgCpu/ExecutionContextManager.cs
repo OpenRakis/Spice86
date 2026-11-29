@@ -59,7 +59,9 @@ public class ExecutionContextManager : InstructionReplacer, IClearable {
         _state = state;
         _functionCatalogue = functionCatalogue;
         _installedInterruptHandlers = installedInterruptHandlers;
-        WatchMachineInvocableVectorCells();
+        if (_cfgNodeFeeder.IsSpeculativeExplorationEnabled) {
+            WatchMachineInvocableVectorCells();
+        }
         _useCodeOverride = useCodeOverride;
         _cpuHeavyLogger = cpuHeavyLogger;
         // Initial fake but non-null context at init
@@ -217,6 +219,9 @@ public class ExecutionContextManager : InstructionReplacer, IClearable {
     /// <param name="trigger">The <c>int 21h</c> node that invoked the install; pending candidates
     /// are keyed on it and retried at the start of each of its executions.</param>
     public void ExploreInstalledHandler(byte vector, SegmentedAddress handler, CfgInstruction? trigger) {
+        if (!_cfgNodeFeeder.IsSpeculativeExplorationEnabled) {
+            return;
+        }
         if (!IsMachineInvocableVector(vector)) {
             _cfgNodeFeeder.ExploreInstalledHandler(handler, trigger);
             return;

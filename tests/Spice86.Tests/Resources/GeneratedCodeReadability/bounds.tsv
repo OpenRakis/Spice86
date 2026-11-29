@@ -1619,6 +1619,8 @@ speculative_record_transitions.spec	program	0	0	0	0	39	21	17	3	6	8	0	0	110	1	-
 speculative_record_transitions.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	19	0	-
 speculative_run_same_offset.spec	program	0	0	0	0	4	7	7	0	0	0	0	0	40	1	-
 speculative_run_same_offset.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
+speculative_set_vector.pit.ivt.handlersD000	program	1	0	2	0	11	17	15	5	7	10	1	0	61	4	serviceCalls.Dos>=2
+speculative_set_vector.pit.ivt.handlersD000	support	0	0	0	0	4	0	0	0	0	0	0	0	22	0	-
 speculative_set_vector.pit.ivt.spec.handlersD000	program	1	0	8	0	17	22	20	6	9	12	1	0	102	6	serviceCalls.Dos>=2
 speculative_set_vector.pit.ivt.spec.handlersD000	support	0	0	0	0	20	22	0	5	10	6	0	0	147	0	-
 speculative_smc_guard.spec	program	0	0	0	0	0	0	0	1	1	1	0	0	17	1	-
