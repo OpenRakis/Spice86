@@ -97,7 +97,7 @@ internal static class CalleeSavedRegisters {
             run.Add(node);
             ushort writes = RegisterWriteSet.MayWrite(node);
             if ((writes & (Sp | Bp)) != 0
-                && !CalleeReturnScanner.ApplyStackEffect(node, ref pushed, ref frame)) {
+                && !CalleeReturnScanner.ApplyStackEffect(node, ref pushed, ref frame, out _)) {
                 return null;
             }
             foreach (IVisitableAstNode statement in Statements(node)) {
@@ -260,7 +260,7 @@ internal static class CalleeSavedRegisters {
             }
             ushort interiorWrites = RegisterWriteSet.MayWrite(node);
             if ((interiorWrites & (Sp | Bp)) != 0
-                && !CalleeReturnScanner.ApplyStackEffect(node, ref pushed, ref frame)) {
+                && !CalleeReturnScanner.ApplyStackEffect(node, ref pushed, ref frame, out _)) {
                 return;
             }
             interior.Add(node);
@@ -544,7 +544,7 @@ internal static class CalleeSavedRegisters {
             }
             ushort writes = RegisterWriteSet.MayWrite(node);
             if ((writes & (Sp | Bp)) != 0
-                && !CalleeReturnScanner.ApplyStackEffect(node, ref pushed, ref frame)) {
+                && !CalleeReturnScanner.ApplyStackEffect(node, ref pushed, ref frame, out _)) {
                 return 0xFFFF;
             }
             if ((writes & Bp) != 0 && !IsFrameStatement(node)) {
