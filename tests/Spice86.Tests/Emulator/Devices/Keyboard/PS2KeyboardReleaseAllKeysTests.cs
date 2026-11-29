@@ -40,13 +40,11 @@ public sealed class PS2KeyboardReleaseAllKeysTests {
         private readonly Stopwatch _stopwatch = new();
         private double _offsetMs;
 
-        public ControllableClock() : base(ClockJitter.Create(null), DateTimeOffset.UtcNow) {
+        public ControllableClock() : base(ClockJitter.Create(null), DateTimeOffset.UtcNow, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance) {
             _stopwatch.Start();
         }
 
-        public override double ElapsedTimeMs => _offsetMs + _stopwatch.Elapsed.TotalMilliseconds;
-        private protected override long Units => TimeSpan.FromMilliseconds(ElapsedTimeMs).Ticks;
-        private protected override long UnitsPerSecond => TimeSpan.TicksPerSecond;
+        protected override double RawMs => _offsetMs + _stopwatch.Elapsed.TotalMilliseconds;
         protected override void OnPauseCore() => _stopwatch.Stop();
         protected override void OnResumeCore() => _stopwatch.Start();
         protected override void OnDisposeCore() => _stopwatch.Stop();

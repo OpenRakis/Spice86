@@ -134,7 +134,7 @@ Spice86 -e program.exe --CpuHeavyLog \
   --ClockJitterSeed <CLOCKJITTERSEED> Optional integer seed enabling small deterministic clock jitter (±0.01 ms). Omit to disable.
   --GeneratedCode <LIST>             Comma list selecting what generated overrides contain: +name enables, -name disables (no sign enables), applied left to right. Names: AsmComments, CheckBuild (a preset for the service-call notifications, branch probes and split port accesses of a check build), BranchProbes, ServiceCallNotifications, DeviceOperations, AssumeUnknownMemoryIsRam, AssumeAccessesStayInSegment, AssumeAbandonedStackSlotsUnobserved, AssumeSavedSlotsWrittenOnlyByPops. Every dump writes manifest.json next to the sources, whatever the selection.
   --ClockStartTime <CLOCKSTARTTIME> Optional UTC start date/time for the emulated clock (parseable by DateTime.Parse, e.g. 1993-06-01T00:00:00Z). When omitted defaults to the current UTC time.
-  -t, --TimeMultiplier               (Default: 1) <time multiplier> if >1 will go faster, if <1 will go slower.
+  -t, --TimeMultiplier               (Default: 1) Scales emulated time: if >1 emulated time goes faster, if <1 slower, 0 stops emulated time.
   -h, --HeadlessMode [Mode]          (Default: false) Headless mode. The mode 'Minimal' does not use any UI components, 'Avalonia' uses the full UI and consumes a bit more memory.
   -l, --VerboseLogs                  (Default: false) Enable verbose level logs
   -w, --WarningLogs                  (Default: false) Enable warning level logs
@@ -485,7 +485,7 @@ You can pass arguments (max 127 chars!) to the emulated program with the option 
 
 The emulated Timer hardware of the PC (Intel 8259) supports measuring time from either:
 
-- The real elapsed time. Speed can be altered with parameter **--TimeMultiplier**.
+- The real elapsed time. Speed can be altered with parameter **--TimeMultiplier** (0 stops emulated time).
 - The number of instructions the emulated CPU executed. This is the behaviour that is activated with parameter **--InstructionTimeScale** and is forced when in GDB mode so that you can debug with peace of mind without the timer triggering.
 
 Compatibility list available [here](COMPATIBILITY.md).

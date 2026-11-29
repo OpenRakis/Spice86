@@ -88,12 +88,12 @@ public class CfgGraphReloadTest {
     /// Per-bin run configuration. Mirrors the knobs the corresponding catalogue scenarios use so each bin
     /// reaches the same deterministic end state; bins not listed run with the defaults.
     /// </summary>
-    private static (long MaxCycles, bool EnablePit, bool EnableA20Gate) GetBinConfig(string binName) => binName switch {
-        "externalint" => (0xFFFFFFF, true, false),
-        "data_segment_values" => (300000L, true, false),
-        "linearsamesegmenteddifferent" => (100000L, false, true),
-        "test386" => (long.MaxValue, false, false),
-        _ => (100000L, false, false),
+    private static (long MaxCycles, bool EnableA20Gate) GetBinConfig(string binName) => binName switch {
+        "externalint" => (0xFFFFFFF, false),
+        "data_segment_values" => (300000L, false),
+        "linearsamesegmenteddifferent" => (100000L, true),
+        "test386" => (long.MaxValue, false),
+        _ => (100000L, false),
     };
 
     [Theory]
@@ -445,14 +445,14 @@ public class CfgGraphReloadTest {
     }
 
     private static Spice86Creator CreateCreator(string binName) {
-        (long maxCycles, bool enablePit, bool enableA20Gate) = GetBinConfig(binName);
-        return new Spice86Creator(binName: binName, maxCycles: maxCycles, enablePit: enablePit,
+        (long maxCycles, bool enableA20Gate) = GetBinConfig(binName);
+        return new Spice86Creator(binName: binName, maxCycles: maxCycles,
             enableA20Gate: enableA20Gate, jitMode: JitMode.InterpretedOnly);
     }
 
     private static Spice86Creator CreateCreator(string binName, string recordedDataDirectory, bool reloadCfgGraph) {
-        (long maxCycles, bool enablePit, bool enableA20Gate) = GetBinConfig(binName);
-        return new Spice86Creator(binName: binName, maxCycles: maxCycles, enablePit: enablePit,
+        (long maxCycles, bool enableA20Gate) = GetBinConfig(binName);
+        return new Spice86Creator(binName: binName, maxCycles: maxCycles,
             enableA20Gate: enableA20Gate, jitMode: JitMode.InterpretedOnly,
             recordedDataDirectory: recordedDataDirectory, reloadCfgGraph: reloadCfgGraph);
     }

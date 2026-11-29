@@ -231,7 +231,7 @@ public sealed class MouseDriverStateTests : IDisposable {
         Memory memory = new(new(), new Ram(A20Gate.EndOfHighMemoryArea), new A20Gate(false), new RealModeMmu386(), false);
         IOPortDispatcher ports = new(new(), state, NullLogger.Instance, false);
         DualPic pic = new(ports, state, NullLogger.Instance, false);
-        CyclesClock clock = new(state, 1000, null, DateTimeOffset.UnixEpoch);
+        CyclesClock clock = new(state, 1000, null, DateTimeOffset.UnixEpoch, NullLogger.Instance);
         DeviceScheduler scheduler = new(clock, NullLogger.Instance, "Mouse driver state test");
         SharedMouseData sharedMouseData = new();
         Mouse mouse = new(state, sharedMouseData, pic, MouseType.Ps2, NullLogger.Instance, false, clock, scheduler, gui);

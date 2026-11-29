@@ -973,7 +973,6 @@ internal sealed partial class DosBatchExecutionEngine {
         string[] tokens = ParseArguments(arguments);
         bool help = false;
         bool shortMode = false;
-        bool hostSync = false;
         string setDateToken = string.Empty;
         for (int i = 0; i < tokens.Length; i++) {
             string token = tokens[i];
@@ -987,21 +986,12 @@ internal sealed partial class DosBatchExecutionEngine {
                 continue;
             }
 
-            if (string.Equals(token, "/H", StringComparison.OrdinalIgnoreCase)) {
-                hostSync = true;
-                continue;
-            }
-
             setDateToken = token;
         }
 
         if (help) {
-            WriteToStandardOutput("DATE [/T] [/H] [MM-DD-YYYY]\r\n");
+            WriteToStandardOutput("DATE [/T] [MM-DD-YYYY]\r\n");
             return false;
-        }
-
-        if (hostSync) {
-            _currentDateTime = DateTime.Now;
         }
 
         if (setDateToken.Length > 0) {
@@ -1010,11 +1000,13 @@ internal sealed partial class DosBatchExecutionEngine {
                 return false;
             }
 
-            _currentDateTime = new DateTime(parsedDate.Year, parsedDate.Month, parsedDate.Day,
-                _currentDateTime.Hour, _currentDateTime.Minute, _currentDateTime.Second, _currentDateTime.Millisecond);
+            if (_dosDateTime.SetDate((ushort)parsedDate.Year, (byte)parsedDate.Month, (byte)parsedDate.Day) != 0) {
+                WriteToStandardOutput("Invalid date\r\n");
+                return false;
+            }
         }
 
-        DateTime now = _currentDateTime;
+        DateTimeOffset now = _dosDateTime.CurrentDateTime;
         if (shortMode) {
             WriteToStandardOutput($"{now:MM-dd-yyyy}\r\n");
             return false;
@@ -1032,7 +1024,6 @@ internal sealed partial class DosBatchExecutionEngine {
         string[] tokens = ParseArguments(arguments);
         bool help = false;
         bool shortMode = false;
-        bool hostSync = false;
         string setTimeToken = string.Empty;
         for (int i = 0; i < tokens.Length; i++) {
             string token = tokens[i];
@@ -1046,21 +1037,12 @@ internal sealed partial class DosBatchExecutionEngine {
                 continue;
             }
 
-            if (string.Equals(token, "/H", StringComparison.OrdinalIgnoreCase)) {
-                hostSync = true;
-                continue;
-            }
-
             setTimeToken = token;
         }
 
         if (help) {
-            WriteToStandardOutput("TIME [/T] [/H] [HH:MM:SS]\r\n");
+            WriteToStandardOutput("TIME [/T] [HH:MM:SS]\r\n");
             return false;
-        }
-
-        if (hostSync) {
-            _currentDateTime = DateTime.Now;
         }
 
         if (setTimeToken.Length > 0) {
@@ -1069,11 +1051,13 @@ internal sealed partial class DosBatchExecutionEngine {
                 return false;
             }
 
-            _currentDateTime = new DateTime(_currentDateTime.Year, _currentDateTime.Month, _currentDateTime.Day,
-                parsedTime.Hours, parsedTime.Minutes, parsedTime.Seconds, 0);
+            if (_dosDateTime.SetTime((byte)parsedTime.TotalHours, (byte)parsedTime.Minutes, (byte)parsedTime.Seconds, 0) != 0) {
+                WriteToStandardOutput("Invalid time\r\n");
+                return false;
+            }
         }
 
-        DateTime now = _currentDateTime;
+        DateTimeOffset now = _dosDateTime.CurrentDateTime;
         if (shortMode) {
             WriteToStandardOutput($"{now:HH:mm:ss}\r\n");
             return false;

@@ -118,7 +118,6 @@ public sealed class HardwareInterruptGateReplayIntegrationTests {
     private static AsmRunSettings ReplaySettings(AsmRunSettings settings, ReplayObserver replay,
         DeliveryRecorder deliveries, Action<InterruptDeliveryHold> holdCreated) {
         return settings with {
-            EnablePit = false,
             ConfigureMachine = machine => {
                 machine.CfgCpu.InterruptGate.InterruptDelivered += deliveries.Add;
                 holdCreated(machine.CfgCpu.InterruptGate.HoldDelivery(replay));

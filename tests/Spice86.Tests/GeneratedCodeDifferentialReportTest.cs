@@ -428,7 +428,7 @@ public sealed class GeneratedCodeDifferentialReportTest {
         string report = File.ReadAllText(Path.Join(AppContext.BaseDirectory,
             "generated-code", "differential.txt"));
         report.Should().Contain(
-            $"externalint.pit.spec | timing-dependent | {timingDependent.TimingDependentReason}");
+            $"externalint.spec | timing-dependent | {timingDependent.TimingDependentReason}");
     }
 
     /// <summary>The six bytes below a frameless call's recorded stack pointer are excluded from the

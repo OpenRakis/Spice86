@@ -258,8 +258,9 @@ public class Spice86DependencyInjection : IDisposable {
 
         DateTimeOffset clockStartTime = configuration.ClockStartTime ?? DateTimeOffset.UtcNow;
         IEmulatedClock emulatedClock = configuration.InstructionTimeScale != null
-            ? new CyclesClock(state, configuration.InstructionTimeScale.Value, configuration.ClockJitterSeed, clockStartTime)
-            : new EmulatedClock(configuration.ClockJitterSeed, clockStartTime);
+            ? new CyclesClock(state, configuration.InstructionTimeScale.Value, configuration.ClockJitterSeed, clockStartTime, loggerService)
+            : new EmulatedClock(configuration.ClockJitterSeed, clockStartTime, loggerService);
+        emulatedClock.SetTimeMultiplier(configuration.TimeMultiplier);
         _emulatedClock = emulatedClock;
         // Register clock and limiter to pause/resume events. Capture the clock through a local rather than the
         // field so the event delegates do not close over this Spice86DependencyInjection instance: the pause
@@ -845,7 +846,7 @@ public class Spice86DependencyInjection : IDisposable {
                 capturedDrivesMenuViewModel, capturedDiscSwapper,
                 configuration, mainWindowServices.UiDispatcher, mainWindowServices.TextClipboard, loggerState,
                 pauseHandler,
-                pitTimer, cyclesLimiter, mainWindowServices.HostStorageProvider, dos.ProcessManager,
+                emulatedClock, cyclesLimiter, mainWindowServices.HostStorageProvider, dos.ProcessManager,
                 manualDumpRunner, loggerService);
 
             mainWindowViewModel.OnWindowDeactivated = () => inputEventHub.ReleaseAllKeys();

@@ -264,7 +264,6 @@ internal static class AsmFixtureCatalog {
         AsmRunSettings settings = new() {
             BinName = "externalint",
             MaxCycles = 0xFFFFFFF,
-            EnablePit = true
         };
         return MemoryFixture(settings, expectedMemory);
     }
@@ -275,7 +274,6 @@ internal static class AsmFixtureCatalog {
         AsmRunSettings settings = new() {
             BinName = "tickwait",
             MaxCycles = 0xFFFFFFF,
-            EnablePit = true
         };
         return ResultFixture(settings, result => {
             result.Memory.UInt8[0, 0x0000].Should().BeGreaterThan(0, "tickwait: the IRQ 0 handler counted a tick");
@@ -307,7 +305,6 @@ internal static class AsmFixtureCatalog {
         AsmRunSettings settings = new() {
             BinName = "stipending",
             MaxCycles = 0xFFFFFFF,
-            EnablePit = true
         };
         return MemoryFixture(settings, expectedMemory);
     }
@@ -329,7 +326,6 @@ internal static class AsmFixtureCatalog {
     public static AsmFixture HltWaitsForHardwareInterrupt() {
         AsmRunSettings settings = new() {
             BinName = "hlt",
-            EnablePit = true,
             HltStopsEmulation = false
         };
         return ResultFixture(settings, result => {
@@ -449,7 +445,6 @@ internal static class AsmFixtureCatalog {
         AsmRunSettings settings = new() {
             BinName = "interior_entry",
             MaxCycles = 100000,
-            EnablePit = true
         };
         return ResultFixture(settings, AssertInteriorEntryCompleted)
             .WithEngineAssertions(AsmScenarioEngineAssertions.InteriorEntry);
@@ -461,7 +456,6 @@ internal static class AsmFixtureCatalog {
         AsmRunSettings settings = new() {
             BinName = "interrupt_handler_changes_register",
             MaxCycles = 0x400000,
-            EnablePit = true
         };
         return ResultFixture(settings, AssertInterruptHandlerChangesRegisterCompleted);
     }
@@ -472,7 +466,6 @@ internal static class AsmFixtureCatalog {
         AsmRunSettings settings = new() {
             BinName = "interrupt_handler_chain_preserves_ax",
             MaxCycles = 0x400000,
-            EnablePit = true
         };
         return ResultFixture(settings, AssertInterruptHandlerChainPreservesAxCompleted);
     }
@@ -1092,7 +1085,7 @@ internal static class AsmFixtureCatalog {
                     result.Memory.UInt16[0x2000, 0x0204].Should().Be(0x1000);
                 });
             case "cc_stack_argument_timer_write":
-                return ResultFixture(new AsmRunSettings { BinName = binName, MaxCycles = 0x400000, EnablePit = true }, result => {
+                return ResultFixture(new AsmRunSettings { BinName = binName, MaxCycles = 0x400000 }, result => {
                     result.Memory.UInt16[0x2000, 0x0200].Should().Be(0xAAAA,
                         "the second argument read sees the IRQ0 handler's stack write");
                     result.Memory.UInt16[0x2000, 0x0202].Should().Be(0x9999);
@@ -1288,7 +1281,7 @@ internal static class AsmFixtureCatalog {
                         machine.Memory.UInt32[0x2000, 0x0800] = 0x12345678
                 }, ResultRegion(0x104, (0x100, 4, 0x12345678)));
             case "dataflow_interrupt_boundaries":
-                return ResultRegionFixture(new AsmRunSettings { BinName = binName, MaxCycles = 0xFFFFFFF, EnablePit = true }, ResultRegion(0x80,
+                return ResultRegionFixture(new AsmRunSettings { BinName = binName, MaxCycles = 0xFFFFFFF }, ResultRegion(0x80,
                     (0x00, 2, 0x0010), (0x02, 2, 0x0004), (0x04, 2, 0x0007), (0x06, 2, 0x0064), (0x08, 2, 0x0E16),
                     (0x0A, 2, 0x1003), (0x0C, 2, 0x0000), (0x0E, 2, 0x1000), (0x10, 2, 0x1002), (0x12, 2, 0x7708),
                     (0x14, 2, 0x0E1E), (0x16, 2, 0x0E2E), (0x18, 2, 0x0E42), (0x1A, 2, 0xBEEF),
@@ -1430,7 +1423,7 @@ internal static class AsmFixtureCatalog {
                     (0x48, 2, 0xBEEF), (0x4A, 2, 0x2211), (0x4C, 2, 0x3322), (0x4E, 2, 0x7777),
                     (0x50, 2, 0x5555), (0x52, 1, 0x99)));
             case "data_segment_values":
-                return ResultRegionFixture(new AsmRunSettings { BinName = binName, EnablePit = true,
+                return ResultRegionFixture(new AsmRunSettings { BinName = binName,
                         MaxCycles = 300000, CpuModel = CpuModel.INTEL_80286,
                         ConfigureMachine = machine =>
                             machine.CpuState.Flags.CpuModel = CpuModel.INTEL_80286 },
@@ -1472,7 +1465,7 @@ internal static class AsmFixtureCatalog {
                 return ResultRegionFixture(new AsmRunSettings { BinName = binName }, DataJumpTablesRegion(false));
             case "interrupt_handler_partial_inputs":
                 return ResultRegionFixture(new AsmRunSettings {
-                        BinName = binName, MaxCycles = 0x400000, EnablePit = true },
+                        BinName = binName, MaxCycles = 0x400000 },
                     ResultRegion(0x51,
                     (0x40, 1, 0x5A), (0x41, 1, 0x6B), (0x42, 1, 0x01),
                     (0x50, 1, 0x01)));
@@ -1515,7 +1508,7 @@ internal static class AsmFixtureCatalog {
                     (0x86, 2, 0xFFF0), (0x88, 2, 0x0000), (0x8A, 1, 0x01), (0x8C, 2, 0x0000),
                     (0x8E, 2, 0x0002), (0x90, 2, 0x3333)));
             case "register_locals_across":
-                return ResultRegionFixture(new AsmRunSettings { BinName = binName, MaxCycles = 0xFFFFFFF, EnablePit = true }, ResultRegion(0xB2,
+                return ResultRegionFixture(new AsmRunSettings { BinName = binName, MaxCycles = 0xFFFFFFF }, ResultRegion(0xB2,
                     (0x40, 2, 0x2222), (0x42, 2, 0x0060), (0x44, 2, 0x0006), (0x46, 2, 0x4444),
                     (0x48, 2, 0x5555), (0x4A, 2, 0x7777), (0x4C, 2, 0x8888), (0x4E, 2, 0xBE20),
                     (0x50, 2, 0x0016), (0x52, 2, 0x000D), (0x54, 2, 0xBEEF),
@@ -1697,7 +1690,7 @@ internal static class AsmFixtureCatalog {
     /// while a call that can reach a fault edge stays conservative, and the hardware contract
     /// keeps a register the callee's event checks read for the interrupt handler.</summary>
     public static AsmFixture ConventionResolvedCalls() {
-        return ResultFixture(new AsmRunSettings { BinName = "convention_resolved_calls", MaxCycles = 1000000, EnablePit = true }, result => {
+        return ResultFixture(new AsmRunSettings { BinName = "convention_resolved_calls", MaxCycles = 1000000 }, result => {
             result.Memory.UInt16[0x2000, 0x0300].Should().Be(0x1111, "the callee reads BX, so the caller's write survives");
             result.Memory.UInt16[0x2000, 0x0302].Should().Be(9, "the callee does not read CX and the caller overwrites it: the earlier write is dead");
             result.Memory.UInt8[0x2000, 0x030A].Should().Be(1, "the callee's stc stays observable through the call's may-write, so jc sees it");

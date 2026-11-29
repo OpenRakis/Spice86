@@ -98,7 +98,6 @@ internal sealed class McpIntegrationContext : IAsyncDisposable {
         OplMode oplMode) {
         Spice86Creator creator = new(
             testProgramName,
-            enablePit: false,
             installInterruptVectors: initializeDos,
             enableXms: enableXms,
             enableEms: enableEms,

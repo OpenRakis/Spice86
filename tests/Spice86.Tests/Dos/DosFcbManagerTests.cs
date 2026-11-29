@@ -732,7 +732,7 @@ public sealed class DosFcbManagerTests : IDisposable {
     }
 
     private void SetFixedClock() {
-        _fixture.EmulatedClock.StartTime = new DateTimeOffset(1993, 6, 1, 12, 34, 56, TimeSpan.Zero);
+        _fixture.EmulatedClock.SetCurrentDateTime(new DateTimeOffset(1993, 6, 1, 12, 34, 56, TimeSpan.Zero));
     }
 
     private void AssertFcbDateTimeMatchesClock(DosFileControlBlock fcb) {

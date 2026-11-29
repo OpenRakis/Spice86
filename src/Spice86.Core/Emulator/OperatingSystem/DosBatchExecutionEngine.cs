@@ -37,7 +37,7 @@ internal sealed partial class DosBatchExecutionEngine {
     private bool _stderrRedirected;
     private bool _echoEnabled = true;
     private byte _lastExitCode;
-    private DateTime _currentDateTime;
+    private readonly DosDateTime _dosDateTime;
 
     private static readonly BatchCommandHandlers.IBatchCommandHandler[] KnownCommandHandlers = BatchCommandHandlers.CreateKnownCommandHandlers();
 
@@ -49,6 +49,7 @@ internal sealed partial class DosBatchExecutionEngine {
         IDriveActivityNotifier activityNotifier,
         IBatchDisplayCommandHandler displayCommandHandler,
         IDosBatchExecutionHost host,
+        DosDateTime dosDateTime,
         ILogger loggerService) {
         _dosFileManager = dosFileManager;
         _driveManager = driveManager;
@@ -58,8 +59,8 @@ internal sealed partial class DosBatchExecutionEngine {
         _activityNotifier = activityNotifier;
         _displayCommandHandler = displayCommandHandler;
         _host = host;
+        _dosDateTime = dosDateTime;
         _loggerService = loggerService;
-        _currentDateTime = DateTime.Now;
     }
 
     internal void ConfigureHostStartupProgram(string requestedProgramDosPath, string commandTail) {

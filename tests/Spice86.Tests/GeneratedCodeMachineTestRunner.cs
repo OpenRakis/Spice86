@@ -281,7 +281,7 @@ internal sealed class GeneratedCodeMachineTestRunner {
 
     /// <summary>
     /// Builds the golden-file key for a run: the stable scenario identity, followed by one fixed suffix
-    /// per enabled configuration of the <see cref="AsmRunSettings"/>, in a fixed order (PIT, A20, interrupt
+    /// per enabled configuration of the <see cref="AsmRunSettings"/>, in a fixed order (A20, interrupt
     /// vectors, fail-on-port, XMS, EMS, non-default UMB, Sound Blaster model, OPL mode, speculation,
     /// non-default HLT, relocated handler segment). Runs of the same
     /// bin with different options therefore get distinct goldens instead of overwriting each other, and
@@ -297,9 +297,6 @@ internal sealed class GeneratedCodeMachineTestRunner {
     /// <returns>The golden-file key.</returns>
     public static string GoldenKey(AsmRunSettings settings) {
         string key = settings.ScenarioIdentity;
-        if (settings.EnablePit) {
-            key += ".pit";
-        }
         if (settings.EnableA20Gate) {
             key += ".a20";
         }

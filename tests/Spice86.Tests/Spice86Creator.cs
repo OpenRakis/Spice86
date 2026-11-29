@@ -34,7 +34,7 @@ public sealed class Spice86Creator : IDisposable {
 
     public bool HltStopsEmulation { get; set; } = true;
 
-    public Spice86Creator(string binName, bool enablePit = false,
+    public Spice86Creator(string binName,
         long maxCycles = 100000, bool installInterruptVectors = false, bool failOnUnhandledPort = false, bool enableA20Gate = false,
         bool enableXms = false, bool enableEms = false, string? overrideSupplierClassName = null, string? cDrive = null,
         IOverrideSupplier? overrideSupplier = null,
@@ -45,17 +45,17 @@ public sealed class Spice86Creator : IDisposable {
         JitMode jitMode = JitMode.InterpretedOnly, bool failOnInvalidOpcode = false,
         string? recordedDataDirectory = null, bool reloadCfgGraph = false,
         bool enableSpeculativeCfgExploration = true, DateTimeOffset? clockStartTime = null,
-        bool checkBuild = false)
-        : this(binName, enablePit, maxCycles,
+        bool checkBuild = false, double timeMultiplier = 1)
+        : this(binName, maxCycles,
             installInterruptVectors, failOnUnhandledPort, enableA20Gate, enableXms, enableEms,
             overrideSupplierClassName, cDrive, overrideSupplier, programEntryPointSegment, sbType, oplMode,
             sbBase, sbIrq, sbDma, sbHdma, exeArgs, instructionTimeScale, jitMode, failOnInvalidOpcode,
             recordedDataDirectory, reloadCfgGraph, RenderingMode.Async, 0xF000, null,
-            enableSpeculativeCfgExploration, clockStartTime, checkBuild) {
+            enableSpeculativeCfgExploration, clockStartTime, checkBuild, timeMultiplier) {
     }
 
     internal Spice86Creator(AsmFixtures.AsmRunSettings settings, JitMode jitMode, IOverrideSupplier? overrideSupplier)
-        : this(settings.BinName, settings.EnablePit, settings.MaxCycles, settings.InstallInterruptVectors,
+        : this(settings.BinName, settings.MaxCycles, settings.InstallInterruptVectors,
             settings.FailOnUnhandledPort, settings.EnableA20Gate, settings.EnableXms, settings.EnableEms,
             null, settings.CDrive, overrideSupplier,
             ProgramEntryPointSegment, settings.SbType, settings.OplMode, 0x220, 7, 1, 5,
@@ -73,7 +73,7 @@ public sealed class Spice86Creator : IDisposable {
     /// date and time, so timestamps written to emulated RAM are reproducible between runs.</summary>
     private static readonly DateTimeOffset TestClockStartTime = new(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
-    private Spice86Creator(string binName, bool enablePit, long maxCycles, bool installInterruptVectors,
+    private Spice86Creator(string binName, long maxCycles, bool installInterruptVectors,
         bool failOnUnhandledPort, bool enableA20Gate, bool enableXms, bool enableEms,
         string? overrideSupplierClassName, string? cDrive, IOverrideSupplier? overrideSupplier,
         ushort programEntryPointSegment, SbType sbType, OplMode oplMode, ushort sbBase, byte sbIrq,
@@ -81,7 +81,7 @@ public sealed class Spice86Creator : IDisposable {
         bool failOnInvalidOpcode, string? recordedDataDirectory, bool reloadCfgGraph,
         RenderingMode renderingMode, ushort asmHandlersSegment, CpuModel? cpuModel,
         bool enableSpeculativeCfgExploration, DateTimeOffset? clockStartTime,
-        bool checkBuild) {
+        bool checkBuild, double timeMultiplier = 1) {
         string executablePath = Path.IsPathRooted(binName) ? binName : $"Resources/cpuTests/{binName}.bin";
         if (overrideSupplierClassName != null && overrideSupplier != null) {
             throw new ArgumentException("Provide either an override supplier instance or an override supplier class name, not both.");
@@ -108,7 +108,7 @@ public sealed class Spice86Creator : IDisposable {
             InitializeDOS = installInterruptVectors,
             ProvidedAsmHandlersSegment = asmHandlersSegment,
             ProgramEntryPointSegment = programEntryPointSegment,
-            TimeMultiplier = enablePit ? 1 : 0,
+            TimeMultiplier = timeMultiplier,
             //Don"t need nor want to instantiate the UI in emulator unit tests
             HeadlessMode = HeadlessType.Minimal,
             Mouse = MouseType.Ps2,

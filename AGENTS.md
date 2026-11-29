@@ -326,7 +326,7 @@ author's context. Write them so the implementer executes, not researches or rede
 - **Segmented addressing**: Use `SegmentedAddress` not raw offsets; linear address = segment * 16 + offset. Avoid computing addresses from `SegmentedAddress.Linear` because segmented addresses can roll over and `.Linear` does not handle this correctly. Use the `IMmu` (`TranslateAddress`) for address translation instead, as it handles rollover and access validation. Passing `.Linear` to an API that already expects a linear address is fine.
 - **A20 Gate**: Memory wrapping at 1MB boundary controlled by `A20Gate` (toggle via `--A20Gate` flag)
 - **EMS/XMS**: Enabled by default; disable with `--Xms false` / `--Ems false`
-- **Time handling**: Real-time vs instruction-based via `--InstructionTimeScale` or `--TimeMultiplier`
+- **Emulated time**: every time or date the DOS program can observe (timers, DOS and BIOS date and time, file timestamps, device timing such as DMA progress and IRQs) comes from `IEmulatedClock`, or from the `DeviceScheduler`, which uses it. Emulation code never reads host time (`DateTime.Now`, `DateTime.UtcNow`, `Stopwatch`, `Environment.TickCount64`), and a host thread (audio mixer, UI, renderer) never decides emulated state. Host time is allowed only where the program cannot see it: host pacing (`CpuCycleLimiter`), audio output, UI, logs, dump file names. The default clock follows host time; `--InstructionTimeScale` derives time from `State.Cycles` so that a run is reproducible (input replay depends on it), and one host time read breaks that. `--TimeMultiplier` scales the emulated clock, never one device.
 - **Internal visibility**: `Spice86.Tests` has `InternalsVisibleTo` for testing internal APIs
 
 ## Reference Examples

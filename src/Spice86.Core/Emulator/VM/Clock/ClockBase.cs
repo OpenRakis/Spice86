@@ -1,53 +1,104 @@
 namespace Spice86.Core.Emulator.VM.Clock;
 
+using Microsoft.Extensions.Logging;
+
 /// <summary>
 /// Base class for emulated clock implementations, handling pause, resume, and dispose state.
 /// </summary>
 public abstract class ClockBase : IEmulatedClock {
     private volatile bool _isPaused;
     private volatile bool _isDisposed;
-    private DateTimeOffset _startTime;
-    private long _unitsAtStartTime;
+
+    /// <summary>
+    /// The clock parameters, replaced as a whole on each change so that a reader on another thread never
+    /// sees a mix of old and new values. <c>ElapsedTimeMs = BaseMs + (RawMs - BaseRaw) * Multiplier</c>
+    /// and <c>CurrentDateTime = AnchorDateTime + (ElapsedTimeMs - AnchorMs)</c>.
+    /// The date is kept as an anchor plus the emulated time elapsed since the anchor instead of one start
+    /// time because a date set by the program must stay comparable between two runs that reach the set
+    /// after different numbers of cycles: save states of interpreted and generated runs of the same
+    /// program are compared field by field. One start time would mix the set date with the elapsed time
+    /// at the set, which differs between the two runs and makes every captured date incomparable.
+    /// </summary>
+    /// <param name="BaseMs">Emulated milliseconds already elapsed when <see cref="Multiplier"/> last changed.</param>
+    /// <param name="BaseRaw">Value of <see cref="RawMs"/> when <see cref="Multiplier"/> last changed.</param>
+    /// <param name="Multiplier">Emulated milliseconds per raw millisecond; 0 stops emulated time.</param>
+    /// <param name="AnchorDateTime">The configured start date, or the date the program last set.</param>
+    /// <param name="AnchorMs">Emulated milliseconds, without jitter, when <see cref="AnchorDateTime"/> was set; 0 at construction.</param>
+    private sealed record ClockState(double BaseMs, double BaseRaw, double Multiplier, DateTimeOffset AnchorDateTime, double AnchorMs);
+
+    private readonly System.Threading.Lock _stateLock = new();
+    private ClockState _state;
+
+    private readonly ILogger _logger;
 
     /// <summary>The jitter source for this clock instance.</summary>
     private protected readonly ClockJitter _jitter;
 
     /// <summary>
-    /// Initialises the clock with the given jitter source and start time.
+    /// Initialises the clock with the given jitter source, start time and logger.
     /// </summary>
-    private protected ClockBase(ClockJitter jitter, DateTimeOffset startTime) {
+    private protected ClockBase(ClockJitter jitter, DateTimeOffset startTime, ILogger logger) {
         _jitter = jitter;
-        StartTime = startTime;
+        _state = new(0, 0, 1, startTime, 0);
+        _logger = logger;
     }
 
-    /// <inheritdoc/>
-    public abstract double ElapsedTimeMs { get; }
+    /// <summary>
+    /// The raw time source in milliseconds, before the multiplier is applied: the stopwatch for
+    /// <see cref="EmulatedClock"/>, the CPU cycle count for <see cref="CyclesClock"/>.
+    /// </summary>
+    protected abstract double RawMs { get; }
 
     /// <inheritdoc/>
-    public DateTimeOffset StartTime {
-        get => _startTime;
-        set {
-            _startTime = value;
-            _unitsAtStartTime = 0;
+    public double ElapsedTimeMs => ElapsedTimeMsWithJitter(Volatile.Read(ref _state));
+
+    private double ElapsedTimeMsWithJitter(ClockState state) {
+        double value = ComputeMs(state);
+        // A frozen clock reports a constant time, without jitter.
+        return state.Multiplier > 0 ? value + _jitter.Advance() : value;
+    }
+
+    private double ComputeMs(ClockState state) => state.BaseMs + (RawMs - state.BaseRaw) * state.Multiplier;
+
+    /// <inheritdoc/>
+    public DateTimeOffset AnchorDateTime => Volatile.Read(ref _state).AnchorDateTime;
+
+    /// <inheritdoc/>
+    public DateTimeOffset CurrentDateTime {
+        get {
+            ClockState state = Volatile.Read(ref _state);
+            double elapsedSinceAnchorMs = ElapsedTimeMsWithJitter(state) - state.AnchorMs;
+            // Round to the nearest tick, do not truncate: double rounding noise in the anchor arithmetic
+            // must not move a date that lands exactly on a tick down by one tick. A date about halfway
+            // between two ticks can still differ by one tick after a restore, which is accepted.
+            return state.AnchorDateTime + TimeSpan.FromTicks((long)Math.Round(elapsedSinceAnchorMs * TimeSpan.TicksPerMillisecond));
         }
     }
 
     /// <inheritdoc/>
-    public DateTimeOffset CurrentDateTime =>
-        StartTime.AddMilliseconds(ToJitteredMs(Units - _unitsAtStartTime, UnitsPerSecond));
+    public void SetCurrentDateTime(DateTimeOffset value) {
+        lock (_stateLock) {
+            ClockState state = Volatile.Read(ref _state);
+            Volatile.Write(ref _state, state with { AnchorDateTime = value, AnchorMs = ComputeMs(state) });
+        }
+    }
 
-    /// <summary>
-    /// Gets the whole number of units counted by the time source <see cref="ElapsedTimeMs"/> is computed from.
-    /// </summary>
-    private protected abstract long Units { get; }
+    /// <inheritdoc/>
+    public void SetTimeMultiplier(double value) {
+        if (value < 0 || double.IsNaN(value) || double.IsInfinity(value)) {
+            _logger.LogWarning("Requested time multiplier {Multiplier} is invalid; keeping the current value.", value);
+            return;
+        }
 
-    private protected abstract long UnitsPerSecond { get; }
-
-    /// <summary>
-    /// Converts clock units to milliseconds and adds the next jitter offset.
-    /// </summary>
-    private protected double ToJitteredMs(long units, long unitsPerSecond) =>
-        (double)units * 1000 / unitsPerSecond + _jitter.Advance();
+        lock (_stateLock) {
+            ClockState state = Volatile.Read(ref _state);
+            // Fold the time elapsed so far into the base, without jitter, so the time does not
+            // jump when the multiplier changes.
+            double raw = RawMs;
+            double baseMs = state.BaseMs + (raw - state.BaseRaw) * state.Multiplier;
+            Volatile.Write(ref _state, state with { BaseMs = baseMs, BaseRaw = raw, Multiplier = value });
+        }
+    }
 
     /// <inheritdoc/>
     public bool IsPaused => _isPaused || _isDisposed;
@@ -74,15 +125,13 @@ public abstract class ClockBase : IEmulatedClock {
     }
 
     /// <inheritdoc/>
-    public EmulatedClockState CaptureState() =>
-        new(StartTime, Units - _unitsAtStartTime, UnitsPerSecond, _jitter.CaptureState());
+    public EmulatedClockState CaptureState() {
+        ClockState state = Volatile.Read(ref _state);
+        return new(state.AnchorDateTime, ComputeMs(state) - state.AnchorMs, _jitter.CaptureState());
+    }
 
     /// <inheritdoc/>
     public void EnsureCanRestore(EmulatedClockState state) {
-        if (state.UnitsPerSecond != UnitsPerSecond) {
-            throw new InvalidOperationException($"The state was captured from a clock with {state.UnitsPerSecond} "
-                + $"units per second and this clock has {UnitsPerSecond}.");
-        }
         if (state.JitterState.HasValue != _jitter.CaptureState().HasValue) {
             throw new InvalidOperationException("Only one of the state and this clock has clock jitter.");
         }
@@ -94,8 +143,13 @@ public abstract class ClockBase : IEmulatedClock {
         if (state.JitterState is { } jitterState) {
             _jitter.RestoreState(jitterState);
         }
-        StartTime = state.StartTime;
-        _unitsAtStartTime = Units - state.ElapsedUnits;
+        lock (_stateLock) {
+            ClockState current = Volatile.Read(ref _state);
+            Volatile.Write(ref _state, current with {
+                AnchorDateTime = state.AnchorDateTime,
+                AnchorMs = ComputeMs(current) - state.ElapsedSinceAnchorMs
+            });
+        }
     }
 
     /// <summary>

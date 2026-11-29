@@ -1,6 +1,7 @@
 ﻿namespace Spice86.Core.Emulator.VM.Clock;
 
 using Spice86.Core.Emulator.Devices;
+using Spice86.Shared.Interfaces;
 
 /// <summary>
 /// Represents a source of time within the emulation, abstracting away the underlying mechanism.
@@ -9,21 +10,21 @@ using Spice86.Core.Emulator.Devices;
 /// Restoring a state puts back <see cref="CurrentDateTime"/> and the jitter generator. The clock stays paused or
 /// running as it was.
 /// </remarks>
-public interface IEmulatedClock : IStatefulDevice<EmulatedClockState>, IDisposable {
+public interface IEmulatedClock : IStatefulDevice<EmulatedClockState>, IDisposable, ITimeMultiplier {
     /// <summary>
     /// Gets the elapsed time in milliseconds since the clock started. Restoring a state does not change it.
     /// </summary>
     double ElapsedTimeMs { get; }
 
     /// <summary>
-    /// Gets or sets the date and time <see cref="CurrentDateTime"/> counts from. Setting it replaces a restored
-    /// date, and the new date counts from when the clock started.
+    /// Gets the configured start date, or the date the program last set. <see cref="CurrentDateTime"/>
+    /// counts from it; <see cref="SetCurrentDateTime"/> replaces it.
     /// </summary>
-    DateTimeOffset StartTime { get; set; }
+    DateTimeOffset AnchorDateTime { get; }
 
     /// <summary>
-    /// Gets the current date and time: StartTime plus the time elapsed since the clock started. After a restore,
-    /// it is the date and time of the capture plus the time elapsed since the restore.
+    /// Gets the current date and time: <see cref="AnchorDateTime"/> plus the time elapsed since the anchor.
+    /// After a restore, it is the date and time of the capture plus the time elapsed since the restore.
     /// </summary>
     DateTimeOffset CurrentDateTime { get; }
 
@@ -32,9 +33,17 @@ public interface IEmulatedClock : IStatefulDevice<EmulatedClockState>, IDisposab
     /// </summary>
     /// <param name="state">State to check.</param>
     /// <exception cref="InvalidOperationException">
-    /// The state comes from a clock with another number of units per second, or only one of the clocks has jitter.
+    /// Only one of the state and this clock has clock jitter.
     /// </exception>
     void EnsureCanRestore(EmulatedClockState state);
+
+    /// <summary>
+    /// Sets the current date and time so that <see cref="CurrentDateTime"/> returns
+    /// <paramref name="value"/> at once (within jitter), by moving the anchor to it.
+    /// <see cref="ElapsedTimeMs"/> does not change.
+    /// </summary>
+    /// <param name="value">The date and time the clock reports from now on.</param>
+    void SetCurrentDateTime(DateTimeOffset value);
 
     /// <summary>
     /// Gets a value indicating whether the clock is currently paused or has been disposed.

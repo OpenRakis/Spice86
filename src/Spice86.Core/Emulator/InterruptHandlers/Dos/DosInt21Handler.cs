@@ -2,21 +2,18 @@ using Microsoft.Extensions.Logging;
 namespace Spice86.Core.Emulator.InterruptHandlers.Dos;
 
 using Spice86.Core.Emulator.CPU;
-using Spice86.Core.Emulator.Devices.Cmos;
 using Spice86.Core.Emulator.Errors;
 using Spice86.Core.Emulator.Function;
 using Spice86.Core.Emulator.InterruptHandlers.Common.Callback;
 using Spice86.Core.Emulator.InterruptHandlers.Common.Contracts;
 using Spice86.Core.Emulator.InterruptHandlers.Common.MemoryWriter;
 using Spice86.Core.Emulator.InterruptHandlers.Input.Keyboard;
-using Spice86.Core.Emulator.IOPorts;
 using Spice86.Core.Emulator.Memory;
 using Spice86.Core.Emulator.OperatingSystem;
 using Spice86.Core.Emulator.OperatingSystem.Devices;
 using Spice86.Core.Emulator.OperatingSystem.Enums;
 using Spice86.Core.Emulator.OperatingSystem.Structures;
 using Spice86.Core.Emulator.ReverseEngineer;
-using Spice86.Core.Emulator.VM.Clock;
 using Spice86.Shared.Emulator.Errors;
 using Spice86.Shared.Emulator.Memory;
 using Spice86.Shared.Interfaces;
@@ -43,13 +40,12 @@ public class DosInt21Handler : InterruptHandler {
     private readonly DosStringDecoder _dosStringDecoder;
     private readonly CountryInfo _countryInfo;
     private readonly DosProcessManager _dosProcessManager;
-    private readonly IOPortDispatcher _ioPortDispatcher;
     private readonly DosTables _dosTables;
     private readonly DosSwappableDataArea _sda;
     private readonly DosFcbManager _dosFcbManager;
     private readonly DosSysVars _dosSysVars;
     private readonly DosJobFileTable _jobFileTable;
-    private readonly IEmulatedClock _emulatedClock;
+    private readonly DosDateTime _dosDateTime;
     private readonly RecordedRunFacts _recordedRunFacts;
     private uint _stdinReadyFlagLinearAddress;
     private SegmentedAddress? _stdinWaitLoopAddress;
@@ -83,11 +79,10 @@ public class DosInt21Handler : InterruptHandler {
     /// <param name="dosFileManager">The DOS class responsible for DOS file access.</param>
     /// <param name="dosDriveManager">The DOS class responsible for DOS volumes.</param>
     /// <param name="dosProcessManager">The DOS class responsible for program loading and execution.</param>
-    /// <param name="ioPortDispatcher">The I/O port dispatcher for accessing hardware ports (e.g., CMOS).</param>
     /// <param name="dosTables">The DOS tables structure containing CDS and DBCS information.</param>
     /// <param name="loggerService">The logger service implementation.</param>
     /// <param name="dosFcbManager">FCB manager shared with the process manager for cleanup.</param>
-    /// <param name="emulatedClock">The emulated clock read by the DOS time service.</param>
+    /// <param name="dosDateTime">The DOS date and time model shared with the batch commands.</param>
     /// <param name="recordedRunFacts">Records that the program set or created the current PSP itself.</param>
     public DosInt21Handler(IMemory memory,
         IFunctionHandlerProvider functionHandlerProvider, Stack stack, State state, ServiceCallEvents serviceCallEvents,
@@ -95,8 +90,8 @@ public class DosInt21Handler : InterruptHandler {
         DosCodePageState dosCodePageState, DosStringDecoder dosStringDecoder, DosMemoryManager dosMemoryManager,
         DosFileManager dosFileManager, DosDriveManager dosDriveManager,
         DosProcessManager dosProcessManager,
-        IOPortDispatcher ioPortDispatcher, DosTables dosTables, DosSysVars dosSysVars, ILogger loggerService, DosFcbManager dosFcbManager,
-        IEmulatedClock emulatedClock, RecordedRunFacts recordedRunFacts)
+        DosTables dosTables, DosSysVars dosSysVars, ILogger loggerService, DosFcbManager dosFcbManager,
+        DosDateTime dosDateTime, RecordedRunFacts recordedRunFacts)
             : base(memory, functionHandlerProvider, stack, state, serviceCallEvents, loggerService) {
         _sda = new(memory, MemoryUtils.ToPhysicalAddress(DosSwappableDataArea.BaseSegment, 0));
         _countryInfo = countryInfo;
@@ -107,12 +102,11 @@ public class DosInt21Handler : InterruptHandler {
         _dosFileManager = dosFileManager;
         _dosDriveManager = dosDriveManager;
         _dosProcessManager = dosProcessManager;
-        _ioPortDispatcher = ioPortDispatcher;
         _dosTables = dosTables;
         _dosSysVars = dosSysVars;
         _interruptVectorTable = new InterruptVectorTable(memory);
         _dosFcbManager = dosFcbManager;
-        _emulatedClock = emulatedClock;
+        _dosDateTime = dosDateTime;
         _recordedRunFacts = recordedRunFacts;
         _jobFileTable = new DosJobFileTable(memory);
     }
@@ -314,44 +308,7 @@ public class DosInt21Handler : InterruptHandler {
 
     /// <summary>Sets the DOS date to <paramref name="year"/>-<paramref name="month"/>-<paramref name="day"/>;
     /// returns 0 on success or 0xFF on an invalid date.</summary>
-    public byte SetDate(ushort year, byte month, byte day) {
-        bool valid = false;
-        try {
-            if (year >= 1980 && year <= 2099 && month >= 1 && month <= 12 && day >= 1) {
-                _ = new DateTime(year, month, day);
-                valid = true;
-            }
-        } catch (ArgumentOutOfRangeException) {
-            valid = false;
-        }
-
-        if (!valid) {
-            if (LoggerService.IsEnabled(LogLevel.Warning)) {
-                LoggerService.LogWarning("SET DOS DATE called with invalid date: {Year}-{Month:D2}-{Day:D2}",
-                    year, month, day);
-            }
-            return 0xFF;
-        }
-
-        int century = year / 100;
-        int yearPart = year % 100;
-
-        byte yearBcd = BcdConverter.ToBcd((byte)yearPart);
-        byte monthBcd = BcdConverter.ToBcd(month);
-        byte dayBcd = BcdConverter.ToBcd(day);
-        byte centuryBcd = BcdConverter.ToBcd((byte)century);
-
-        WriteCmosRegister(CmosRegisterAddresses.Year, yearBcd);
-        WriteCmosRegister(CmosRegisterAddresses.Month, monthBcd);
-        WriteCmosRegister(CmosRegisterAddresses.DayOfMonth, dayBcd);
-        WriteCmosRegister(CmosRegisterAddresses.Century, centuryBcd);
-
-        if (LoggerService.IsEnabled(LogLevel.Trace)) {
-            LoggerService.LogTrace("SET DOS DATE to CMOS: {Year}-{Month:D2}-{Day:D2}",
-                year, month, day);
-        }
-        return 0;
-    }
+    public byte SetDate(ushort year, byte month, byte day) => _dosDateTime.SetDate(year, month, day);
 
     [InterruptService(0x2D, Reads = CpuValues.Ah | CpuValues.Cx | CpuValues.Dx | CpuValues.Ss | CpuValues.Sp, Writes = CpuValues.Al, Memory = ServiceMemoryEffect.ReadWrite, Io = true,
         Implementation = nameof(SetTime), Inputs = [CpuValues.Ch, CpuValues.Cl, CpuValues.Dh, CpuValues.Dl])]
@@ -362,34 +319,8 @@ public class DosInt21Handler : InterruptHandler {
     /// <summary>Sets the DOS time to <paramref name="hour"/>:<paramref name="minutes"/>:
     /// <paramref name="seconds"/>.<paramref name="hundredths"/>; returns 0 on success or 0xFF on an
     /// invalid time.</summary>
-    public byte SetTime(byte hour, byte minutes, byte seconds, byte hundredths) {
-        bool valid = hour <= 23 &&
-                     minutes <= 59 &&
-                     seconds <= 59 &&
-                     hundredths <= 99;
-
-        if (!valid) {
-            if (LoggerService.IsEnabled(LogLevel.Warning)) {
-                LoggerService.LogWarning("SET DOS TIME called with invalid time: {Hour:D2}:{Minutes:D2}:{Seconds:D2}.{Hundredths:D2}",
-                    hour, minutes, seconds, hundredths);
-            }
-            return 0xFF;
-        }
-
-        byte hourBcd = BcdConverter.ToBcd(hour);
-        byte minutesBcd = BcdConverter.ToBcd(minutes);
-        byte secondsBcd = BcdConverter.ToBcd(seconds);
-
-        WriteCmosRegister(CmosRegisterAddresses.Hours, hourBcd);
-        WriteCmosRegister(CmosRegisterAddresses.Minutes, minutesBcd);
-        WriteCmosRegister(CmosRegisterAddresses.Seconds, secondsBcd);
-
-        if (LoggerService.IsEnabled(LogLevel.Trace)) {
-            LoggerService.LogTrace("SET DOS TIME to CMOS: {Hour:D2}:{Minutes:D2}:{Seconds:D2}.{Hundredths:D2}",
-                hour, minutes, seconds, hundredths);
-        }
-        return 0;
-    }
+    public byte SetTime(byte hour, byte minutes, byte seconds, byte hundredths) =>
+        _dosDateTime.SetTime(hour, minutes, seconds, hundredths);
 
     /// <summary>
     /// INT 21h, AH=63h - Get Double Byte Character Set (DBCS) Lead Byte Table.
@@ -1462,7 +1393,7 @@ public class DosInt21Handler : InterruptHandler {
     public byte ReadCurrentDefaultDrive() => _dosDriveManager.CurrentDriveIndex;
 
     /// <summary>
-    /// Gets the current data from the host's DateTime.Now.
+    /// Gets the current date from the emulated clock.
     /// </summary>
     /// <returns>
     /// AL = day of the week <br/>
@@ -1479,40 +1410,10 @@ public class DosInt21Handler : InterruptHandler {
         State.DX = dx;
     }
 
-    /// <summary>Returns the DOS date (day of week, year, month, day) from the CMOS registers;
+    /// <summary>Returns the DOS date (day of week, year, month, day) from the emulated clock;
     /// AH stays <paramref name="previousAh"/>.</summary>
-    public (ushort ax, ushort year, ushort monthDay) ReadDate(byte previousAh) {
-        byte yearBcd = ReadCmosRegister(CmosRegisterAddresses.Year);
-        byte monthBcd = ReadCmosRegister(CmosRegisterAddresses.Month);
-        byte dayBcd = ReadCmosRegister(CmosRegisterAddresses.DayOfMonth);
-        byte dayOfWeekBcd = ReadCmosRegister(CmosRegisterAddresses.DayOfWeek);
-        byte centuryBcd = ReadCmosRegister(CmosRegisterAddresses.Century);
-
-        int year = BcdConverter.FromBcd(yearBcd);
-        int century = BcdConverter.FromBcd(centuryBcd);
-        int month = BcdConverter.FromBcd(monthBcd);
-        int day = BcdConverter.FromBcd(dayBcd);
-        int dayOfWeek = BcdConverter.FromBcd(dayOfWeekBcd);
-
-        int fullYear = century * 100 + year;
-
-        int dosDayOfWeek;
-        if (dayOfWeek == 0) {
-            dosDayOfWeek = 0;
-            if (LoggerService.IsEnabled(LogLevel.Warning)) {
-                LoggerService.LogWarning("CMOS DayOfWeek register returned 0 (invalid). Defaulting DOS day of week to Sunday (0).");
-            }
-        } else {
-            dosDayOfWeek = dayOfWeek - 1;
-        }
-
-        if (LoggerService.IsEnabled(LogLevel.Trace)) {
-            LoggerService.LogTrace("GET DOS DATE from CMOS: {Year}-{Month:D2}-{Day:D2} (day of week: {DayOfWeek})",
-                fullYear, month, day, dosDayOfWeek);
-        }
-        return ((ushort)((previousAh << 8) | (byte)dosDayOfWeek), (ushort)fullYear,
-            (ushort)((month << 8) | day));
-    }
+    public (ushort ax, ushort year, ushort monthDay) ReadDate(byte previousAh) =>
+        _dosDateTime.ReadDate(previousAh);
 
     /// <summary>
     /// Gets the address of the DTA.
@@ -1859,19 +1760,7 @@ public class DosInt21Handler : InterruptHandler {
     }
 
     /// <summary>Returns the DOS time (hour, minute, second, hundredths) from the emulated clock.</summary>
-    public (ushort hourMinute, ushort secondHundredths) ReadTime() {
-        DateTimeOffset now = _emulatedClock.CurrentDateTime;
-        byte hour = (byte)now.Hour;
-        byte minute = (byte)now.Minute;
-        byte second = (byte)now.Second;
-        byte hundredths = (byte)(now.Millisecond / 10);
-
-        if (LoggerService.IsEnabled(LogLevel.Trace)) {
-            LoggerService.LogTrace("GET DOS TIME from the emulated clock: {Hour:D2}:{Minute:D2}:{Second:D2}.{Hundredths:D2}",
-                hour, minute, second, hundredths);
-        }
-        return ((ushort)((hour << 8) | minute), (ushort)((second << 8) | hundredths));
-    }
+    public (ushort hourMinute, ushort secondHundredths) ReadTime() => _dosDateTime.ReadTime();
 
     /// <summary>
     /// Modifies a memory block identified by the block segment in ES, <br/>
@@ -3286,23 +3175,5 @@ public class DosInt21Handler : InterruptHandler {
         if (dosFileOperationResult.IsValueIsUint32) {
             State.DX = (ushort)(dosFileOperationResult.Value.GetValueOrDefault() >> 16);
         }
-    }
-
-    /// <summary>
-    /// Reads a value from a CMOS register via I/O ports.
-    /// Writes the register index to the address port and reads the value from the data port.
-    /// </summary>
-    private byte ReadCmosRegister(byte register) {
-        _ioPortDispatcher.WriteByte(CmosPorts.Address, register);
-        return _ioPortDispatcher.ReadByte(CmosPorts.Data);
-    }
-
-    /// <summary>
-    /// Writes a value to a CMOS register via I/O ports.
-    /// Writes the register index to the address port and the value to the data port.
-    /// </summary>
-    private void WriteCmosRegister(byte register, byte value) {
-        _ioPortDispatcher.WriteByte(CmosPorts.Address, register);
-        _ioPortDispatcher.WriteByte(CmosPorts.Data, value);
     }
 }

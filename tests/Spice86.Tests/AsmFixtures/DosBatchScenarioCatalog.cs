@@ -260,10 +260,14 @@ internal static class DosBatchScenarioCatalog {
         CopySingleFileToDirectory(),
         DatePrintsDate(),
         DateSetValueChangesDisplayedDate(),
-        DateHostSyncProducesDateOutput(),
+        DateSetValueThenInt21ReadsNewDate(),
+        DateInvalidYearPrintsInvalidDateAndChangesNothing(),
+        DateSlashHIsRejectedLikeAnUnknownArgument(),
         TimePrintsTime(),
         TimeSetValueChangesDisplayedTime(),
-        TimeHostSyncProducesTimeOutput(),
+        TimeSetValueThenInt21ReadsNewTime(),
+        TimeInvalidHourPrintsInvalidTime(),
+        TimeSlashHIsRejectedLikeAnUnknownArgument(),
         VerPrintsVersion(),
         VolPrintsVolumeLabel(),
         VolOnMountedCdDrivePrintsMediaLabel(),
@@ -1737,8 +1741,8 @@ internal static class DosBatchScenarioCatalog {
         return Scenario("batch_date_prints", run => run
             .StartBatch("DATE /T > OUT.TXT\r\n", _ => {
                 string output = run.TextFile("OUT.TXT").Trim();
-                output.Should().NotBeEmpty();
-                output.Should().MatchRegex(@"\d{4}");
+                output.Should().Be("01-01-1980",
+                    "the run clock starts at the fixed 1980-01-01 test start time and less than a day of emulated time passes");
             }));
     }
 
@@ -1753,12 +1757,40 @@ internal static class DosBatchScenarioCatalog {
             }));
     }
 
-    /// <summary>DATE /H synchronizes from the host and the following DATE /T prints the date.</summary>
+    /// <summary>DATE with a value changes the date INT 21h function 2Ah reads back.</summary>
     /// <returns>The scenario.</returns>
-    private static AsmScenario DateHostSyncProducesDateOutput() {
-        return Scenario("batch_date_host_sync", run => run
-            .StartBatch("DATE /H\r\nDATE /T > OUT.TXT\r\n",
-                _ => run.TextFile("OUT.TXT").Trim().Should().MatchRegex(@"\d{2}-\d{2}-\d{4}")));
+    private static AsmScenario DateSetValueThenInt21ReadsNewDate() {
+        return Scenario("batch_date_set_int21", run => run
+            .ResourceCopy(ProgramDirectory, "write_date_to_stdout.com", "WRDATE.COM")
+            .StartBatch("DATE 02-29-2024\r\nCALL WRDATE.COM > OUT.BIN\r\n", _ => {
+                byte[] output = File.ReadAllBytes(run.PathOf("OUT.BIN"));
+                output.Should().HaveCount(5);
+                int year = output[0] | (output[1] << 8);
+                year.Should().Be(2024, "INT 21h function 2Ah returns the year in CX");
+                output[2].Should().Be(29, "INT 21h function 2Ah returns the day in DL");
+                output[3].Should().Be(2, "INT 21h function 2Ah returns the month in DH");
+                output[4].Should().Be(4, "2024-02-29 is a Thursday, DOS day of week 4");
+            }));
+    }
+
+    /// <summary>DATE with a year before 1980 prints Invalid date and the date does not change.</summary>
+    /// <returns>The scenario.</returns>
+    private static AsmScenario DateInvalidYearPrintsInvalidDateAndChangesNothing() {
+        return Scenario("batch_date_invalid_year", run => run
+            .StartBatch("DATE 01-01-1979 > OUT.TXT\r\nDATE /T > OUT2.TXT\r\n", _ => {
+                run.TextFile("OUT.TXT").Should().Contain("Invalid date",
+                    "DOS accepts only the years 1980 to 2099");
+                run.TextFile("OUT2.TXT").Trim().Should().Be("01-01-1980",
+                    "the rejected date changes nothing, the clock stays at the fixed test start time");
+            }));
+    }
+
+    /// <summary>DATE /H is not a DOS option: it is rejected like any unknown argument.</summary>
+    /// <returns>The scenario.</returns>
+    private static AsmScenario DateSlashHIsRejectedLikeAnUnknownArgument() {
+        return Scenario("batch_date_slash_h_rejected", run => run
+            .StartBatch("DATE /H > OUT.TXT\r\n",
+                _ => run.TextFile("OUT.TXT").Should().Contain("Invalid date")));
     }
 
     /// <summary>TIME /T prints a time string with hour and minute.</summary>
@@ -1767,8 +1799,8 @@ internal static class DosBatchScenarioCatalog {
         return Scenario("batch_time_prints", run => run
             .StartBatch("TIME /T > OUT.TXT\r\n", _ => {
                 string output = run.TextFile("OUT.TXT").Trim();
-                output.Should().NotBeEmpty();
-                output.Should().MatchRegex(@"\d+:\d+");
+                output.Should().MatchRegex(@"^00:00:\d\d$",
+                    "the run clock starts at the fixed 1980-01-01 midnight test start time and less than a minute of emulated time passes");
             }));
     }
 
@@ -1780,15 +1812,36 @@ internal static class DosBatchScenarioCatalog {
                 _ => run.TextFile("OUT.TXT").Trim().Should().Contain("13:14:15")));
     }
 
-    /// <summary>TIME /H synchronizes from the host and the following TIME /T prints the time.</summary>
+    /// <summary>TIME with a value changes the time INT 21h function 2Ch reads back.</summary>
     /// <returns>The scenario.</returns>
-    private static AsmScenario TimeHostSyncProducesTimeOutput() {
-        return Scenario("batch_time_host_sync", run => run
-            .StartBatch("TIME /H\r\nTIME /T > OUT.TXT\r\n",
-                _ => run.TextFile("OUT.TXT").Trim().Should().MatchRegex(@"\d{2}:\d{2}:\d{2}")))
-            .WithTimingDependentState("TIME /H synchronizes from the host clock, so the printed time differs between runs")
-            .WithUncomparedParts(FinalStateParts.VideoMemory,
-                "the screen shows the time TIME /H read from the host clock");
+    private static AsmScenario TimeSetValueThenInt21ReadsNewTime() {
+        return Scenario("batch_time_set_int21", run => run
+            .ResourceCopy(ProgramDirectory, "write_time_to_stdout.com", "WRTIME.COM")
+            .StartBatch("TIME 13:14:15\r\nCALL WRTIME.COM > OUT.BIN\r\n", _ => {
+                byte[] output = File.ReadAllBytes(run.PathOf("OUT.BIN"));
+                output.Should().HaveCount(4);
+                output[1].Should().Be(13, "INT 21h function 2Ch returns the hour in CH");
+                output[0].Should().Be(14, "INT 21h function 2Ch returns the minute in CL");
+                output[3].Should().BeInRange(15, 25,
+                    "the time keeps advancing from the set value while the batch finishes");
+            }));
+    }
+
+    /// <summary>TIME with an hour TimeSpan accepts but DOS rejects prints Invalid time.</summary>
+    /// <returns>The scenario.</returns>
+    private static AsmScenario TimeInvalidHourPrintsInvalidTime() {
+        return Scenario("batch_time_invalid_hour", run => run
+            .StartBatch("TIME 25:00:00 > OUT.TXT\r\n",
+                _ => run.TextFile("OUT.TXT").Should().Contain("Invalid time",
+                    "DOS accepts only the hours 0 to 23")));
+    }
+
+    /// <summary>TIME /H is not a DOS option: it is rejected like any unknown argument.</summary>
+    /// <returns>The scenario.</returns>
+    private static AsmScenario TimeSlashHIsRejectedLikeAnUnknownArgument() {
+        return Scenario("batch_time_slash_h_rejected", run => run
+            .StartBatch("TIME /H > OUT.TXT\r\n",
+                _ => run.TextFile("OUT.TXT").Should().Contain("Invalid time")));
     }
 
     /// <summary>VER prints a version string.</summary>

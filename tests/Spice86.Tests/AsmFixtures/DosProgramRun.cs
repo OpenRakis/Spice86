@@ -150,7 +150,6 @@ internal sealed class DosProgramRun {
         return new AsmRunSettings {
             BinName = hostPath,
             ScenarioName = _identity,
-            EnablePit = true,
             MaxCycles = 300000L,
             InstallInterruptVectors = true,
             CDrive = HostDirectory
@@ -193,7 +192,7 @@ internal sealed class DosProgramRun {
     /// <param name="assertResult">The scenario's one oracle.</param>
     /// <returns>The fixture to run.</returns>
     public AsmFixture RunWithoutPit(string entryFileName, Action<AsmFixtureResult> assertResult) {
-        return new AsmFixture(Settings(entryFileName) with { EnablePit = false }, [], assertResult);
+        return new AsmFixture(Settings(entryFileName), [], assertResult);
     }
 
     /// <summary>Builds the fixture that runs the entry file with key codes preloaded into the BIOS keyboard

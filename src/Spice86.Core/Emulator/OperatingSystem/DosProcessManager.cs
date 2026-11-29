@@ -124,6 +124,7 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
     /// <param name="loadedImageRegistry">Records every program image the load paths write.</param>
     /// <param name="recordedRunFacts">Records the entries terminates resume at through batch launches.</param>
     /// <param name="envVars">The initial host environment variables to seed the master environment block.</param>
+    /// <param name="dosDateTime">The DOS date and time model the batch DATE and TIME commands share with INT 21h.</param>
     /// <param name="loggerService">Logger for emitting diagnostic information during process lifecycle changes.</param>
     public DosProcessManager(IMemory memory, Stack stack, State state,
         DosMemoryManager dosMemoryManager,
@@ -136,7 +137,7 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
         IBatchDisplayCommandHandler batchDisplayCommandHandler,
         LoadedImageRegistry loadedImageRegistry,
         RecordedRunFacts recordedRunFacts,
-        IDictionary<string, string> envVars, ILogger loggerService) {
+        IDictionary<string, string> envVars, DosDateTime dosDateTime, ILogger loggerService) {
         _sda = new(memory, MemoryUtils.ToPhysicalAddress(DosSwappableDataArea.BaseSegment, 0));
         _memory = memory;
         _memoryManager = dosMemoryManager;
@@ -157,6 +158,7 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
             activityNotifier,
             batchDisplayCommandHandler,
             this,
+            dosDateTime,
             _loggerService);
         _environmentVariables = new();
         _interruptVectorTable = new(memory);

@@ -157,18 +157,21 @@ public sealed class RealTimeClock : DefaultIOPortHandler, IDisposable {
     public void WriteData(byte value) {
         byte reg = _cmosRegisters.CurrentRegister;
         switch (reg) {
+            case CmosRegisterAddresses.DayOfWeek:
+                _cmosRegisters[reg] = value;
+                if (_loggerService.IsEnabled(LogLevel.Trace)) {
+                    _loggerService.LogTrace("CMOS: Day of week register set to {Val:X2} (stored but not used: the day of week follows from the date)", value);
+                }
+                return;
+
             case CmosRegisterAddresses.Seconds:
             case CmosRegisterAddresses.Minutes:
             case CmosRegisterAddresses.Hours:
-            case CmosRegisterAddresses.DayOfWeek:
             case CmosRegisterAddresses.DayOfMonth:
             case CmosRegisterAddresses.Month:
             case CmosRegisterAddresses.Year:
             case CmosRegisterAddresses.Century:
-                _cmosRegisters[reg] = value;
-                if (_loggerService.IsEnabled(LogLevel.Trace)) {
-                    _loggerService.LogTrace("CMOS: Time/date register {Reg:X2} set to {Val:X2} (stored but not used for time reads)", reg, value);
-                }
+                ApplyTimeDateWrite(reg, value);
                 return;
 
             case 0x01:
@@ -420,6 +423,70 @@ public sealed class RealTimeClock : DefaultIOPortHandler, IDisposable {
     private bool IsUpdateInProgress(DateTimeOffset now) {
         double msInSecond = now.TimeOfDay.TotalMilliseconds % 1000.0;
         return msInSecond >= 998.0 || msInSecond < 2.0;
+    }
+
+    /// <summary>
+    /// Applies a write to one time or date register: the written value, decoded with the current
+    /// BCD or binary mode, replaces that one field of the current date and time. An invalid result
+    /// (a bad BCD value, a minute of 60, a day that does not exist in the month) is logged and
+    /// changes nothing.
+    /// </summary>
+    private void ApplyTimeDateWrite(byte reg, byte value) {
+        int decoded;
+        try {
+            decoded = _cmosRegisters.IsBcdMode ? BcdConverter.FromBcd(value) : value;
+        } catch (ArgumentOutOfRangeException) {
+            if (_loggerService.IsEnabled(LogLevel.Warning)) {
+                _loggerService.LogWarning("CMOS: Write to time/date register {Reg:X2} with invalid BCD value {Val:X2} ignored", reg, value);
+            }
+            return;
+        }
+
+        DateTimeOffset now = _clock.CurrentDateTime;
+        int year = now.Year;
+        int month = now.Month;
+        int day = now.Day;
+        int hour = now.Hour;
+        int minute = now.Minute;
+        int second = now.Second;
+        switch (reg) {
+            case CmosRegisterAddresses.Seconds:
+                second = decoded;
+                break;
+            case CmosRegisterAddresses.Minutes:
+                minute = decoded;
+                break;
+            case CmosRegisterAddresses.Hours:
+                hour = decoded;
+                break;
+            case CmosRegisterAddresses.DayOfMonth:
+                day = decoded;
+                break;
+            case CmosRegisterAddresses.Month:
+                month = decoded;
+                break;
+            case CmosRegisterAddresses.Year:
+                year = (now.Year / 100) * 100 + decoded;
+                break;
+            case CmosRegisterAddresses.Century:
+                year = decoded * 100 + now.Year % 100;
+                break;
+        }
+
+        DateTimeOffset newValue;
+        try {
+            newValue = new DateTimeOffset(year, month, day, hour, minute, second, now.Millisecond, now.Offset);
+        } catch (ArgumentOutOfRangeException) {
+            if (_loggerService.IsEnabled(LogLevel.Warning)) {
+                _loggerService.LogWarning("CMOS: Write to time/date register {Reg:X2} with value {Val:X2} produced an invalid date or time, ignored", reg, value);
+            }
+            return;
+        }
+
+        if (_loggerService.IsEnabled(LogLevel.Trace)) {
+            _loggerService.LogTrace("CMOS: Time/date register {Reg:X2} set to {Val:X2}, date/time is now {NewValue}", reg, value, newValue);
+        }
+        _clock.SetCurrentDateTime(newValue);
     }
 
     /// <summary>

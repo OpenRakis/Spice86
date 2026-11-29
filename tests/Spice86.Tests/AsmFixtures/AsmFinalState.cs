@@ -123,7 +123,7 @@ internal sealed record AsmFinalState(byte[] Ram,
         }
         if (state.Clock is { } clock) {
             state = state with {
-                Clock = clock with { ElapsedUnits = 0 }
+                Clock = clock with { ElapsedSinceAnchorMs = 0 }
             };
         }
         return state;

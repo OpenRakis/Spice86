@@ -336,7 +336,7 @@ public sealed class SpeculativeCfgTest {
     [Fact]
     public void SeededTimerHandlerSweptDuringReconciliationLeavesNoDanglingRoot() {
         using Spice86Creator creator = new(binName: "speculative_seeded_timer_sweep",
-            maxCycles: 0xFFFFFFF, enablePit: true, installInterruptVectors: true,
+            maxCycles: 0xFFFFFFF, installInterruptVectors: true,
             enableSpeculativeCfgExploration: true);
         using Spice86DependencyInjection di = creator.Create();
         Machine machine = di.Machine;

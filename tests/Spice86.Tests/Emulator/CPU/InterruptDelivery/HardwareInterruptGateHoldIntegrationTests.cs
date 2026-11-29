@@ -29,7 +29,7 @@ public sealed class HardwareInterruptGateHoldIntegrationTests {
     [Fact]
     public void EmulatedRunUnderHoldRunsNoHandlerAndListsTheRequest() {
         // Arrange
-        using Spice86Creator creator = new("externalint", maxCycles: 0xFFFFFFF, enablePit: true);
+        using Spice86Creator creator = new("externalint", maxCycles: 0xFFFFFFF);
         using Spice86DependencyInjection dependencyInjection = creator.Create();
         Machine machine = dependencyInjection.Machine;
         int timerInterrupts = 0;

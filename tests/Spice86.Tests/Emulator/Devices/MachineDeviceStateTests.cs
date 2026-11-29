@@ -38,7 +38,7 @@ public sealed class MachineDeviceStateTests {
     [Fact]
     public void RestoreAfterChangesThroughPortsGivesTheCapturedDeviceState() {
         // Arrange
-        using Spice86Creator creator = new("externalint", enablePit: true);
+        using Spice86Creator creator = new("externalint");
         using Spice86DependencyInjection dependencyInjection = creator.Create();
         Machine machine = dependencyInjection.Machine;
         MachineDeviceState captured = machine.CaptureDeviceState();
@@ -63,7 +63,7 @@ public sealed class MachineDeviceStateTests {
     [Fact]
     public void CaptureOfOneDeviceLeavesTheOtherOutAndRestoreLeavesItAsItIs() {
         // Arrange
-        using Spice86Creator creator = new("externalint", enablePit: true);
+        using Spice86Creator creator = new("externalint");
         using Spice86DependencyInjection dependencyInjection = creator.Create();
         Machine machine = dependencyInjection.Machine;
         MachineDeviceState picOnly = machine.CaptureDeviceState(MachineDevices.Pic);
@@ -86,7 +86,7 @@ public sealed class MachineDeviceStateTests {
     [Fact]
     public void CaptureOfNoDeviceHoldsNothing() {
         // Arrange
-        using Spice86Creator creator = new("externalint", enablePit: true);
+        using Spice86Creator creator = new("externalint");
         using Spice86DependencyInjection dependencyInjection = creator.Create();
 
         // Act
@@ -113,7 +113,7 @@ public sealed class MachineDeviceStateTests {
         // Arrange
         using TempFile directory = new("MachineOpenFiles");
         string hostPath = directory.CreateTextFile("FILE.DAT", "0123456789");
-        using Spice86Creator creator = new("externalint", enablePit: true, installInterruptVectors: true,
+        using Spice86Creator creator = new("externalint", installInterruptVectors: true,
             cDrive: directory.Path);
         using Spice86DependencyInjection dependencyInjection = creator.Create();
         Machine machine = dependencyInjection.Machine;
@@ -144,7 +144,7 @@ public sealed class MachineDeviceStateTests {
     [Fact]
     public void RestoreBringsBackTheA20LineAndTheXmsAndEmsAllocations() {
         // Arrange
-        using Spice86Creator creator = new("externalint", enablePit: true, enableXms: true, enableEms: true);
+        using Spice86Creator creator = new("externalint", enableXms: true, enableEms: true);
         using Spice86DependencyInjection dependencyInjection = creator.Create();
         Machine machine = dependencyInjection.Machine;
         ExtendedMemoryManager xms = machine.Dos.Xms ?? throw new InvalidOperationException("XMS is off.");
@@ -223,7 +223,7 @@ public sealed class MachineDeviceStateTests {
     }
 
     [Fact]
-    public void RestoreOfAStateFromAClockWithAnotherSpeedLeavesTheOpenFilesAsTheyAre() {
+    public void RestoreOfAStateFromAClockWithJitterMismatchLeavesTheOpenFilesAsTheyAre() {
         // Arrange
         using TempFile directory = new("MachineOpenFilesClock");
         directory.CreateTextFile("FILE.DAT", "0123456789");
@@ -235,7 +235,7 @@ public sealed class MachineDeviceStateTests {
         MachineDeviceState captured = machine.CaptureDeviceState(MachineDevices.Clock | MachineDevices.DosOpenFiles);
         EmulatedClockState clock = captured.Clock ?? throw new InvalidOperationException("No clock state.");
         MachineDeviceState otherSpeed = captured with {
-            Clock = clock with { UnitsPerSecond = clock.UnitsPerSecond + 1 }
+            Clock = clock with { JitterState = 1 }
         };
         files.MoveFilePointerUsingHandle(SeekOrigin.Begin, slot, 5);
 
@@ -249,7 +249,7 @@ public sealed class MachineDeviceStateTests {
     }
 
     [Fact]
-    public void RestoreOfAStateFromAClockWithAnotherSpeedThrowsAndChangesNoDevice() {
+    public void RestoreOfAStateFromAClockWithJitterMismatchThrowsAndChangesNoDevice() {
         // Arrange
         using Spice86Creator creator = new("externalint");
         using Spice86DependencyInjection dependencyInjection = creator.Create();
@@ -258,7 +258,7 @@ public sealed class MachineDeviceStateTests {
         MachineDeviceState captured = machine.CaptureDeviceState();
         EmulatedClockState clock = captured.Clock ?? throw new InvalidOperationException("No clock state.");
         MachineDeviceState otherSpeed = captured with {
-            Clock = clock with { UnitsPerSecond = clock.UnitsPerSecond + 1 }
+            Clock = clock with { JitterState = 1 }
         };
         machine.IoPortDispatcher.WriteByte(KeyboardControllerCommandPort, a20AtCapture ? DisableA20 : EnableA20);
 
@@ -273,7 +273,7 @@ public sealed class MachineDeviceStateTests {
     [Fact]
     public void RestoreGivesTheTimeServicesTheirAnswersAfterTheCaptureAndKeepsTheTimerEventOnTime() {
         // Arrange
-        using Spice86Creator creator = new("externalint", enablePit: true,
+        using Spice86Creator creator = new("externalint",
             clockStartTime: new DateTimeOffset(1993, 6, 1, 23, 59, 59, 900, TimeSpan.Zero));
         using Spice86DependencyInjection dependencyInjection = creator.Create();
         Machine machine = dependencyInjection.Machine;
@@ -342,7 +342,7 @@ public sealed class MachineDeviceStateTests {
     [Fact]
     public void RestoreOfTheDosMemberGivesBackTheDosState() {
         // Arrange
-        using Spice86Creator creator = new("externalint", enablePit: true);
+        using Spice86Creator creator = new("externalint");
         using Spice86DependencyInjection dependencyInjection = creator.Create();
         Machine machine = dependencyInjection.Machine;
         MachineDeviceState dosOnly = machine.CaptureDeviceState(MachineDevices.Dos);
@@ -363,7 +363,7 @@ public sealed class MachineDeviceStateTests {
     [Fact]
     public void RestoreGivesBackTheMousePositionAndRangesSetThroughTheDriver() {
         // Arrange
-        using Spice86Creator creator = new("externalint", enablePit: true);
+        using Spice86Creator creator = new("externalint");
         using Spice86DependencyInjection dependencyInjection = creator.Create();
         Machine machine = dependencyInjection.Machine;
         machine.MouseDriver.CurrentMaxX = 300;

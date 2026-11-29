@@ -1,4 +1,5 @@
 namespace Spice86.Tests.Emulator.Devices.ExternalInput;
+using Microsoft.Extensions.Logging.Abstractions;
 
 using FluentAssertions;
 
@@ -94,7 +95,7 @@ public sealed class PitTimerTests {
     }
 
     private sealed class PitFixture {
-        public PitFixture() : this(new EmulatedClock(null, DateTimeOffset.UnixEpoch)) {
+        public PitFixture() : this(new EmulatedClock(null, DateTimeOffset.UnixEpoch, NullLogger.Instance)) {
         }
 
         public PitFixture(IEmulatedClock clock) {

@@ -30,7 +30,7 @@ public sealed partial class MainWindowViewModel : ViewModelWithErrorDialog, IDis
     private readonly Spice86LoggerState _loggerState;
     private readonly IHostStorageProvider _hostStorageProvider;
     private readonly IPauseHandler _pauseHandler;
-    private readonly ITimeMultiplier _pit;
+    private readonly ITimeMultiplier _clock;
     private readonly ICyclesLimiter _cyclesLimiter;
     private readonly PerformanceViewModel _performanceViewModel;
     private readonly ICurrentProcessNameProvider _currentProcessNameProvider;
@@ -100,7 +100,7 @@ public sealed partial class MainWindowViewModel : ViewModelWithErrorDialog, IDis
             ValidateRequiredPropertyIsNotNull(value);
             SetProperty(ref _timeMultiplier, value);
             if (value is not null) {
-                _pit?.SetTimeMultiplier(value.Value);
+                _clock?.SetTimeMultiplier(value.Value);
             }
         }
     }
@@ -127,7 +127,7 @@ public sealed partial class MainWindowViewModel : ViewModelWithErrorDialog, IDis
         ITextClipboard textClipboard,
         Spice86LoggerState loggerState,
         IPauseHandler pauseHandler,
-        ITimeMultiplier pit,
+        ITimeMultiplier clock,
         ICyclesLimiter cyclesLimiter,
         IHostStorageProvider hostStorageProvider,
         ICurrentProcessNameProvider currentProcessNameProvider,
@@ -144,7 +144,7 @@ public sealed partial class MainWindowViewModel : ViewModelWithErrorDialog, IDis
         _loggerState = loggerState;
         _hostStorageProvider = hostStorageProvider;
         _pauseHandler = pauseHandler;
-        _pit = pit;
+        _clock = clock;
         _cyclesLimiter = cyclesLimiter;
         _currentProcessNameProvider = currentProcessNameProvider;
         _manualDumpRunner = manualDumpRunner;

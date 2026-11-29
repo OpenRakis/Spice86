@@ -32,7 +32,7 @@ public class DosTestFixture : IDisposable {
     public IEmulatedClock EmulatedClock => _spice86.Machine.RealTimeClock.Clock;
     public IOPortDispatcher IoPortDispatcher => _spice86.Machine.IoPortDispatcher;
 
-    public DosTestFixture(string mountPoint) {
+    public DosTestFixture(string mountPoint, DateTimeOffset? clockStartTime = null) {
         _tempExeDir = new TempFile("DosTestFixture");
         string exePath = Path.Join(_tempExeDir.Path, "EXIT.COM");
         // MOV AX, 4C00h / INT 21h -- minimal DOS exit stub
@@ -41,7 +41,8 @@ public class DosTestFixture : IDisposable {
         _creator = new Spice86Creator(
             binName: exePath,
             installInterruptVectors: true,
-            cDrive: mountPoint);
+            cDrive: mountPoint,
+            clockStartTime: clockStartTime);
         _spice86 = _creator.Create();
     }
 
