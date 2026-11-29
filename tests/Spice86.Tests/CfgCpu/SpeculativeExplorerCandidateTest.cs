@@ -269,6 +269,7 @@ public sealed class SpeculativeExplorerCandidateTest : SpeculativeTestBase {
         }
     }
 
+
     [Fact]
     public void TableDependentReadsItsTableOncePerSegmentValue() {
         // Arrange: nop; cmp bx,3; ja ret; shl bx,1; jmp word [cs:bx+0100h]; ret.
@@ -362,6 +363,69 @@ public sealed class SpeculativeExplorerCandidateTest : SpeculativeTestBase {
         // Assert
         NodeIndex.HasAddress(secondTarget).Should().BeFalse(
             "a dependent whose site a sweep removed must be dropped, so the anchor submits nothing");
+    }
+
+
+    [Fact]
+    public void ReplacedTriggerKeepsItsPendingCandidates() {
+        // Arrange: NOP;RET inside the image at 0x200:0x50, then overwrite the first byte.
+        SegmentedAddress target = new(0x200, 0x50);
+        uint phys = MemoryUtils.ToPhysicalAddress(target.Segment, target.Offset);
+        Memory.UInt8[phys] = 0x90;
+        Memory.UInt8[phys + 1] = 0xC3;
+        RegisterImage();
+        Memory.UInt8[phys] = 0x40;
+        CfgInstruction trigger = CreateTrigger();
+        _explorer.ExploreCandidates(trigger, [
+            new DiscoveryCandidate(target, null, InstructionSuccessorType.Normal, ExploreSource.TableEntry)
+        ]);
+        NodeIndex.HasAddress(target).Should().BeFalse("changed image bytes are not trusted");
+
+        // Act: replace the trigger, restore the bytes, and retry through the replacement.
+        CfgInstruction replacement = Parser.ParseInstructionAt(trigger.Address);
+        ReplacerRegistry.ReplaceInstruction(trigger, replacement);
+        Memory.UInt8[phys] = 0x90;
+        _explorer.RetryPending(replacement);
+
+        // Assert
+        NodeIndex.HasAddress(target).Should().BeTrue(
+            "the pending candidate migrated from the replaced trigger");
+        replacement.HasDiscoveryDependents.Should().BeTrue(
+            "the replacement keeps firing the evaluations its pending candidates need");
+    }
+
+    [Fact]
+    public void ReplacedAnchorWalksAgainAtItsFirstExecution() {
+        // Arrange: NOP anchor at 0x200:0x10 falls through to a speculative jmp bx at 0x11.
+        SegmentedAddress anchorAddress = new(0x200, 0x10);
+        SegmentedAddress siteAddress = new(0x200, 0x11);
+        SegmentedAddress firstTarget = new(0x200, 0x50);
+        SegmentedAddress secondTarget = new(0x200, 0x60);
+        WriteNop(anchorAddress);
+        uint sitePhys = MemoryUtils.ToPhysicalAddress(siteAddress.Segment, siteAddress.Offset);
+        Memory.UInt8[sitePhys] = 0xFF;
+        Memory.UInt8[sitePhys + 1] = 0xE3;
+        WriteNop(firstTarget);
+        WriteRet(new SegmentedAddress(0x200, 0x51));
+        WriteNop(secondTarget);
+        WriteRet(new SegmentedAddress(0x200, 0x61));
+        RegisterImage();
+        CfgInstruction anchor = Parser.ParseInstructionAt(anchorAddress);
+        NodeIndex.Insert(anchor);
+        SetAllGeneralRegisters(0x50);
+        _explorer.ExploreFrom(anchor);
+        _explorer.EvaluateAnchorDependents(anchor);
+        NodeIndex.HasAddress(firstTarget).Should().BeTrue("the dependent proposed BX as its target");
+
+        // Act: replace the anchor and fire the replacement with a new register value.
+        CfgInstruction replacement = Parser.ParseInstructionAt(anchorAddress);
+        ReplacerRegistry.ReplaceInstruction(anchor, replacement);
+        SetAllGeneralRegisters(0x60);
+        _explorer.EvaluateAnchorDependents(replacement);
+
+        // Assert
+        NodeIndex.HasAddress(secondTarget).Should().BeTrue(
+            "the replacement runs the anchor walk again and registers the site's dependent");
     }
 
     [Fact]

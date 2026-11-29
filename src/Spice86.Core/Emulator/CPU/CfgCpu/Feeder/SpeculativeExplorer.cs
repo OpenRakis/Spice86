@@ -197,12 +197,30 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
 
     /// <inheritdoc />
     public override void ReplaceInstruction(CfgInstruction oldInstruction, CfgInstruction newInstruction) {
-        // Explorer state is keyed on the replaced node; nothing migrates to the new node today.
-        CallPreservation.Forget(oldInstruction.Address);
+        bool hadDependents = oldInstruction.HasDiscoveryDependents;
+        bool migratedPending = false;
+        if (_pending.Remove(oldInstruction, out List<DiscoveryCandidate>? pending)) {
+            migratedPending = pending.Count > 0;
+            foreach (DiscoveryCandidate candidate in pending) {
+                DiscoveryCandidate migrated = ReferenceEquals(candidate.Predecessor, oldInstruction)
+                    ? candidate with { Predecessor = newInstruction }
+                    : candidate;
+                AddPending(newInstruction, migrated);
+            }
+        }
+        ForgetInstruction(oldInstruction);
+        if (hadDependents) {
+            _pendingAnchorWalks.Add(newInstruction);
+        }
+        newInstruction.HasDiscoveryDependents = hadDependents || migratedPending;
     }
 
     /// <inheritdoc />
     public override void RemoveInstruction(CfgInstruction instruction) {
+        ForgetInstruction(instruction);
+    }
+
+    private void ForgetInstruction(CfgInstruction instruction) {
         CallPreservation.Forget(instruction.Address);
         _anchorDependents.Remove(instruction);
         foreach ((CfgInstruction anchor, List<AnchorDependent> dependents) in _anchorDependents.ToList()) {
