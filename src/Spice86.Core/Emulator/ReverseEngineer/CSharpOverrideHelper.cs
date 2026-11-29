@@ -2091,8 +2091,10 @@ public class CSharpOverrideHelper {
     /// <param name="expectedReturnIp">The excepted value of the IP register after the interruption is done</param>
     public void CheckExternalEvents(ushort expectedReturnCs, ushort expectedReturnIp) {
         // Like the interpreter after iret, check again at the same address each time a handler returns.
-        while (CheckExternalEventsOnce(expectedReturnCs, expectedReturnIp)) {
-        }
+        bool interruptTaken;
+        do {
+            interruptTaken = CheckExternalEventsOnce(expectedReturnCs, expectedReturnIp);
+        } while (interruptTaken);
     }
 
     private bool CheckExternalEventsOnce(ushort expectedReturnCs, ushort expectedReturnIp) {
