@@ -89,6 +89,7 @@ public partial class SoundBlaster {
         if (ShouldUseHighDmaChannel()) {
             RestoreDmaCallback(_sb.Hw.Dma16, state.HighDmaCallback);
         }
+        DropFrameShortageWithoutGeneration();
         _timingType = state.Timing;
         _frameCounter = state.FrameCounter;
         _framesAddedThisTick = state.FramesAddedThisTick;

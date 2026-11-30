@@ -365,6 +365,7 @@ public partial class SoundBlaster : DefaultIOPortHandler, IRequestInterrupt, IBl
     ///  Wake up the queue and channel to resume processing and playback
     /// </summary>
     private bool MaybeWakeUp() {
+        DropFrameShortageWithoutGeneration();
         _outputQueue.Start();
         bool wokeUp = _dacChannel.WakeUp();
         if (wokeUp && _loggerService.IsEnabled(LogLevel.Debug)) {
@@ -1733,12 +1734,28 @@ public partial class SoundBlaster : DefaultIOPortHandler, IRequestInterrupt, IBl
     }
 
     /// <summary>
-    /// Takes the shortage of the newest pull, so that it is covered at most once. The shortage is dropped
-    /// when the clock does not follow host time.
+    /// Takes the shortage of the newest pull, so that it is covered at most once, without the frames that the
+    /// other late events make anyway after a host stall. The shortage is dropped when the clock does not follow
+    /// host time.
     /// </summary>
-    private int TakeFrameShortage() {
+    private int TakeFrameShortage(double eventPeriodMs, double framesPerEvent) {
         int frameShortage = Interlocked.Exchange(ref _frameShortage, 0);
-        return _clock.FollowsHostTime ? frameShortage : 0;
+        if (frameShortage == 0 || !_clock.FollowsHostTime) {
+            return 0;
+        }
+        double lateEvents = Math.Floor((_clock.ElapsedTimeMs - _scheduler.EventTimeMs) / eventPeriodMs);
+        double lateFrames = Math.Max(lateEvents, 0) * framesPerEvent;
+        return (int)Math.Ceiling(Math.Max(frameShortage - lateFrames, 0));
+    }
+
+    /// <summary>
+    /// Drops the shortage of a pull made while periodic generation was off. The queue was stopped, so that pull
+    /// already got silence. Call it before the queue starts, so that it keeps the shortage of a pull that waits.
+    /// </summary>
+    private void DropFrameShortageWithoutGeneration() {
+        if (_timingType == TimingType.None) {
+            Interlocked.Exchange(ref _frameShortage, 0);
+        }
     }
 
     /// <summary>
@@ -1757,12 +1774,12 @@ public partial class SoundBlaster : DefaultIOPortHandler, IRequestInterrupt, IBl
     }
 
     private void PerTickCallback() {
-        int frameShortage = TakeFrameShortage();
+        float frames_per_tick = _dacChannel.FramesPerTick;
+        int frameShortage = TakeFrameShortage(MillisPerTick, frames_per_tick);
         if (EndGenerationIfDisabledWithoutDma()) {
             return;
         }
 
-        float frames_per_tick = _dacChannel.FramesPerTick;
         _frameCounter += frames_per_tick;
 
         int total_frames = (int)Math.Floor(_frameCounter);
@@ -1778,13 +1795,12 @@ public partial class SoundBlaster : DefaultIOPortHandler, IRequestInterrupt, IBl
         }
         _framesAddedThisTick -= total_frames + extraFrames;
         if (_timingType == TimingType.PerTick) {
-            double delay = TimeSpan.FromTicks(TimeSpan.TicksPerMillisecond).TotalMilliseconds;
-            _scheduler.AddEvent(_perTickHandler, delay);
+            _scheduler.AddEvent(_perTickHandler, MillisPerTick);
         }
     }
 
     private void PerFrameCallback() {
-        int frameShortage = TakeFrameShortage();
+        int frameShortage = TakeFrameShortage(_dacChannel.MillisPerFrame, framesPerEvent: 1);
         if (EndGenerationIfDisabledWithoutDma()) {
             return;
         }
@@ -1822,8 +1838,7 @@ public partial class SoundBlaster : DefaultIOPortHandler, IRequestInterrupt, IBl
         if (_timingType != TimingType.PerTick) {
             SetCallbackNone();
             _framesAddedThisTick = 0;
-            double delay = TimeSpan.FromTicks(TimeSpan.TicksPerMillisecond).TotalMilliseconds;
-            _scheduler.AddEvent(_perTickHandler, delay);
+            _scheduler.AddEvent(_perTickHandler, MillisPerTick);
             _timingType = TimingType.PerTick;
             UpdateOutputQueue();
         }

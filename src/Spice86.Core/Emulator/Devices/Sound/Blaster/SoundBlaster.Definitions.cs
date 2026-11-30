@@ -1089,8 +1089,9 @@ public partial class SoundBlaster {
 
     /// <summary>
     /// Frames the newest mixer pull did not find in the output queue, until a periodic generation event takes
-    /// them. Always 0 after a pull on a clock that does not follow host time. The mixer thread writes it and the
-    /// emulation thread reads and clears it, each with one atomic exchange, so no thread waits for the other.
+    /// them, or until generation starts again if the pull was made while it was off. Always 0 after a pull on a
+    /// clock that does not follow host time. The mixer thread writes it and the emulation thread reads and
+    /// clears it, each with one atomic exchange, so no thread waits for the other.
     /// </summary>
     private int _frameShortage;
 
@@ -1103,6 +1104,8 @@ public partial class SoundBlaster {
     private readonly Func<ReadOnlySpan<sbyte>, int, float> _toFloatSigned8;
     private readonly Func<ReadOnlySpan<ushort>, int, float> _toFloatUnsigned16;
     private readonly Func<ReadOnlySpan<short>, int, float> _toFloatSigned16;
+
+    private const double MillisPerTick = 1.0;
 
     private const int MaxSingleFrameBaseCount = sizeof(short) * 2 - 1;
 }
