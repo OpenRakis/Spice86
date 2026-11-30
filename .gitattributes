@@ -12,6 +12,7 @@
 *.exe        binary
 *.EXE        binary
 *.bin        binary
+*.wav        binary
 
 ###############################################################################
 # Set the merge driver for project and solution files

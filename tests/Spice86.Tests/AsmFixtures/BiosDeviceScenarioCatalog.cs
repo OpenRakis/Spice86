@@ -31,6 +31,7 @@ internal static class BiosDeviceScenarioCatalog {
     private const long RtcWaitMaxCycles = 500000L;
     private const long VgaMaxCycles = 300000L;
     private const long SoundMaxCycles = 500000L;
+    private const long SoundProbeMaxCycles = 5000000L;
 
     /// <summary>Every BIOS, video and sound scenario, so one entry point can cover them all.</summary>
     public static IReadOnlyList<AsmScenario> Scenarios => [.. RtcScenarios, .. VgaScenarios, .. SoundScenarios];
@@ -56,13 +57,21 @@ internal static class BiosDeviceScenarioCatalog {
     /// delay and the MPU-401 command-port acknowledgement handshake, each run with the sound model the
     /// original test exposed to the machine.</summary>
     public static IReadOnlyList<AsmScenario> SoundScenarios =>
-        [.. OplScenarios, SoundBlasterResetDelay(), MidiAcknowledge()];
+        [.. OplScenarios, SoundBlasterResetDelay(), MidiAcknowledge(), .. SoundBlasterProbeScenarios];
 
     /// <summary>The OPL timer/write-delay programs, run with OPL3 synthesis.</summary>
     public static IReadOnlyList<AsmScenario> OplScenarios => [OplWriteDelay(), OplReadDelay()];
 
     /// <summary>The Sound Blaster DSP reset-delay program, run with an SBPro2 model.</summary>
     public static IReadOnlyList<AsmScenario> SoundBlasterScenarios => [SoundBlasterResetDelay()];
+
+    /// <summary>The port probe, once for each Sound Blaster model. The oracle compares what it recorded with
+    /// the recordings of the same binary in DOSBox-X and DOSBox Staging.</summary>
+    public static IReadOnlyList<AsmScenario> SoundBlasterProbeScenarios => [
+        SoundBlasterProbe("sb1", SbType.SB1), SoundBlasterProbe("sb2", SbType.SB2),
+        SoundBlasterProbe("sbpro1", SbType.SBPro1), SoundBlasterProbe("sbpro2", SbType.SBPro2),
+        SoundBlasterProbe("sb16", SbType.Sb16)
+    ];
 
     /// <summary>Finds a BIOS, video or sound scenario by its stable identity.</summary>
     /// <param name="identity">Identity of the scenario.</param>
@@ -269,6 +278,28 @@ internal static class BiosDeviceScenarioCatalog {
                     $"all {completionTestNumber} tests of {fileName} should have completed");
             });
         }, [$"{RtcSubDirectory}/{fileName}"]);
+    }
+
+    private static AsmScenario SoundBlasterProbe(string card, SbType sbType) {
+        const string fileName = "sb_probe.com";
+        string identity = $"sb_probe_{card}";
+        return new AsmScenario(identity, scope => {
+            string directory = scope.CreateWorkingDirectory(identity);
+            AsmRunSettings settings = new() {
+                BinName = CopyResourceFile(SoundSubDirectory, fileName, directory),
+                ScenarioName = identity,
+                MaxCycles = SoundProbeMaxCycles,
+                InstallInterruptVectors = true,
+                CDrive = directory,
+                SbType = sbType,
+                OplMode = OplMode.Opl3
+            };
+            return new AsmFixture(settings, [], _ => SoundBlasterProbeRecording
+                .Load(Path.Join(directory, "RESULT.BIN")).ShouldMatchReferences(card));
+        }, [$"{SoundSubDirectory}/{fileName}"])
+            .WithTimingDependentState("the poll loops and the measured BIOS ticks depend on the cycles per loop iteration")
+            .WithUncomparedParts(FinalStateParts.DeviceRegisters,
+                "the Sound Blaster's leftover fraction of a frame depends on how many 1 ms ticks the poll loops take");
     }
 
     private static AsmScenario SoundProgram(string identity, string fileName, SbType sbType, OplMode oplMode,
