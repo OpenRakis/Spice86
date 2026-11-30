@@ -11,7 +11,11 @@ internal sealed class SoundBlasterProbeRecording {
     private const byte CopyrightSection = 0x02;
     private const byte MixerSection = 0x04;
     private const byte PlaybackTicksSection = 0x06;
-    private static readonly int[] OutputSelectIndexes = [6, 7];
+    private const string Sb16 = "sb16";
+    private const byte StereoBit = 0x02;
+    private const byte FilterOffBit = 0x20;
+    private const int StereoWriteIndex = 6;
+    private const int FilterOffWriteIndex = 7;
 
     private readonly SortedDictionary<byte, byte[]> _sections;
 
@@ -32,8 +36,9 @@ internal sealed class SoundBlasterProbeRecording {
         return new SoundBlasterProbeRecording(sections);
     }
 
-    /// <summary>Compares this run with both references. Two answers are compared only with DOSBox Staging,
-    /// because the references differ: command E3h before the SB16, and mixer register 0Eh.</summary>
+    /// <summary>Compares this run with both references. No reference decides where they differ: the Creative
+    /// hardware programming guide does (mixer register 0Eh of the Sound Blaster Pro), and what it does not
+    /// describe is not compared (register 0Eh of the SB16, and command E3h before the SB16).</summary>
     /// <param name="card">Name of the card in the reference file names.</param>
     public void ShouldMatchReferences(string card) {
         SoundBlasterProbeRecording staging = LoadReference(card, "dosbox-staging");
@@ -45,14 +50,23 @@ internal sealed class SoundBlasterProbeRecording {
             byte[] dosboxXAnswers = dosboxX._sections[section];
             switch (section) {
                 case CopyrightSection:
-                    // Known wrong (https://github.com/OpenRakis/Spice86/issues/2569): the zero byte
-                    // that ends the string is missing. After the fix, compare with all of stagingAnswers.
-                    stagingAnswers[^1].Should().Be(0);
-                    answers.Should().Equal(stagingAnswers[..^1], because);
+                    if (card == Sb16) {
+                        // Known wrong (https://github.com/OpenRakis/Spice86/issues/2569): the zero byte that
+                        // ends the string is missing. After the fix, compare with all of the bytes.
+                        dosboxXAnswers.Should().Equal(stagingAnswers);
+                        stagingAnswers[^1].Should().Be(0);
+                        answers.Should().Equal(stagingAnswers[..^1], because);
+                    }
                     break;
                 case MixerSection:
-                    answers.Should().Equal(stagingAnswers, because);
+                    WithoutOutputSelect(answers).Should().Equal(WithoutOutputSelect(stagingAnswers), because);
                     WithoutOutputSelect(answers).Should().Equal(WithoutOutputSelect(dosboxXAnswers), because);
+                    if (card is "sbpro1" or "sbpro2") {
+                        CheckOutputSelect(card, answers);
+                    } else if (card != Sb16) {
+                        answers.Should().Equal(stagingAnswers, because);
+                        answers.Should().Equal(dosboxXAnswers, because);
+                    }
                     break;
                 case PlaybackTicksSection:
                     ((int)answers[0]).Should().BeInRange(stagingAnswers[0] - 1, stagingAnswers[0] + 1, because);
@@ -69,6 +83,17 @@ internal sealed class SoundBlasterProbeRecording {
     private static SoundBlasterProbeRecording LoadReference(string card, string emulator) => Load(
         Path.Join(AppContext.BaseDirectory, "Resources", "Sound", "Golden", $"sb_probe.{card}.{emulator}.bin"));
 
+    /// <summary>Register 0Eh of the CT1345: the program wrote the stereo bit, then the filter off bit. The
+    /// other bits are reserved, and the guide says to mask them out.</summary>
+    private static void CheckOutputSelect(string card, byte[] answers) {
+        const byte definedBits = StereoBit | FilterOffBit;
+        (answers[StereoWriteIndex] & definedBits).Should().Be(StereoBit);
+        // Known wrong (https://github.com/OpenRakis/Spice86/issues/2572): the Sound Blaster Pro 1 loses the filter
+        // off bit. After the fix, expect FilterOffBit for both cards.
+        int expected = card == "sbpro1" ? 0 : FilterOffBit;
+        (answers[FilterOffWriteIndex] & definedBits).Should().Be(expected);
+    }
+
     private static IEnumerable<byte> WithoutOutputSelect(byte[] answers) =>
-        answers.Where((_, index) => !OutputSelectIndexes.Contains(index));
+        answers.Where((_, index) => index is not (StereoWriteIndex or FilterOffWriteIndex));
 }
