@@ -143,7 +143,9 @@ public partial class SoundBlaster : DefaultIOPortHandler, IRequestInterrupt, IBl
             }
         }
 
-        ResizeOutputQueue();
+        // Size to 2x blocksize. The mixer callback will request 1x blocksize.
+        // This provides a good size to avoid over-runs and stalls.
+        _outputQueue.Resize((int)Math.Ceiling(_dacChannel.FramesPerBlock * 2.0f));
 
         _toFloatUnsigned8 = (s, i) => ToFloat(s[i]);
         _toFloatSigned8 = (s, i) => ToFloat(s[i]);
@@ -274,24 +276,7 @@ public partial class SoundBlaster : DefaultIOPortHandler, IRequestInterrupt, IBl
 
     /// <inheritdoc />
     public void NotifyUnlockMixer() {
-        UpdateOutputQueue();
-    }
-
-    /// <summary>
-    /// Starts the output queue while periodic generation is on, and stops it while it is off, so that a pull
-    /// does not wait for frames that nothing makes. Call it after each change of <see cref="_timingType"/>.
-    /// The check and its start or stop are one step: otherwise an unlock could act on an old check after the
-    /// emulation thread has changed the queue. The mixer thread never takes this lock, and the code in it
-    /// never waits for frames.
-    /// </summary>
-    private void UpdateOutputQueue() {
-        lock (_outputQueueUpdateLock) {
-            if (_timingType != TimingType.None) {
-                _outputQueue.Start();
-            } else {
-                _outputQueue.Stop();
-            }
-        }
+        _outputQueue.Start();
     }
 
     /// <summary>
@@ -342,30 +327,21 @@ public partial class SoundBlaster : DefaultIOPortHandler, IRequestInterrupt, IBl
 
     /// <summary>
     /// Called by the mixer thread to pull audio frames from the output queue.
-    /// On a clock that follows host time, the frames missing from the queue are made by the next periodic
-    /// generation event. On any other clock, a pull has no effect on emulation-visible state.
+    /// Sets frames_needed so the emulation-thread callbacks know how much to generate,
+    /// then delegates to the generic queue-pull helper.
     /// </summary>
     private void MixerCallback(int framesRequested) {
-        // Size the queue first, so that it has room for the missing frames as soon as they are published.
-        ResizeOutputQueue();
-        int framesMissing = Math.Max(framesRequested - _outputQueue.Size, 0);
-        // Publish before the pull, which can block until the emulation thread makes the frames.
-        Interlocked.Exchange(ref _frameShortage, _clock.FollowsHostTime ? framesMissing : 0);
+        int queueSize = _outputQueue.Size;
+        int needed = Math.Max(framesRequested - queueSize, 0);
+        System.Threading.Interlocked.Exchange(ref _framesNeeded, needed);
 
         SoftwareMixer.PullFromQueueCallback<SoundBlaster, AudioFrame>(framesRequested, this);
-    }
-
-    private void ResizeOutputQueue() {
-        // Size to 2x blocksize. The mixer callback will request 1x blocksize.
-        // This provides a good size to avoid over-runs and stalls.
-        _outputQueue.Resize((int)Math.Ceiling(_dacChannel.FramesPerBlock * 2.0f));
     }
 
     /// <summary>
     ///  Wake up the queue and channel to resume processing and playback
     /// </summary>
     private bool MaybeWakeUp() {
-        DropFrameShortageWithoutGeneration();
         _outputQueue.Start();
         bool wokeUp = _dacChannel.WakeUp();
         if (wokeUp && _loggerService.IsEnabled(LogLevel.Debug)) {
@@ -1192,11 +1168,14 @@ public partial class SoundBlaster : DefaultIOPortHandler, IRequestInterrupt, IBl
 
             case (byte)DspCommand.DirectDac:
                 DspChangeMode(DspMode.Dac);
-                MaybeWakeUp();
-                if (_sb.Dac.IsIdle(_clock.ElapsedTimeMs)) {
-                    // The DAC has not been written for a while, so start with a fresh state.
-                    // The idle time is emulated, not the mixer's sleep, so host timing cannot
-                    // change the measured rate.
+                bool wokeUp = MaybeWakeUp();
+                // On a clock that does not follow host time, the idle time is emulated, not the
+                // mixer's sleep, so host timing cannot change the measured rate.
+                bool resetDac = _clock.FollowsHostTime ? wokeUp : _sb.Dac.IsIdle(_clock.ElapsedTimeMs);
+                if (resetDac) {
+                    // If we're waking up, then the DAC hasn't been running
+                    // (or maybe wasn't running at all), so start with a
+                    // fresh DAC state.
                     _sb.Dac = new(_sb, _clock);
                 }
 
@@ -1733,85 +1712,42 @@ public partial class SoundBlaster : DefaultIOPortHandler, IRequestInterrupt, IBl
         _sb.Dma.Channel?.RegisterCallback(DspDmaCallback);
     }
 
-    /// <summary>
-    /// Takes the shortage of the newest pull, so that it is covered at most once, without the frames that the
-    /// other late events make anyway after a host stall. The shortage is dropped when the clock does not follow
-    /// host time.
-    /// </summary>
-    private int TakeFrameShortage(double eventPeriodMs, double framesPerEvent) {
-        int frameShortage = Interlocked.Exchange(ref _frameShortage, 0);
-        if (frameShortage == 0 || !_clock.FollowsHostTime) {
-            return 0;
-        }
-        double lateEvents = Math.Floor((_clock.ElapsedTimeMs - _scheduler.EventTimeMs) / eventPeriodMs);
-        double lateFrames = Math.Max(lateEvents, 0) * framesPerEvent;
-        return (int)Math.Ceiling(Math.Max(frameShortage - lateFrames, 0));
-    }
-
-    /// <summary>
-    /// Drops the shortage of a pull made while periodic generation was off. The queue was stopped, so that pull
-    /// already got silence. Call it before the queue starts, so that it keeps the shortage of a pull that waits.
-    /// </summary>
-    private void DropFrameShortageWithoutGeneration() {
-        if (_timingType == TimingType.None) {
-            Interlocked.Exchange(ref _frameShortage, 0);
-        }
-    }
-
-    /// <summary>
-    /// Ends the periodic generation when the clock follows host time, the mixer channel is disabled and no DMA
-    /// transfer is in progress. A transfer keeps going, because the program sees its progress and its IRQs.
-    /// <see cref="MaybeWakeUp"/> starts the stopped queue again when the program plays sound.
-    /// </summary>
-    /// <returns>True when the generation ended.</returns>
-    private bool EndGenerationIfDisabledWithoutDma() {
-        if (!_clock.FollowsHostTime || _dacChannel.IsEnabled || _sb.Mode == DspMode.Dma) {
-            return false;
-        }
-        SetCallbackNone();
-        UpdateOutputQueue();
-        return true;
-    }
-
     private void PerTickCallback() {
-        float frames_per_tick = _dacChannel.FramesPerTick;
-        int frameShortage = TakeFrameShortage(MillisPerTick, frames_per_tick);
-        if (EndGenerationIfDisabledWithoutDma()) {
+        if (_clock.FollowsHostTime && !_dacChannel.IsEnabled) {
+            SetCallbackNone();
             return;
         }
-
-        _frameCounter += frames_per_tick;
+        int frames_needed_val = TakeFramesNeeded();
+        float frames_per_tick = _dacChannel.FramesPerTick;
+        _frameCounter += Math.Max(frames_needed_val, frames_per_tick);
 
         int total_frames = (int)Math.Floor(_frameCounter);
         _frameCounter -= total_frames;
 
-        // Frames made beyond the normal number are not counted as added this tick, so the next
-        // ticks keep their normal pace.
-        int normalFrames = Math.Max(total_frames - _framesAddedThisTick, 0);
-        int extraFrames = Math.Max(frameShortage - normalFrames, 0);
-        int framesAddedAfterTick = _framesAddedThisTick + normalFrames + extraFrames;
-        while (_framesAddedThisTick < framesAddedAfterTick) {
-            GenerateFrames(framesAddedAfterTick - _framesAddedThisTick);
+        while (_framesAddedThisTick < total_frames) {
+            GenerateFrames(total_frames - _framesAddedThisTick);
         }
-        _framesAddedThisTick -= total_frames + extraFrames;
+        _framesAddedThisTick -= total_frames;
         if (_timingType == TimingType.PerTick) {
-            _scheduler.AddEvent(_perTickHandler, MillisPerTick);
+            double delay = TimeSpan.FromTicks(TimeSpan.TicksPerMillisecond).TotalMilliseconds;
+            _scheduler.AddEvent(_perTickHandler, delay);
         }
     }
 
     private void PerFrameCallback() {
-        int frameShortage = TakeFrameShortage(_dacChannel.MillisPerFrame, framesPerEvent: 1);
-        if (EndGenerationIfDisabledWithoutDma()) {
+        if (_clock.FollowsHostTime && !_dacChannel.IsEnabled) {
+            SetCallbackNone();
             return;
         }
+        int mixer_needs = Math.Max(TakeFramesNeeded(), 1);
 
-        // One frame per MillisPerFrame event, or more to cover the mixer's shortage.
-        // We're not concerned about over-filling while in this mode so just zero
-        // out the counter.
-        int framesToAdd = Math.Max(frameShortage, 1);
+        // Frames added this tick is only useful when we're in an underflow
+        // situation with the mixer. GenerateFrames() may not give us
+        // everything we need in a single call. We're not concerned about
+        // over-filling while in this mode so just zero it out.
         _framesAddedThisTick = 0;
-        while (_framesAddedThisTick < framesToAdd) {
-            GenerateFrames(framesToAdd - _framesAddedThisTick);
+        while (_framesAddedThisTick < mixer_needs) {
+            GenerateFrames(mixer_needs - _framesAddedThisTick);
         }
 
         AddNextFrameCallback();
@@ -1838,9 +1774,9 @@ public partial class SoundBlaster : DefaultIOPortHandler, IRequestInterrupt, IBl
         if (_timingType != TimingType.PerTick) {
             SetCallbackNone();
             _framesAddedThisTick = 0;
-            _scheduler.AddEvent(_perTickHandler, MillisPerTick);
+            double delay = TimeSpan.FromTicks(TimeSpan.TicksPerMillisecond).TotalMilliseconds;
+            _scheduler.AddEvent(_perTickHandler, delay);
             _timingType = TimingType.PerTick;
-            UpdateOutputQueue();
         }
     }
 
@@ -1849,16 +1785,22 @@ public partial class SoundBlaster : DefaultIOPortHandler, IRequestInterrupt, IBl
             SetCallbackNone();
             AddNextFrameCallback();
             _timingType = TimingType.PerFrame;
-            UpdateOutputQueue();
         }
     }
 
     private void GenerateFrames(int frames_requested) {
+        // On a clock that does not follow host time, a stopped queue must not stop DMA: the frames are dropped.
+        if (_clock.FollowsHostTime && !OutputQueue.IsRunning) {
+            return;
+        }
         switch (_sb.Mode) {
             case DspMode.None:
             case DspMode.DmaPause:
             case DspMode.DmaMasked: {
-                    EnqueueSilence(frames_requested);
+                    if (_emptyFrames.Length < frames_requested) {
+                        _emptyFrames = new AudioFrame[frames_requested];
+                    }
+                    EnqueueFrames(_emptyFrames.AsSpan(0, frames_requested));
                     break;
                 }
 
@@ -1892,7 +1834,7 @@ public partial class SoundBlaster : DefaultIOPortHandler, IRequestInterrupt, IBl
                     }
                     int framesAddedBeforeTransfer = _framesAddedThisTick;
                     PlayDmaTransfer(len);
-                    if (_framesAddedThisTick == framesAddedBeforeTransfer) {
+                    if (!_clock.FollowsHostTime && _framesAddedThisTick == framesAddedBeforeTransfer) {
                         // The transfer read nothing (for example no DMA channel is attached).
                         // Fill the request with silence so the loop in the callbacks always terminates.
                         EnqueueSilence(frames_requested);
@@ -1900,13 +1842,6 @@ public partial class SoundBlaster : DefaultIOPortHandler, IRequestInterrupt, IBl
                     break;
                 }
         }
-    }
-
-    private void EnqueueSilence(int frames) {
-        if (_emptyFrames.Length < frames) {
-            _emptyFrames = new AudioFrame[frames];
-        }
-        EnqueueFrames(_emptyFrames.AsSpan(0, frames));
     }
 
     private void DspChangeStereo(bool stereo) {

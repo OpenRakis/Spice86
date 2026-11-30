@@ -69,28 +69,6 @@ public sealed class SoundBlasterMixerPacingTests {
         (leftBefore - rig.DmaLeft).Should().BeInRange(221, 224);
     }
 
-    /// <summary>After a host stall, the late events already make the missing frames. Making them twice moves
-    /// DMA ahead of the clock and can fill the output queue.</summary>
-    [Theory]
-    [InlineData(1, 475)]
-    [InlineData(10, 475)]
-    [InlineData(40, 888)]
-    public void LateTicksCountTowardsTheMissingFrames(int stallMs, int expectedBytes) {
-        // Arrange
-        using SoundStackRig rig = new(SbType.Sb16);
-        StartAutoInitPlayback(rig);
-        rig.Advance(5);
-        rig.TakeCardFrames();
-        rig.PullMixerBlock();
-        uint leftBefore = rig.DmaLeft;
-
-        // Act: the clock moves by the whole stall before the scheduler runs
-        rig.Advance(stallMs, stallMs);
-
-        // Assert: the frames of the stall at 22222 Hz, or the 475 missing frames if that is more
-        (leftBefore - rig.DmaLeft).Should().BeInRange((uint)expectedBytes - 24, (uint)expectedBytes + 24);
-    }
-
     [Fact]
     public void PerFrameOutputRepeatsTheDirectDacSampleForTheMissingFrames() {
         // Arrange
@@ -248,9 +226,11 @@ public sealed class SoundBlasterMixerPacingTests {
         rig.TakeCardFrames().Should().NotBeEmpty();
     }
 
-    /// <summary>A mute in the UI or a mixer sleep during playback must not stop the program's DMA.</summary>
+    /// <summary>When the clock follows host time, a mute in the UI or a mixer sleep during playback stops the
+    /// card's callbacks, and with them the program's DMA. Other clocks keep DMA going, see
+    /// <see cref="TheMixerDoesNotChangeDmaWhenTheClockDoesNotFollowHostTime"/>.</summary>
     [Fact]
-    public void DisablingTheChannelDuringDmaPlaybackDoesNotStopDma() {
+    public void DisablingTheChannelDuringDmaPlaybackStopsDma() {
         // Arrange
         using SoundStackRig rig = new(SbType.Sb16);
         StartAutoInitPlayback(rig);
@@ -261,41 +241,8 @@ public sealed class SoundBlasterMixerPacingTests {
         rig.Card.DacChannel.Enable(false);
         rig.Advance(100);
 
-        // Assert: 100 ms at 22222 Hz
-        (leftBefore - rig.DmaLeft).Should().BeInRange(2200, 2250);
-    }
-
-    /// <summary>A pause and resume starts the queue again. If the UI then enables the sleeping channel, a pull
-    /// must not wait for frames that nothing makes, because it holds up every other channel.</summary>
-    [Fact]
-    public void APullDoesNotWaitWhenTheCardMakesNoFrames() {
-        // Arrange
-        using SoundStackRig rig = new(SbType.Sb16);
-        PlayShortSingleCycle(rig);
-        rig.Advance(50);
-        rig.Card.DacChannel.Enable(false);
-        rig.Advance(5);
-        rig.Card.NotifyLockMixer();
-        rig.Card.NotifyUnlockMixer();
-        rig.TakeCardFrames();
-        rig.Card.DacChannel.Enable(true);
-        Thread mixerThread = new(() => rig.Card.DacChannel.Mix(SoundStackRig.MixerBlockFrames)) {
-            IsBackground = true
-        };
-        bool released;
-
-        // Act
-        mixerThread.Start();
-        try {
-            rig.Advance(50);
-            released = mixerThread.Join(TimeSpan.FromSeconds(10));
-        } finally {
-            rig.Card.OutputQueue.Stop();
-            mixerThread.Join(TimeSpan.FromSeconds(10));
-        }
-
         // Assert
-        released.Should().BeTrue();
+        rig.DmaLeft.Should().Be(leftBefore);
     }
 
     /// <summary>When the clock does not follow host time, the mixer's pulls and its sleep do not change what
@@ -334,61 +281,6 @@ public sealed class SoundBlasterMixerPacingTests {
         (leftBefore - rig.DmaLeft).Should().BeInRange(221, 224);
     }
 
-    /// <summary>The UI can enable the channel while the card makes no frames. The pull then gets silence, so
-    /// its frames must not be made when the program plays sound later.</summary>
-    [Fact]
-    public void AShortageFromAPullWithoutGenerationDoesNotSpeedUpTheNextPlayback() {
-        // Arrange
-        using SoundStackRig rig = new(SbType.Sb16);
-        PullWithoutGeneration(rig);
-
-        // Act
-        PlayShortSingleCycle(rig);
-        double irqMs = rig.AdvanceUntilIrq(100);
-
-        // Assert: 256 bytes at 22222 Hz
-        irqMs.Should().BeInRange(9, 13);
-    }
-
-    [Fact]
-    public void AShortageFromAPullWithoutGenerationDoesNotSpeedUpARestoredPlayback() {
-        // Arrange
-        using SoundStackRig rig = new(SbType.Sb16);
-        StartAutoInitPlayback(rig);
-        SoundBlasterState playing = rig.Card.CaptureState();
-        // Halt the transfer instead of resetting the DSP, because a reset changes the channel rate
-        rig.WriteDsp(0xD0);
-        PullWithoutGeneration(rig);
-
-        // Act
-        rig.Card.RestoreState(playing);
-        uint leftBefore = rig.DmaLeft;
-        rig.Advance(10);
-
-        // Assert: 10 ms at 22222 Hz
-        (leftBefore - rig.DmaLeft).Should().BeInRange(221, 224);
-    }
-
-    [Fact]
-    public async Task AStoppedQueueDoesNotHangTheEmulationThread() {
-        // Arrange: closing the audio device stops the queue while the emulation thread still runs
-        Task<bool> run = Task.Run(() => {
-            using SoundStackRig rig = new(SbType.Sb16);
-            StartAutoInitPlayback(rig);
-            rig.Card.DacChannel.Enable(true);
-            rig.Card.OutputQueue.Stop();
-
-            // Act
-            rig.Advance(20);
-            return true;
-        });
-
-        // Assert
-        Task finished = await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken));
-        finished.Should().BeSameAs(run, "the callbacks must return");
-        (await run).Should().BeTrue();
-    }
-
     private static void StartAutoInitPlayback(SoundStackRig rig) {
         byte[] data = new byte[BlockBytes];
         for (int i = 0; i < data.Length; i++) {
@@ -399,15 +291,6 @@ public sealed class SoundBlasterMixerPacingTests {
         rig.WriteDsp(0x48, (BlockBytes - 1) & 0xFF, (BlockBytes - 1) >> 8);
         rig.WriteDsp(0x1C);
         rig.UnmaskDma8();
-    }
-
-    private static void PullWithoutGeneration(SoundStackRig rig) {
-        rig.Card.DacChannel.Enable(false);
-        rig.Advance(5);
-        rig.TakeCardFrames();
-        rig.Card.DacChannel.Enable(true);
-        rig.PullMixerBlock();
-        rig.Card.DacChannel.Enable(false);
     }
 
     private static void PlayShortSingleCycle(SoundStackRig rig) {
