@@ -6,6 +6,8 @@ using Microsoft.Extensions.Logging;
 /// Base class for emulated clock implementations, handling pause, resume, and dispose state.
 /// </summary>
 public abstract class ClockBase : IEmulatedClock {
+    private const double MultiplierRoundingTolerance = 1e-9;
+
     private volatile bool _isPaused;
     private volatile bool _isDisposed;
 
@@ -48,6 +50,15 @@ public abstract class ClockBase : IEmulatedClock {
     /// <see cref="EmulatedClock"/>, the CPU cycle count for <see cref="CyclesClock"/>.
     /// </summary>
     protected abstract double RawMs { get; }
+
+    /// <summary>
+    /// Whether <see cref="RawMs"/> is host time.
+    /// </summary>
+    protected virtual bool RawMsIsHostTime => false;
+
+    /// <inheritdoc/>
+    public bool FollowsHostTime =>
+        RawMsIsHostTime && Math.Abs(Volatile.Read(ref _state).Multiplier - 1) <= MultiplierRoundingTolerance;
 
     /// <inheritdoc/>
     public double ElapsedTimeMs => ElapsedTimeMsWithJitter(Volatile.Read(ref _state));

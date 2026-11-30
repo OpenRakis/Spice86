@@ -63,7 +63,8 @@ public partial class SoundBlaster {
     ///     <para>
     ///         The IRQ line is not touched: restore the interrupt controller's state for that. The host audio
     ///         output is left as it is: frames already queued for the mixer stay queued, and the mixer channel
-    ///         keeps its sample rate, volumes and filter.
+    ///         keeps its sample rate, volumes and filter. Only the output queue is started or stopped, to match the
+    ///         restored periodic generation.
     ///     </para>
     /// </remarks>
     /// <param name="state">State captured by <see cref="CaptureState" />.</param>
@@ -93,6 +94,7 @@ public partial class SoundBlaster {
         _framesAddedThisTick = state.FramesAddedThisTick;
         _lastDmaCallbackTime = state.LastDmaCallbackTimeMs + elapsedSinceCapture;
         RestoreEvents(state.Events);
+        UpdateOutputQueue();
     }
 
     private SoundBlasterDspState CaptureDspState() {

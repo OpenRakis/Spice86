@@ -1065,6 +1065,7 @@ public partial class SoundBlaster {
     private readonly IEmulatedClock _clock;
     private readonly DmaBus _dmaBus;
     private readonly RWQueue<AudioFrame> _outputQueue = new(4096);
+    private readonly Lock _outputQueueUpdateLock = new();
 
     /// <inheritdoc />
     public RWQueue<AudioFrame> OutputQueue => _outputQueue;
@@ -1085,6 +1086,13 @@ public partial class SoundBlaster {
     private float _frameCounter = 0.0f;
 
     private int _framesAddedThisTick = 0;
+
+    /// <summary>
+    /// Frames the newest mixer pull did not find in the output queue, until a periodic generation event takes
+    /// them. Always 0 after a pull on a clock that does not follow host time. The mixer thread writes it and the
+    /// emulation thread reads and clears it, each with one atomic exchange, so no thread waits for the other.
+    /// </summary>
+    private int _frameShortage;
 
     private TimingType _timingType = TimingType.None;
 
