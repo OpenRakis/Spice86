@@ -94,11 +94,13 @@ internal static class GeneratedProjectScaffolder {
     /// Builds the <c>Spice86.Generated.csproj</c> text using a <c>PackageReference</c> to the published
     /// <c>Spice86</c> NuGet package, pinned to the version of the running emulator. Used when generation does not
     /// run from the source tree (a published or NuGet-installed build), where no <c>Spice86.csproj</c> exists to
-    /// reference. Restoring requires that the matching <c>Spice86</c> package version is available on a feed.
+    /// reference. Restoring requires that the matching <c>Spice86</c> package version is available on a feed. The
+    /// version is exact: with a minimum version, NuGet would replace a missing development package such as
+    /// 16.1.0-f668c97 with 16.1.0, which sorts above it and can be older.
     /// </summary>
     /// <param name="spice86PackageVersion">Version of the running emulator, pinned as the package version.</param>
     public static string BuildCsProjWithPackageReference(string spice86PackageVersion) {
-        return BuildCsProj($"""<PackageReference Include="{Spice86PackageId}" Version="{spice86PackageVersion}" />""");
+        return BuildCsProj($"""<PackageReference Include="{Spice86PackageId}" Version="[{spice86PackageVersion}]" />""");
     }
 
     private static string BuildCsProj(string referenceItem) {

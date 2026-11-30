@@ -25,4 +25,11 @@ public class GeneratedProjectScaffolderTest {
 
         csProj.Should().Contain(OverflowChecksOff);
     }
+
+    [Fact]
+    public void PackageReferenceCsProjRequiresTheExactVersion() {
+        string csProj = GeneratedProjectScaffolder.BuildCsProjWithPackageReference("16.1.0-f668c97");
+
+        csProj.Should().Contain("""<PackageReference Include="Spice86" Version="[16.1.0-f668c97]" />""");
+    }
 }
