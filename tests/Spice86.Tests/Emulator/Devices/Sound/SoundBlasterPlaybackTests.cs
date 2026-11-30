@@ -17,6 +17,7 @@ using Xunit;
 public sealed class SoundBlasterPlaybackTests {
     private const byte TimeConstantFor10000Hz = 156;
     private const byte TimeConstantFor8000Hz = 131;
+    private const byte TimeConstantFor22222Hz = 211;
     private const byte InterruptStatusRegister = 0x82;
     private const byte Irq8BitStatus = 0x01;
     private const byte Irq16BitStatus = 0x02;
@@ -178,6 +179,50 @@ public sealed class SoundBlasterPlaybackTests {
         float loudest = block.Max(frame => Math.Abs(frame.Left));
         loudest.Should().BeGreaterThan(1000);
         Math.Abs(block[^1].Left).Should().BeLessThan(loudest / 100);
+    }
+
+    /// <summary>Known wrong behaviour. Reading 22Fh must also withdraw the request from the PIC, as reading
+    /// 22Eh does for the 8-bit IRQ. Today the request stays. When this is fixed, expect no request.</summary>
+    [Fact]
+    [Trait("KnownBug", "#2574")]
+    public void The16BitAcknowledgementLeavesTheRequestInThePic() {
+        // Arrange: 1000 signed mono samples at 10000 Hz
+        using SoundStackRig rig = new(SbType.Sb16);
+        rig.ProgramDma16(new short[1000]);
+        rig.WriteDsp(0x41, 0x27, 0x10, 0xB0, 0x10, 0xE7, 0x03);
+        rig.UnmaskDma16();
+        rig.AdvanceUntilIrq(200);
+
+        // Act
+        rig.Acknowledge16BitIrq();
+
+        // Assert
+        (rig.ReadMixer(InterruptStatusRegister) & Irq16BitStatus).Should().Be(0);
+        rig.IrqRequested.Should().BeTrue();
+    }
+
+    /// <summary>Known wrong behaviour. A restored playback must read DMA at the captured rate (22222 Hz, so
+    /// about 2222 bytes in 100 ms). Today it keeps the rate that the DSP reset set (22050 Hz). When this is
+    /// fixed, expect 2220 to 2224 bytes.</summary>
+    [Fact]
+    [Trait("KnownBug", "#2573")]
+    public void ARestoredPlaybackKeepsTheRateFromBeforeTheRestore() {
+        // Arrange
+        using SoundStackRig rig = new(SbType.Sb16);
+        rig.ProgramDma8(new byte[0x4000], autoInit: true);
+        rig.SetRate(TimeConstantFor22222Hz);
+        rig.WriteDsp(0x48, 0xFF, 0x3F, 0x1C);
+        rig.UnmaskDma8();
+        SoundBlasterState playing = rig.Card.CaptureState();
+        rig.ResetDsp();
+
+        // Act
+        rig.Card.RestoreState(playing);
+        uint leftBefore = rig.DmaLeft;
+        rig.Advance(100);
+
+        // Assert
+        (leftBefore - rig.DmaLeft).Should().BeInRange(2203, 2207);
     }
 
     private static int CountIrqs(SoundStackRig rig, int milliseconds) {
