@@ -335,7 +335,7 @@ Two artifacts are produced in the dump folder:
 
 - **spice86dumpCfgGeneratedOverrides.cs**: the generated overrides on their own (a `CfgGeneratedOverrideSupplier` plus a `CfgGeneratedOverrides : CSharpOverrideHelper` mapping every discovered function via `DefineFunction`).
 - **GeneratedProject/**: a self-contained, runnable project wrapping those overrides:
-  - `Spice86.Generated.csproj` references the Spice86 GUI project, so the build always matches the running emulator.
+  - `Spice86.Generated.csproj` references the Spice86 GUI project when Spice86 runs from its source tree, and otherwise the `Spice86` NuGet package with exactly the version of the running emulator. The packages of the development builds (for example `16.1.0-f668c97`) are on GitHub Packages. To restore them, add `https://nuget.pkg.github.com/OpenRakis/index.json` as a NuGet source, with a GitHub personal access token (classic) that has the `read:packages` scope (see [GitHub's instructions](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-nuget-registry)).
   - `Program.cs` forwards all your arguments to Spice86 and defaults in `--OverrideSupplierClassName`, `--UseCodeOverride true`, and the program's `--ExpectedChecksum` (so the overrides cannot run against a different binary).
   - `CfgGeneratedOverrides.cs` contains the generated overrides.
 

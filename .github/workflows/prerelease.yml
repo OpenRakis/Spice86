@@ -21,7 +21,7 @@ jobs:
         run: |
           BASE_VERSION=$(awk -F'[<>]' '/<Version>/{print $3; exit}' src/Directory.Build.props)
           COMMIT_SHA=$(git rev-parse --short HEAD)
-          echo "PRERELEASE_VERSION=${BASE_VERSION}-${COMMIT_SHA}" >> $GITHUB_ENV
+          echo "SPICE86_PRERELEASE_VERSION=${BASE_VERSION}-${COMMIT_SHA}" >> $GITHUB_ENV
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
@@ -66,11 +66,11 @@ jobs:
       # Semicolons are URL-encoded as %3B for compatibility.
       - name: Pack prerelease NuGet packages
         working-directory: ./src
-        run: dotnet pack Spice86.sln --configuration Release --include-symbols --include-source -p:PackageVersion=${PRERELEASE_VERSION} -p:SymbolPackageFormat=snupkg -p:NoWarn=1591%3BNU5104%3BNU1507
+        run: dotnet pack Spice86.sln --configuration Release --include-symbols --include-source -p:SymbolPackageFormat=snupkg -p:NoWarn=1591%3BNU5104%3BNU1507
 
       - name: Publish prerelease NuGet packages
         env:
-          PACKAGE_VERSION: ${{ env.PRERELEASE_VERSION }}
+          PACKAGE_VERSION: ${{ env.SPICE86_PRERELEASE_VERSION }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
