@@ -18,6 +18,8 @@
 	<!-- Nuget package info-->
 	<PropertyGroup>
 		<Version>16.1.0</Version>
+		<!-- Set by prerelease.yml, so that the builds have the version of the packages published with them. -->
+		<Version Condition="'$(PRERELEASE_VERSION)' != ''">$(PRERELEASE_VERSION)</Version>
 		<AssemblyVersion>16.1.0.0</AssemblyVersion>
 		<FileVersion>16.1.0.0</FileVersion>
 		<PackageReleaseNotes>
