@@ -54,8 +54,8 @@ internal static class BiosDeviceScenarioCatalog {
         [VgaScrollClearsFullRow(), VgaGraphicsScrollMovesRows(), EgaRilWriteRegister()];
 
     /// <summary>Sound programs: the two OPL timer/write-delay programs, the Sound Blaster DSP reset
-    /// delay and the MPU-401 command-port acknowledgement handshake, each run with the sound model the
-    /// original test exposed to the machine.</summary>
+    /// delay, the MPU-401 command-port acknowledgement handshake and the Sound Blaster port probe, each run
+    /// with its own sound model.</summary>
     public static IReadOnlyList<AsmScenario> SoundScenarios =>
         [.. OplScenarios, SoundBlasterResetDelay(), MidiAcknowledge(), .. SoundBlasterProbeScenarios];
 

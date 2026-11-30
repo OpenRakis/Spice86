@@ -22,6 +22,11 @@ public sealed class SoundBlasterPlaybackTests {
     private const byte Irq16BitStatus = 0x02;
     private const int WavHeaderBytes = 44;
     private const int GoldenSamplesPerCardFrame = 6;
+    private const int PlaybackTimeoutMs = 1000;
+
+    /// <summary>The test data is like itself at other positions, so wrong decoding also correlates well: 8-bit
+    /// data with swapped nibbles reaches 0.979, and 4-bit ADPCM without its reference byte reaches 0.984.</summary>
+    private const double MinimumCorrelation = 0.985;
 
     [Fact]
     public void SingleCycleRaisesOneIrqAtTheEndOfTheBlock() {
@@ -98,11 +103,14 @@ public sealed class SoundBlasterPlaybackTests {
         rig.UnmaskDma16();
         double irqMs = rig.AdvanceUntilIrq(200);
         byte status = rig.ReadMixer(InterruptStatusRegister);
+        rig.Acknowledge8BitIrq();
+        byte statusAfter8BitAcknowledge = rig.ReadMixer(InterruptStatusRegister);
         rig.Acknowledge16BitIrq();
 
         // Assert
         irqMs.Should().BeInRange(98, 103);
         (status & (Irq8BitStatus | Irq16BitStatus)).Should().Be(Irq16BitStatus);
+        (statusAfter8BitAcknowledge & Irq16BitStatus).Should().Be(Irq16BitStatus);
         (rig.ReadMixer(InterruptStatusRegister) & Irq16BitStatus).Should().Be(0);
     }
 
@@ -140,7 +148,7 @@ public sealed class SoundBlasterPlaybackTests {
         // Act
         rig.WriteDsp(command, 0xFF, 0x03);
         rig.UnmaskDma8();
-        while (!rig.IrqRequested && played.Count < 10000) {
+        for (int ms = 0; ms < PlaybackTimeoutMs && !rig.IrqRequested; ms++) {
             rig.Advance(1);
             played.AddRange(rig.TakeCardFrames().Select(frame => frame.Left));
         }
@@ -148,7 +156,7 @@ public sealed class SoundBlasterPlaybackTests {
         // Assert
         played.Should().HaveCountGreaterThanOrEqualTo(minimumFrames);
         float[] decoded = [.. played.Take(minimumFrames)];
-        BestCorrelation(decoded, LoadGolden(format)).Should().BeGreaterThan(0.9);
+        BestCorrelation(decoded, LoadGolden(format)).Should().BeGreaterThan(MinimumCorrelation);
     }
 
     /// <summary>Known wrong behaviour. When a pull finds too few frames, the sound must fade out slowly

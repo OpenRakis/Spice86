@@ -71,9 +71,9 @@ public sealed class MidiByteStreamTests {
     }
 
     /// <summary>Known wrong behaviour. A real-time byte does not change the message around it, so the note on
-    /// (0x403C90) must be played. Today the clock byte discards the note's status, the note is lost, and its
-    /// remaining byte plays the clock again. When this is fixed, replace this with an assertion that the
-    /// note is played.</summary>
+    /// (0x403C90) must be played after the clock (0xF8). Today the clock byte discards the note's status, the
+    /// note is lost, and its remaining byte plays the clock again. When this is fixed, expect 0xF8 and
+    /// 0x403C90.</summary>
     [Fact]
     [Trait("KnownBug", "#2566")]
     public void ARealTimeByteInsideAMessageLosesTheMessage() {
@@ -84,7 +84,7 @@ public sealed class MidiByteStreamTests {
         device.Send(0x90, 0x3C, 0xF8, 0x40);
 
         // Assert
-        device.ShortMessages.Should().NotContain(0x403C90u);
+        device.ShortMessages.Should().Equal(0xF8u, 0xF8u);
     }
 
     /// <summary>Known wrong behaviour. A real-time byte is not part of the system exclusive message around

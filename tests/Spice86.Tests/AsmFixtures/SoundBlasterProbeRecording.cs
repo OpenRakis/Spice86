@@ -11,6 +11,8 @@ internal sealed class SoundBlasterProbeRecording {
     private const byte CopyrightSection = 0x02;
     private const byte MixerSection = 0x04;
     private const byte PlaybackTicksSection = 0x06;
+    private const string SbPro1 = "sbpro1";
+    private const string SbPro2 = "sbpro2";
     private const string Sb16 = "sb16";
     private const byte StereoBit = 0x02;
     private const byte FilterOffBit = 0x20;
@@ -61,7 +63,7 @@ internal sealed class SoundBlasterProbeRecording {
                 case MixerSection:
                     WithoutOutputSelect(answers).Should().Equal(WithoutOutputSelect(stagingAnswers), because);
                     WithoutOutputSelect(answers).Should().Equal(WithoutOutputSelect(dosboxXAnswers), because);
-                    if (card is "sbpro1" or "sbpro2") {
+                    if (card is SbPro1 or SbPro2) {
                         CheckOutputSelect(card, answers);
                     } else if (card != Sb16) {
                         answers.Should().Equal(stagingAnswers, because);
@@ -90,7 +92,7 @@ internal sealed class SoundBlasterProbeRecording {
         (answers[StereoWriteIndex] & definedBits).Should().Be(StereoBit);
         // Known wrong (https://github.com/OpenRakis/Spice86/issues/2572): the Sound Blaster Pro 1 loses the filter
         // off bit. After the fix, expect FilterOffBit for both cards.
-        int expected = card == "sbpro1" ? 0 : FilterOffBit;
+        int expected = card == SbPro1 ? 0 : FilterOffBit;
         (answers[FilterOffWriteIndex] & definedBits).Should().Be(expected);
     }
 

@@ -36,11 +36,13 @@ public sealed class Mpu401PortTests : IDisposable {
     public Mpu401PortTests() {
         ILogger logger = Substitute.For<ILogger>();
         State state = new(CpuModel.INTEL_80386);
-        _ports = new IOPortDispatcher(new AddressReadWriteBreakpoints(), state, logger, false);
+        _ports = new IOPortDispatcher(new AddressReadWriteBreakpoints(), state, logger,
+            failOnUnhandledPort: false);
         _pauseHandler = new PauseHandler(logger);
         _mixer = new SoftwareMixer(AudioEngine.Dummy, _pauseHandler);
         Configuration configuration = new() { AudioEngine = AudioEngine.Dummy };
-        _midi = new Midi(configuration, _mixer, state, _ports, null, false, logger);
+        _midi = new Midi(configuration, _mixer, state, _ports, mt32RomsPath: null,
+            failOnUnhandledPort: false, logger);
     }
 
     public void Dispose() {
