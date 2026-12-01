@@ -54,12 +54,8 @@ public sealed class MidiByteStreamTests {
         device.ShortMessages.Should().Equal(0x403C90u);
     }
 
-    /// <summary>Known wrong behaviour. With running status, two more data bytes are a second note on
-    /// (0x413E90), so the messages must be 0x403C90 and 0x413E90. Today each of these data bytes plays the
-    /// first note again. Replace the expected messages when this is fixed.</summary>
     [Fact]
-    [Trait("KnownBug", "#2565")]
-    public void RunningStatusDataBytesRepeatThePreviousMessage() {
+    public void RunningStatusDataBytesFormASecondMessage() {
         // Arrange
         using RecordingMidiDevice device = new();
 
@@ -67,16 +63,11 @@ public sealed class MidiByteStreamTests {
         device.Send(0x90, 0x3C, 0x40, 0x3E, 0x41);
 
         // Assert
-        device.ShortMessages.Should().Equal(0x403C90u, 0x403C90u, 0x403C90u);
+        device.ShortMessages.Should().Equal(0x403C90u, 0x413E90u);
     }
 
-    /// <summary>Known wrong behaviour. A real-time byte does not change the message around it, so the note on
-    /// (0x403C90) must be played after the clock (0xF8). Today the clock byte discards the note's status, the
-    /// note is lost, and its remaining byte plays the clock again. When this is fixed, expect 0xF8 and
-    /// 0x403C90.</summary>
     [Fact]
-    [Trait("KnownBug", "#2566")]
-    public void ARealTimeByteInsideAMessageLosesTheMessage() {
+    public void ARealTimeByteInsideAMessageIsPlayedAloneAndKeepsTheMessage() {
         // Arrange
         using RecordingMidiDevice device = new();
 
@@ -84,15 +75,11 @@ public sealed class MidiByteStreamTests {
         device.Send(0x90, 0x3C, 0xF8, 0x40);
 
         // Assert
-        device.ShortMessages.Should().Equal(0xF8u, 0xF8u);
+        device.ShortMessages.Should().Equal(0xF8u, 0x403C90u);
     }
 
-    /// <summary>Known wrong behaviour. A real-time byte is not part of the system exclusive message around
-    /// it, so the message must be F0 41 10 F7. Today the byte is kept as its data. Replace the expected bytes
-    /// when this is fixed.</summary>
     [Fact]
-    [Trait("KnownBug", "#2566")]
-    public void ARealTimeByteInsideASysexBecomesItsData() {
+    public void ARealTimeByteInsideASysexIsPlayedAloneAndIsNotPartOfIt() {
         // Arrange
         using RecordingMidiDevice device = new();
 
@@ -100,7 +87,8 @@ public sealed class MidiByteStreamTests {
         device.Send(0xF0, 0x41, 0xF8, 0x10, 0xF7);
 
         // Assert
-        device.SysexMessages.Should().ContainSingle().Which.Should().Equal(0xF0, 0x41, 0xF8, 0x10, 0xF7);
+        device.ShortMessages.Should().Equal(0xF8u);
+        device.SysexMessages.Should().ContainSingle().Which.Should().Equal(0xF0, 0x41, 0x10, 0xF7);
     }
 
     private sealed class RecordingMidiDevice : MidiDevice {

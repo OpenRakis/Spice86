@@ -6,52 +6,109 @@ using System;
 /// The base class for all classes talking to an external MIDI device.
 /// </summary>
 public abstract class MidiDevice : IDisposable {
+    private const byte StatusBit = 0x80;
+    private const byte ProgramChange = 0xC0;
+    private const byte PitchBend = 0xE0;
+    private const byte SystemExclusive = 0xF0;
+    private const byte TimeCodeQuarterFrame = 0xF1;
+    private const byte SongPositionPointer = 0xF2;
+    private const byte SongSelect = 0xF3;
+    private const byte TuneRequest = 0xF6;
+    private const byte EndOfExclusive = 0xF7;
+    private const byte FirstRealTimeStatus = 0xF8;
+    private const byte NoStatus = 0;
+    private const int BitsPerByte = 8;
+
+    private byte _status = NoStatus;
+    private int _messageLength;
+    private int _messagePosition;
     private uint _currentMessage;
-    private uint _bytesReceived;
-    private uint _bytesExpected;
     private byte[] _currentSysex = new byte[128];
-    private int _sysexIndex = -1;
-    private static readonly uint[] MessageLength = { 3, 3, 3, 3, 2, 2, 3, 1 };
+    private int _sysexLength;
 
     /// <summary>
-    /// Sends a byte to the MIDI device.
+    /// Sends a byte to the MIDI device. A real-time byte is played at once and changes nothing else.
+    /// After a channel message, data bytes without a status byte reuse its status (running status).
+    /// A status byte other than a real-time byte ends a system exclusive message.
     /// </summary>
     /// <param name="value">The value to send.</param>
     public void SendByte(byte value) {
-        if (_sysexIndex == -1) {
-            if (value == 0xF0 && _bytesExpected == 0) {
-                _currentSysex[0] = 0xF0;
-                _sysexIndex = 1;
-                return;
-            } else if ((value & 0x80) != 0) {
-                _currentMessage = value;
-                _bytesReceived = 1;
-                _bytesExpected = MessageLength[(value & 0x70) >> 4];
-            } else {
-                if (_bytesReceived < _bytesExpected) {
-                    _currentMessage |= (uint)(value << (int)(_bytesReceived * 8u));
-                    _bytesReceived++;
-                }
-            }
-
-            if (_bytesReceived >= _bytesExpected) {
-                PlayShortMessage(_currentMessage);
-                _bytesReceived = 0;
-                _bytesExpected = 0;
-            }
-        } else {
-            if (_sysexIndex >= _currentSysex.Length) {
-                Array.Resize(ref _currentSysex, _currentSysex.Length * 2);
-            }
-
-            _currentSysex[_sysexIndex++] = value;
-
-            if (value == 0xF7) {
-                // do nothing for General MIDI
-                PlaySysex(_currentSysex.AsSpan(0, _sysexIndex));
-                _sysexIndex = -1;
-            }
+        if (value >= FirstRealTimeStatus) {
+            PlayShortMessage(value);
+            return;
         }
+
+        bool isStatus = (value & StatusBit) != 0;
+        if (_status == SystemExclusive) {
+            if (!isStatus) {
+                AppendToSysex(value);
+                return;
+            }
+            EndSysex();
+        }
+
+        if (isStatus) {
+            StartMessage(value);
+        }
+
+        if (_messageLength > 0) {
+            AppendToMessage(value);
+        }
+    }
+
+    private void StartMessage(byte status) {
+        _status = status;
+        _messageLength = GetMessageLength(status);
+        _messagePosition = 0;
+        _currentMessage = 0;
+        if (status == SystemExclusive) {
+            _sysexLength = 0;
+            AppendToSysex(status);
+        }
+    }
+
+    private void AppendToMessage(byte value) {
+        _currentMessage |= (uint)value << (_messagePosition * BitsPerByte);
+        _messagePosition++;
+        if (_messagePosition < _messageLength) {
+            return;
+        }
+
+        PlayShortMessage(_currentMessage);
+        if (_status < SystemExclusive) {
+            _currentMessage = _status;
+            _messagePosition = 1;
+        } else {
+            _status = NoStatus;
+            _messageLength = 0;
+        }
+    }
+
+    private void AppendToSysex(byte value) {
+        if (_sysexLength >= _currentSysex.Length) {
+            Array.Resize(ref _currentSysex, _currentSysex.Length * 2);
+        }
+        _currentSysex[_sysexLength++] = value;
+    }
+
+    private void EndSysex() {
+        AppendToSysex(EndOfExclusive);
+        PlaySysex(_currentSysex.AsSpan(0, _sysexLength));
+        _status = NoStatus;
+    }
+
+    /// <summary>
+    /// The length of a message, status byte included, or 0 for a status that does not start a short message.
+    /// </summary>
+    private static int GetMessageLength(byte status) {
+        return status switch {
+            >= ProgramChange and < PitchBend => 2,
+            < SystemExclusive => 3,
+            SongPositionPointer => 3,
+            TimeCodeQuarterFrame or SongSelect => 2,
+            TuneRequest => 1,
+            _ => 0
+        };
     }
 
     /// <inheritdoc/>

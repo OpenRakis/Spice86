@@ -151,10 +151,25 @@ public sealed class Midi : DefaultIOPortHandler, IDisposable {
             return;
         }
 
-        if (port == DataPort && _logger.IsEnabled(LogLevel.Trace)) {
+        if (port == DataPort) {
+            WriteData(value);
+        } else {
+            WriteCommand(value);
+        }
+    }
+
+    /// <summary>
+    /// Commands go to the command port only, so every byte on the data port is MIDI data.
+    /// </summary>
+    private void WriteData(byte value) {
+        if (_logger.IsEnabled(LogLevel.Trace)) {
             _logger.LogTrace("MIDI: DataPort write value=0x{Value:X2}", value);
         }
-        if (port == StatusPort && _logger.IsEnabled(LogLevel.Debug)) {
+        _midiMapper.SendByte(value);
+    }
+
+    private void WriteCommand(byte value) {
+        if (_logger.IsEnabled(LogLevel.Debug)) {
             _logger.LogDebug("MIDI: StatusPort write value=0x{Value:X2}", value);
         }
 
@@ -176,9 +191,7 @@ public sealed class Midi : DefaultIOPortHandler, IDisposable {
         // This game's MPU-401 driver expects a 0xFE acknowledgement after every byte it
         // transmits on the command port, including MIDI data bytes, and reads it from the
         // data port before sending the next byte.
-        if (port == StatusPort) {
-            _dataBytes.Enqueue(CommandAcknowledge);
-        }
+        _dataBytes.Enqueue(CommandAcknowledge);
     }
 
     private void Dispose(bool disposing) {
