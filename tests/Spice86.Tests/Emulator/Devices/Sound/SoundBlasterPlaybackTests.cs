@@ -164,13 +164,11 @@ public sealed class SoundBlasterPlaybackTests {
         SoundBlasterPlaybackRecording.ShouldMatch(played, format);
     }
 
-    /// <summary>Known wrong behaviour. When a pull finds too few frames, the sound must fade out slowly
-    /// from its last level to avoid a click, so the end of the block must still be loud. Today the missing
-    /// frames are zeros. When this is fixed, expect more than half of the level before the gap.</summary>
+    /// <summary>When a pull finds too few frames, the sound fades out slowly from its last level to avoid
+    /// a click, so the end of the block is still loud.</summary>
     [Theory]
     [MemberData(nameof(Clocks))]
-    [Trait("KnownBug", "#2570")]
-    public void AShortPullDropsToSilenceAtOnce(bool followsHostTime) {
+    public void AShortPullFadesOutFromTheLastLevel(bool followsHostTime) {
         // Arrange: a constant level, which fades by a small step per frame
         using SoundStackRig rig = new(SbType.Sb16, followsHostTime);
         rig.WriteDsp(0x10, 0xFF);
@@ -183,7 +181,7 @@ public sealed class SoundBlasterPlaybackTests {
         // Assert
         float loudest = block.Max(frame => Math.Abs(frame.Left));
         loudest.Should().BeGreaterThan(1000);
-        Math.Abs(block[^1].Left).Should().BeLessThan(loudest / 100);
+        Math.Abs(block[^1].Left).Should().BeGreaterThan(loudest / 2);
     }
 
     /// <summary>Known wrong behaviour. Reading 22Fh must also withdraw the request from the PIC, as reading
