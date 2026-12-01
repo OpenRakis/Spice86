@@ -11,6 +11,7 @@ using Spice86.Core.Emulator.Memory.ReaderWriter;
 using Spice86.Core.Emulator.OperatingSystem.Batch;
 using Spice86.Core.Emulator.OperatingSystem.Enums;
 using Spice86.Core.Emulator.OperatingSystem.Structures;
+using Spice86.Shared.Emulator.Memory;
 using Spice86.Shared.Interfaces;
 
 using System.IO;
@@ -114,7 +115,7 @@ internal class DosProgramLoader : DosFileLoader {
 
         // Root batch context: the pump resumes execution after the child terminates, so its return address is unused.
         return _processManager.LoadInitialProgram(programLaunchRequest.ProgramName, paramBlock,
-            programLaunchRequest.CommandTail, paramBlock.EnvironmentSegment, 0, 0);
+            programLaunchRequest.CommandTail, paramBlock.EnvironmentSegment, SegmentedAddress.ZERO);
     }
 
     protected virtual string? GetHostPathForLaunchedProgram(LaunchRequest launchRequest) {

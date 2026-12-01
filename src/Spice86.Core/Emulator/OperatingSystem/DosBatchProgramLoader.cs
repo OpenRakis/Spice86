@@ -8,6 +8,7 @@ using Spice86.Core.Emulator.InterruptHandlers.Dos;
 using Spice86.Core.Emulator.Memory;
 using Spice86.Core.Emulator.OperatingSystem.Batch;
 using Spice86.Core.Emulator.OperatingSystem.Structures;
+using Spice86.Shared.Emulator.Memory;
 
 internal sealed class DosBatchProgramLoader : DosProgramLoader {
     public DosBatchProgramLoader(ProgramLoadOptions options, IMemory memory,
@@ -23,13 +24,14 @@ internal sealed class DosBatchProgramLoader : DosProgramLoader {
         }
 
         if (launchRequest is InternalProgramLaunchRequest internalProgramLaunchRequest) {
-            return _processManager.LoadInitialProgramFromBytes(internalProgramLaunchRequest.ComProgramBytes);
+            return _processManager.LoadInitialProgramFromBytes(
+                internalProgramLaunchRequest.ComProgramBytes, SegmentedAddress.ZERO);
         }
 
         if (launchRequest is ProgramLaunchRequest programLaunchRequest) {
             // Root batch context: the pump resumes execution after the child terminates, so its return address is unused.
             return _processManager.LoadInitialProgram(programLaunchRequest.ProgramName, paramBlock,
-                programLaunchRequest.CommandTail, paramBlock.EnvironmentSegment, 0, 0);
+                programLaunchRequest.CommandTail, paramBlock.EnvironmentSegment, SegmentedAddress.ZERO);
         }
 
         return base.LoadLaunchRequest(launchRequest, paramBlock);
