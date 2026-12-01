@@ -2,6 +2,8 @@ namespace Spice86.Tests.AsmFixtures;
 
 using FluentAssertions;
 
+using Spice86.Core.Emulator.OperatingSystem;
+
 using Spice86.Shared.Emulator.Memory;
 
 using Spice86.Tests.Dos;
@@ -139,6 +141,8 @@ internal static class DosBatchScenarioCatalog {
         EchoSpacing("batch_echo_spacing_trailing_tight", "ECHO TEST>OUT.TXT  ", "TEST  \r\n"),
         EchoSpacing("batch_echo_spacing_trailing_spaced", "ECHO TEST > OUT.TXT ", "TEST  \r\n"),
         AppendRedirectionAppendsToFile(),
+        IfLineLaunchingProgramAppendsRedirectionOnce(),
+        InternalCommandsOnlyParseNoInstruction(),
         PipeTransfersStdoutToStdin("batch_pipe_spaces_around_bar", "CALL PROD.COM | CALL CONS.COM"),
         PipeTransfersStdoutToStdin("batch_pipe_tight_bar", "CALL PROD.COM|CALL CONS.COM"),
         PipeTransfersStdoutToStdin("batch_pipe_space_after_bar", "CALL PROD.COM| CALL CONS.COM"),
@@ -636,6 +640,31 @@ internal static class DosBatchScenarioCatalog {
             .ResourceCopy(ProgramDirectory, "stdout_writer_bb.com", "SECOND.COM")
             .StartBatch("CALL FIRST.COM > OUT.TXT\r\nCALL SECOND.COM >> OUT.TXT\r\n",
                 _ => run.TextFile("OUT.TXT").Should().Be("AABB")));
+    }
+
+    /// <summary>An IF line that launches a program appends its redirection exactly once: the appended redirection of
+    /// the IF parse and the inherited redirection of ApplyInheritedRedirection must not both write.</summary>
+    /// <returns>The scenario.</returns>
+    private static AsmScenario IfLineLaunchingProgramAppendsRedirectionOnce() {
+        return Scenario("batch_if_line_append_redirection_once", run => run
+            .Text("OUT.TXT", "FIRST\r\n")
+            .ResourceCopy(ProgramDirectory, "print_dollar_string.com", "PROG.COM")
+            .StartBatch("if not errorlevel 1 CALL PROG.COM >> OUT.TXT\r\n",
+                _ => run.TextFile("OUT.TXT").Should().Be("FIRST\r\nHello DOS",
+                    "the redirection of the IF line applies exactly once to the launched program")));
+    }
+
+    /// <summary>A batch file that only runs internal commands is finished by the DOS batch engine while the program loads, so the
+    /// emulation loop must not parse or execute anything at the root COMMAND.COM program area.</summary>
+    /// <returns>The scenario.</returns>
+    private static AsmScenario InternalCommandsOnlyParseNoInstruction() {
+        return Scenario("batch_internal_commands_only_parse_no_instruction", run => run
+            .StartBatch("VER > OUT.TXT\r\n",
+                _ => run.TextFile("OUT.TXT").Should().NotBeEmpty(
+                    "VER wrote its output through the redirection"))
+            .WithEngineAssertions((_, machine) => machine.CfgCpu.ExecutionContextManager.ExecutionContextEntryPoints.Keys
+                .Should().NotContain(new SegmentedAddress(DosProcessManager.CommandComSegment, 0x0100),
+                    "nothing runs, so the root COMMAND.COM program area must not become an entry point")));
     }
 
     /// <summary>A pipe transfers the standard output of the producer into the standard input of the

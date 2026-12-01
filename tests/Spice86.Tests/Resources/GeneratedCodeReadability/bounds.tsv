@@ -223,6 +223,8 @@ batch_if_errorlevel_equals_dispatches.ivt.spec	program	1	0	0	0	2	5	5	0	0	0	0	0	1
 batch_if_errorlevel_equals_dispatches.ivt.spec	support	0	0	0	0	13	0	0	5	10	6	0	0	146	1	-
 batch_if_exist_and_not_exist.ivt.spec	program	0	0	0	0	1	5	5	0	0	0	0	0	14	2	serviceCalls.Dos>=1
 batch_if_exist_and_not_exist.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	138	1	-
+batch_if_line_append_redirection_once.ivt.spec	program	1	0	0	0	1	2	2	0	0	0	0	0	14	1	serviceCalls.DosInt20>=1
+batch_if_line_append_redirection_once.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	144	1	-
 batch_if_not_errorlevel_skips.ivt.spec	program	1	0	0	0	2	5	5	0	0	0	0	0	19	4	serviceCalls.Dos>=1
 batch_if_not_errorlevel_skips.ivt.spec	support	0	0	0	0	13	0	0	5	10	6	0	0	146	1	-
 batch_if_not_string_comparison.ivt.spec	program	0	0	0	0	1	5	5	0	0	0	0	0	14	3	serviceCalls.Dos>=1
@@ -237,6 +239,8 @@ batch_imgmount_internal_precedence.ivt.spec	program	0	0	0	0	0	0	0	0	0	0	0	0	2	0	
 batch_imgmount_internal_precedence.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	105	0	-
 batch_input_redirection.ivt.spec	program	0	0	0	0	3	10	9	0	0	0	0	0	21	4	serviceCalls.Dos>=2
 batch_input_redirection.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	138	1	-
+batch_internal_commands_only_parse_no_instruction.ivt.spec	program	0	0	0	0	0	0	0	0	0	0	0	0	2	0	-
+batch_internal_commands_only_parse_no_instruction.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	105	0	-
 batch_invalid_redirect_bar_gt.ivt.spec	program	0	0	0	0	0	0	0	0	0	0	0	0	2	0	-
 batch_invalid_redirect_bar_gt.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	105	0	-
 batch_invalid_redirect_double_bar.ivt.spec	program	0	0	0	0	0	0	0	0	0	0	0	0	2	0	-
