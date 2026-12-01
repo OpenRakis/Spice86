@@ -96,6 +96,9 @@ internal sealed record AsmRunSettings {
     /// <summary>Instruction time scale in instructions per second, or null for the deterministic default.</summary>
     public long? InstructionTimeScale { get; init; }
 
+    /// <summary>Seed of the deterministic clock jitter, or null for no jitter.</summary>
+    public int? ClockJitterSeed { get; init; }
+
     /// <summary>Sound Blaster model the machine exposes.</summary>
     public SbType SbType { get; init; } = SbType.None;
 
@@ -119,6 +122,9 @@ internal sealed record AsmRunSettings {
 
     /// <summary>Key codes preloaded into the BIOS keyboard buffer before the program runs.</summary>
     public IReadOnlyList<ushort> PreloadedKeyCodes { get; init; } = [];
+
+    /// <summary>CPU cycle at which the run sleeps its emulation thread once in host time, or null for no sleep.</summary>
+    public long? EmulationSleepCycle { get; init; }
 
     /// <summary>Whether DOS upper memory blocks are enabled.</summary>
     public bool EnableUmb { get; init; } = true;

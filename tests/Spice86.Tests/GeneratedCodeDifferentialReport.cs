@@ -123,6 +123,33 @@ internal static class GeneratedCodeDifferentialReport {
         IReadOnlyList<(SegmentedAddress Address, int ArgumentBytes)> stackSpaceCallSites,
         IReadOnlyList<(SegmentedAddress Address, int Bytes)> droppedStackSlotSites,
         FinalStateComparison comparison) {
+        (List<string> differences, string line) = CompareFinalStates(goldenKey, policy, emulated, generated,
+            framelessServiceCallSites, stackSpaceCallSites, droppedStackSlotSites, comparison);
+        AppendLine(line);
+        differences.Should().BeEmpty("the generated run must end in the interpreted run's " +
+            "final state: {0}", line);
+        return line;
+    }
+
+    /// <summary>Computes the comparison of <paramref name="emulated"/> and <paramref name="generated"/>
+    /// without appending to the report and without failing. See <see cref="Check"/> for the exclusion
+    /// shapes and the comparison parameter.</summary>
+    /// <param name="goldenKey">Key of the fixture that produced both states.</param>
+    /// <param name="policy">The generation policy the comparison ran under.</param>
+    /// <param name="emulated">Final state of the interpreted run.</param>
+    /// <param name="generated">Final state of the generated run.</param>
+    /// <param name="framelessServiceCallSites">The generated program's
+    /// <c>FramelessServiceCallSites</c>.</param>
+    /// <param name="stackSpaceCallSites">The generated program's <c>StackSpaceCallSites</c>.</param>
+    /// <param name="droppedStackSlotSites">The generated program's <c>DroppedStackSlotSites</c>.</param>
+    /// <param name="comparison">How the comparison applies.</param>
+    /// <returns>The differing parts and the report line describing the comparison.</returns>
+    public static (List<string> Differences, string Line) CompareFinalStates(string goldenKey,
+        GenerationPolicy policy, AsmFinalState emulated,
+        AsmFinalState generated, IReadOnlySet<SegmentedAddress> framelessServiceCallSites,
+        IReadOnlyList<(SegmentedAddress Address, int ArgumentBytes)> stackSpaceCallSites,
+        IReadOnlyList<(SegmentedAddress Address, int Bytes)> droppedStackSlotSites,
+        FinalStateComparison comparison) {
         List<(int Start, int Length)> excluded = [];
         foreach ((SegmentedAddress address, SegmentedAddress stackPointer) in emulated.SoftwareInterrupts) {
             if (!framelessServiceCallSites.Contains(address) || stackPointer.Linear < 6
@@ -211,7 +238,11 @@ internal static class GeneratedCodeDifferentialReport {
             if (registers != "none") {
                 deviceDifferences.Add(registers);
             }
-            string states = DescribeDeviceStates(emulated, generated,
+            // A timing-dependent scenario's clock jitter state cannot be compared: the jitter draws
+            // follow the iteration counts the timing reason already covers, like the RAM does. Strict
+            // comparisons keep it, so two deterministic runs still have their jitter consumption checked.
+            string states = DescribeDeviceStates(
+                WithoutJitterState(emulated, comparison), WithoutJitterState(generated, comparison),
                 comparison.UncomparedParts.HasFlag(FinalStateParts.VideoMemory));
             if (states != "none") {
                 deviceDifferences.Add(states);
@@ -235,10 +266,7 @@ internal static class GeneratedCodeDifferentialReport {
             result = $"{comparison.TimingDependentReason} | {string.Join(" | ", differences)}";
         }
         string line = $"{goldenKey} | {policyField}{uncompared} | {result}";
-        AppendLine(line);
-        differences.Should().BeEmpty("the generated run must end in the interpreted run's " +
-            "final state: {0}", line);
-        return line;
+        return (differences, line);
     }
 
     private static string DescribeUncomparedParts(FinalStateParts parts) {
@@ -337,6 +365,13 @@ internal static class GeneratedCodeDifferentialReport {
         ("clock", state => state.Clock),
         ("dos-open-files", state => state.DosOpenFiles)
     ];
+
+    private static AsmFinalState WithoutJitterState(AsmFinalState state, FinalStateComparison comparison) {
+        if (comparison.TimingDependentReason is null || state.DeviceState?.Clock is not { } clock) {
+            return state;
+        }
+        return state with { DeviceState = state.DeviceState with { Clock = clock with { JitterState = null } } };
+    }
 
     private static string DescribeDeviceStates(AsmFinalState emulated, AsmFinalState generated, bool skipVideoMemory) {
         List<string> differences = [];

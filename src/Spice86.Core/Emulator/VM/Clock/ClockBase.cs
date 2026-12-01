@@ -63,6 +63,9 @@ public abstract class ClockBase : IEmulatedClock {
     /// <inheritdoc/>
     public double ElapsedTimeMs => ElapsedTimeMsWithJitter(Volatile.Read(ref _state));
 
+    /// <inheritdoc/>
+    public double ElapsedTimeMsWithoutJitter => ComputeMs(Volatile.Read(ref _state));
+
     private double ElapsedTimeMsWithJitter(ClockState state) {
         double value = ComputeMs(state);
         // A frozen clock reports a constant time, without jitter.

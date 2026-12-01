@@ -63,7 +63,7 @@ public sealed class Spice86Creator : IDisposable {
             settings.RecordedDataDirectory, settings.ReloadCfgGraph,
             settings.RenderingMode, settings.AsmHandlersSegment, settings.CpuModel,
             settings.EnableSpeculativeCfgExploration, TestClockStartTime,
-            settings.CheckBuild) {
+            settings.CheckBuild, clockJitterSeed: settings.ClockJitterSeed) {
         EnableUmb = settings.EnableUmb;
         HltStopsEmulation = settings.HltStopsEmulation;
         _settings = settings;
@@ -81,7 +81,7 @@ public sealed class Spice86Creator : IDisposable {
         bool failOnInvalidOpcode, string? recordedDataDirectory, bool reloadCfgGraph,
         RenderingMode renderingMode, ushort asmHandlersSegment, CpuModel? cpuModel,
         bool enableSpeculativeCfgExploration, DateTimeOffset? clockStartTime,
-        bool checkBuild, double timeMultiplier = 1) {
+        bool checkBuild, double timeMultiplier = 1, int? clockJitterSeed = null) {
         string executablePath = Path.IsPathRooted(binName) ? binName : $"Resources/cpuTests/{binName}.bin";
         if (overrideSupplierClassName != null && overrideSupplier != null) {
             throw new ArgumentException("Provide either an override supplier instance or an override supplier class name, not both.");
@@ -141,6 +141,7 @@ public sealed class Spice86Creator : IDisposable {
             RenderingMode = renderingMode,
             EnableSpeculativeCfgExploration = enableSpeculativeCfgExploration,
             ClockStartTime = clockStartTime,
+            ClockJitterSeed = clockJitterSeed,
             GeneratedCode = checkBuild ? "CheckBuild" : null,
         };
 
