@@ -77,12 +77,8 @@ public sealed class Mpu401PortTests : IDisposable {
         _midi.State.Should().Be(GeneralMidiState.UartMode);
     }
 
-    /// <summary>Known wrong behaviour. In UART mode, a byte on the data port is MIDI data, so FFh must be
-    /// sent on and the interface must stay in UART mode. Today it resets the interface. When this is fixed,
-    /// expect UartMode.</summary>
     [Fact]
-    [Trait("KnownBug", "#2567")]
-    public void AnFfByteOnTheDataPortResetsTheInterface() {
+    public void AnFfByteOnTheDataPortInUartModeIsMidiData() {
         // Arrange
         _ports.WriteByte(CommandPort, EnterUartMode);
 
@@ -90,15 +86,11 @@ public sealed class Mpu401PortTests : IDisposable {
         _ports.WriteByte(DataPort, Reset);
 
         // Assert
-        _midi.State.Should().Be(GeneralMidiState.NormalMode);
+        _midi.State.Should().Be(GeneralMidiState.UartMode);
     }
 
-    /// <summary>Known wrong behaviour. Commands go to port 331h only, so 3Fh on the data port must not
-    /// change the mode. Today it enters UART mode and is not sent on as MIDI data, which loses the notes and
-    /// values that are 3Fh. When this is fixed, expect NormalMode.</summary>
     [Fact]
-    [Trait("KnownBug", "#2567")]
-    public void A3FhByteOnTheDataPortEntersUartMode() {
+    public void A3FhByteOnTheDataPortDoesNotChangeTheMode() {
         // Arrange
         _ports.WriteByte(CommandPort, Reset);
 
@@ -106,6 +98,6 @@ public sealed class Mpu401PortTests : IDisposable {
         _ports.WriteByte(DataPort, EnterUartMode);
 
         // Assert
-        _midi.State.Should().Be(GeneralMidiState.UartMode);
+        _midi.State.Should().Be(GeneralMidiState.NormalMode);
     }
 }
