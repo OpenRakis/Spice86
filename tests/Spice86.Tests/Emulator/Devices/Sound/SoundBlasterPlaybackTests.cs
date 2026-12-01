@@ -4,8 +4,7 @@ using FluentAssertions;
 
 using Spice86.Audio.Common;
 using Spice86.Core.Emulator.Devices.Sound.Blaster;
-
-using System.Buffers.Binary;
+using Spice86.Tests.AsmFixtures;
 
 using Xunit;
 
@@ -23,30 +22,15 @@ public sealed class SoundBlasterPlaybackTests {
     private const byte InterruptStatusRegister = 0x82;
     private const byte Irq8BitStatus = 0x01;
     private const byte Irq16BitStatus = 0x02;
-    private const int WavHeaderBytes = 44;
-    private const int GoldenSamplesPerCardFrame = 6;
     private const int PlaybackTimeoutMs = 1000;
-
-    /// <summary>The test data is like itself at other positions, so wrong decoding also correlates well: 8-bit
-    /// data with swapped nibbles reaches 0.979, and 4-bit ADPCM without its reference byte reaches 0.984.</summary>
-    private const double MinimumCorrelation = 0.985;
 
     /// <summary>Whether the clock follows host time.</summary>
     public static TheoryData<bool> Clocks => [true, false];
 
-    /// <summary>Each format, with its DMA command and the frames that 1024 bytes decode to, on both clocks.</summary>
-    public static TheoryData<char, byte, int, bool> Formats {
-        get {
-            TheoryData<char, byte, int, bool> data = [];
-            foreach (bool followsHostTime in new[] { true, false }) {
-                data.Add('8', 0x14, 1024, followsHostTime);
-                data.Add('4', 0x75, 2046, followsHostTime);
-                data.Add('3', 0x77, 3069, followsHostTime);
-                data.Add('2', 0x17, 4092, followsHostTime);
-            }
-            return data;
-        }
-    }
+    /// <summary>Each format of sb_play.com, with its DMA command.</summary>
+    public static TheoryData<char, byte> Formats => new() {
+        { '8', 0x14 }, { '4', 0x75 }, { '3', 0x77 }, { '2', 0x17 }
+    };
 
     [Theory]
     [MemberData(nameof(Clocks))]
@@ -153,14 +137,14 @@ public sealed class SoundBlasterPlaybackTests {
         irqMs.Should().BeInRange(49, 52);
     }
 
-    /// <summary>The recordings are the audio that sb_play.com plays in DOSBox-X 2026.10.01, run as a black
-    /// box. The resamplers differ, so the test compares the shape of the sound and not its samples.</summary>
+    /// <summary>The sb_play scenarios of the ASM catalogue check the same playback on a clock that does not
+    /// follow host time. The catalogue cannot run on a clock that follows host time, so this test does the
+    /// program's work through the ports on that clock.</summary>
     [Theory]
     [MemberData(nameof(Formats))]
-    public void DecodedSamplesMatchTheRecording(char format, byte command, int minimumFrames,
-        bool followsHostTime) {
+    public void DecodedSamplesMatchTheRecordingOnTheHostTimeClock(char format, byte command) {
         // Arrange
-        using SoundStackRig rig = new(SbType.Sb16, followsHostTime);
+        using SoundStackRig rig = new(SbType.Sb16, followsHostTime: true);
         rig.EnableSpeaker();
         rig.Advance(200);
         rig.TakeCardFrames();
@@ -177,9 +161,7 @@ public sealed class SoundBlasterPlaybackTests {
         }
 
         // Assert
-        played.Should().HaveCountGreaterThanOrEqualTo(minimumFrames);
-        float[] decoded = [.. played.Take(minimumFrames)];
-        BestCorrelation(decoded, LoadGolden(format)).Should().BeGreaterThan(MinimumCorrelation);
+        SoundBlasterPlaybackRecording.ShouldMatch(played, format);
     }
 
     /// <summary>Known wrong behaviour. When a pull finds too few frames, the sound must fade out slowly
@@ -275,43 +257,5 @@ public sealed class SoundBlasterPlaybackTests {
             }
         }
         return data;
-    }
-
-    private static float[] LoadGolden(char format) {
-        byte[] wav = File.ReadAllBytes(Path.Join(AppContext.BaseDirectory, "Resources", "Sound", "Golden",
-            $"sb_play.{format}.dosbox-x.wav"));
-        float[] samples = new float[(wav.Length - WavHeaderBytes) / sizeof(short)];
-        for (int i = 0; i < samples.Length; i++) {
-            samples[i] = BinaryPrimitives.ReadInt16LittleEndian(wav.AsSpan(WavHeaderBytes + i * sizeof(short)));
-        }
-        return samples;
-    }
-
-    /// <summary>The highest correlation over all the positions of the sound in the recording.</summary>
-    private static double BestCorrelation(float[] decoded, float[] golden) {
-        double best = -1;
-        for (int lag = 0; lag + decoded.Length * GoldenSamplesPerCardFrame <= golden.Length; lag++) {
-            int start = lag;
-            float[] candidate = [.. Enumerable.Range(0, decoded.Length)
-                .Select(i => golden[start + i * GoldenSamplesPerCardFrame])];
-            best = Math.Max(best, Correlation(decoded, candidate));
-        }
-        return best;
-    }
-
-    private static double Correlation(float[] first, float[] second) {
-        double firstMean = first.Average();
-        double secondMean = second.Average();
-        double product = 0;
-        double firstPower = 0;
-        double secondPower = 0;
-        for (int i = 0; i < first.Length; i++) {
-            double a = first[i] - firstMean;
-            double b = second[i] - secondMean;
-            product += a * b;
-            firstPower += a * a;
-            secondPower += b * b;
-        }
-        return firstPower > 0 && secondPower > 0 ? product / Math.Sqrt(firstPower * secondPower) : 0;
     }
 }

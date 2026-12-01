@@ -25,6 +25,7 @@ internal static class BiosDeviceScenarioCatalog {
     private const string VgaSubDirectory = "VgaTests";
     private const string SoundSubDirectory = "Sound";
     private const string TestPortResultsObservation = "testPortResults";
+    private const string SoundBlasterPlaybackObservation = "soundBlasterPlayback";
     private const byte TestPortSuccess = 0x00;
     private const byte TestPortFailure = 0xFF;
     private const long RtcMaxCycles = 100000L;
@@ -54,10 +55,10 @@ internal static class BiosDeviceScenarioCatalog {
         [VgaScrollClearsFullRow(), VgaGraphicsScrollMovesRows(), EgaRilWriteRegister()];
 
     /// <summary>Sound programs: the two OPL timer/write-delay programs, the Sound Blaster DSP reset
-    /// delay, the MPU-401 command-port acknowledgement handshake and the Sound Blaster port probe, each run
-    /// with its own sound model.</summary>
-    public static IReadOnlyList<AsmScenario> SoundScenarios =>
-        [.. OplScenarios, SoundBlasterResetDelay(), MidiAcknowledge(), .. SoundBlasterProbeScenarios];
+    /// delay, the MPU-401 command-port acknowledgement handshake, the Sound Blaster port probe and the
+    /// Sound Blaster playback, each run with its own sound model.</summary>
+    public static IReadOnlyList<AsmScenario> SoundScenarios => [.. OplScenarios, SoundBlasterResetDelay(),
+        MidiAcknowledge(), .. SoundBlasterProbeScenarios, .. SoundBlasterPlaybackScenarios];
 
     /// <summary>The OPL timer/write-delay programs, run with OPL3 synthesis.</summary>
     public static IReadOnlyList<AsmScenario> OplScenarios => [OplWriteDelay(), OplReadDelay()];
@@ -72,6 +73,11 @@ internal static class BiosDeviceScenarioCatalog {
         SoundBlasterProbe("sbpro1", SbType.SBPro1), SoundBlasterProbe("sbpro2", SbType.SBPro2),
         SoundBlasterProbe("sb16", SbType.Sb16)
     ];
+
+    /// <summary>The playback program, once for each format. The oracle compares the block that the card
+    /// played with the DOSBox-X recording of the same binary and format.</summary>
+    public static IReadOnlyList<AsmScenario> SoundBlasterPlaybackScenarios =>
+        [.. SoundBlasterPlaybackRecording.FramesByFormat.Keys.Select(SoundBlasterPlayback)];
 
     /// <summary>Finds a BIOS, video or sound scenario by its stable identity.</summary>
     /// <param name="identity">Identity of the scenario.</param>
@@ -300,6 +306,34 @@ internal static class BiosDeviceScenarioCatalog {
             .WithTimingDependentState("the poll loops and the measured BIOS ticks depend on the cycles per loop iteration")
             .WithUncomparedParts(FinalStateParts.DeviceRegisters,
                 "the Sound Blaster's leftover fraction of a frame depends on how many 1 ms ticks the poll loops take");
+    }
+
+    private static AsmScenario SoundBlasterPlayback(char format) {
+        const string fileName = "sb_play.com";
+        string identity = $"sb_play_{format}";
+        return new AsmScenario(identity, scope => {
+            string directory = scope.CreateWorkingDirectory(identity);
+            AsmRunSettings settings = new() {
+                BinName = CopyResourceFile(SoundSubDirectory, fileName, directory),
+                ScenarioName = identity,
+                ExeArgs = format.ToString(),
+                MaxCycles = SoundProbeMaxCycles,
+                InstallInterruptVectors = true,
+                CDrive = directory,
+                SbType = SbType.Sb16,
+                ConfigureMachine = machine => scope.Register(SoundBlasterPlaybackObservation,
+                    new SoundBlasterPlaybackCapture(machine))
+            };
+            return new AsmFixture(settings, [], result => {
+                SoundBlasterPlaybackCapture capture =
+                    result.Observations.Get<SoundBlasterPlaybackCapture>(SoundBlasterPlaybackObservation);
+                capture.BlockEnded.Should().BeTrue("the card requests its IRQ at the end of the block");
+                SoundBlasterPlaybackRecording.ShouldMatch(capture.Played, format);
+            });
+        }, [$"{SoundSubDirectory}/{fileName}"])
+            .WithTimingDependentState("the timer interrupts land at other instructions of the poll loops, so the words they leave below the stack pointer differ")
+            .WithUncomparedParts(FinalStateParts.DeviceRegisters,
+                "the Sound Blaster's last DMA callback time depends on how many 1 ms ticks the poll loops take");
     }
 
     private static AsmScenario SoundProgram(string identity, string fileName, SbType sbType, OplMode oplMode,
