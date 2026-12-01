@@ -169,7 +169,7 @@ public class Spice86DependencyInjection : IDisposable {
         // Create folder for emulator state serialization / deserialization
         EmulatorStateSerializationFolderFactory emulatorStateSerializationFolderFactory = new(_loggerService);
         EmulatorStateSerializationFolder emulatorStateSerializationFolder =
-            emulatorStateSerializationFolderFactory.ComputeFolder(configuration.Exe, configuration.RecordedDataDirectory);
+            emulatorStateSerializationFolderFactory.ComputeFolder(configuration);
 
         IPauseHandler pauseHandler = new PauseHandler(loggerService);
 

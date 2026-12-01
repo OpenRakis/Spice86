@@ -55,7 +55,7 @@ Spice86 also dumps Ghidra-compatible symbols, so you can **optionally** load the
 | Command Line | Use `--RecordedDataDirectory` to specify the base dump location |
 | Default Location | Current directory if neither of the above is specified |
 
-**Note:** Regardless of the base directory setting, dumps are always placed in a subdirectory named with the program's SHA-256 hash. This ensures that multiple executables from the same game (e.g., SETUP.EXE, GAME.EXE) have isolated dump folders.
+**Note:** Regardless of the base directory setting, dumps are always placed in a subdirectory named with the SHA-256 hash of the program and its emulation options. This ensures that multiple executables from the same game (e.g., SETUP.EXE, GAME.EXE) and runs with different emulation options have isolated dump folders.
 
 The emulator dumps the following files:
 
