@@ -205,13 +205,11 @@ public sealed class SoundBlasterPlaybackTests {
         rig.IrqRequested.Should().BeTrue();
     }
 
-    /// <summary>Known wrong behaviour. A restored playback must read DMA at the captured rate (22222 Hz, so
-    /// about 2222 bytes in 100 ms). Today it keeps the rate that the DSP reset set (22050 Hz). When this is
-    /// fixed, expect 2220 to 2224 bytes.</summary>
+    /// <summary>A restored playback reads DMA at the captured rate (22222 Hz), not at the rate that a DSP reset
+    /// between capture and restore set (22050 Hz).</summary>
     [Theory]
     [MemberData(nameof(Clocks))]
-    [Trait("KnownBug", "#2573")]
-    public void ARestoredPlaybackKeepsTheRateFromBeforeTheRestore(bool followsHostTime) {
+    public void ARestoredPlaybackReadsDmaAtTheCapturedRate(bool followsHostTime) {
         // Arrange
         using SoundStackRig rig = new(SbType.Sb16, followsHostTime);
         rig.ProgramDma8(new byte[0x4000], autoInit: true);
@@ -227,7 +225,8 @@ public sealed class SoundBlasterPlaybackTests {
         rig.Advance(100);
 
         // Assert
-        (leftBefore - rig.DmaLeft).Should().BeInRange(2203, 2207);
+        rig.Card.DacChannel.SampleRate.Should().Be(22222);
+        (leftBefore - rig.DmaLeft).Should().BeInRange(2220, 2224);
     }
 
     private static int CountIrqs(SoundStackRig rig, int milliseconds) {

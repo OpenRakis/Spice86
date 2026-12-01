@@ -9,13 +9,14 @@ using System.Collections.Immutable;
 /// <remarks>
 ///     The IRQ line latched in the interrupt controller and the DMA channels' registers belong to those devices'
 ///     states. The host side of the audio output is not held: frames already queued for the mixer, the mixer
-///     channel's sample rate, volumes, filters and sleep state, and the measured direct DAC write rate.
+///     channel's volumes, filters and sleep state, and the measured direct DAC write rate.
 /// </remarks>
 /// <param name="Dsp">The DSP's command interface.</param>
 /// <param name="Dma">The DSP's DMA transfer.</param>
 /// <param name="Mixer">The mixer chip's registers.</param>
 /// <param name="Mode">What the DSP outputs.</param>
 /// <param name="FrequencyHz">Sample rate set by the time constant or sample rate commands.</param>
+/// <param name="ChannelSampleRateHz">Sample rate of the mixer channel, which also sets how fast the DSP reads DMA.</param>
 /// <param name="SpeakerEnabled">Whether the speaker is on.</param>
 /// <param name="PendingIrq8Bit">Whether an 8-bit IRQ waits for its acknowledge on the read status port.</param>
 /// <param name="PendingIrq16Bit">Whether a 16-bit IRQ waits for its acknowledge on port 0Fh.</param>
@@ -43,6 +44,7 @@ public sealed record SoundBlasterState(
     SoundBlasterMixerState Mixer,
     SoundBlaster.DspMode Mode,
     uint FrequencyHz,
+    int ChannelSampleRateHz,
     bool SpeakerEnabled,
     bool PendingIrq8Bit,
     bool PendingIrq16Bit,

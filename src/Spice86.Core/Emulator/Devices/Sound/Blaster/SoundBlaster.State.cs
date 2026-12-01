@@ -30,6 +30,7 @@ public partial class SoundBlaster {
             CaptureMixerState(),
             _sb.Mode,
             _sb.FreqHz,
+            _dacChannel.SampleRate,
             _sb.SpeakerEnabled,
             _sb.Irq.Pending8Bit,
             _sb.Irq.Pending16Bit,
@@ -63,7 +64,7 @@ public partial class SoundBlaster {
     ///     <para>
     ///         The IRQ line is not touched: restore the interrupt controller's state for that. The host audio
     ///         output is left as it is: frames already queued for the mixer stay queued, and the mixer channel
-    ///         keeps its sample rate, volumes and filter.
+    ///         keeps its volumes and filter.
     ///     </para>
     /// </remarks>
     /// <param name="state">State captured by <see cref="CaptureState" />.</param>
@@ -74,6 +75,7 @@ public partial class SoundBlaster {
         RestoreMixerState(state.Mixer);
         _sb.Mode = state.Mode;
         _sb.FreqHz = state.FrequencyHz;
+        SetChannelRateHz(state.ChannelSampleRateHz);
         _sb.SpeakerEnabled = state.SpeakerEnabled;
         _sb.Irq.Pending8Bit = state.PendingIrq8Bit;
         _sb.Irq.Pending16Bit = state.PendingIrq16Bit;
