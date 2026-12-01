@@ -91,6 +91,31 @@ public sealed class MidiByteStreamTests {
         device.SysexMessages.Should().ContainSingle().Which.Should().Equal(0xF0, 0x41, 0x10, 0xF7);
     }
 
+    [Fact]
+    public void AStatusByteInsideASysexEndsItAndStartsTheNextMessage() {
+        // Arrange
+        using RecordingMidiDevice device = new();
+
+        // Act
+        device.Send(0xF0, 0x41, 0x10, 0x90, 0x3C, 0x40);
+
+        // Assert
+        device.SysexMessages.Should().ContainSingle().Which.Should().Equal(0xF0, 0x41, 0x10, 0xF7);
+        device.ShortMessages.Should().Equal(0x403C90u);
+    }
+
+    [Fact]
+    public void ASystemCommonMessageEndsRunningStatus() {
+        // Arrange
+        using RecordingMidiDevice device = new();
+
+        // Act
+        device.Send(0x90, 0x3C, 0x40, 0xF6, 0x3E, 0x41);
+
+        // Assert
+        device.ShortMessages.Should().Equal(0x403C90u, 0xF6u);
+    }
+
     private sealed class RecordingMidiDevice : MidiDevice {
         public List<uint> ShortMessages { get; } = [];
         public List<byte[]> SysexMessages { get; } = [];

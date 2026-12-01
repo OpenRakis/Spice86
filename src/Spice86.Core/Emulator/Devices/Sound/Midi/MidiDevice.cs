@@ -27,9 +27,8 @@ public abstract class MidiDevice : IDisposable {
     private int _sysexLength;
 
     /// <summary>
-    /// Sends a byte to the MIDI device. A real-time byte is played at once and changes nothing else.
-    /// After a channel message, data bytes without a status byte reuse its status (running status).
-    /// A status byte other than a real-time byte ends a system exclusive message.
+    /// Sends one byte of the MIDI stream to the device, which plays each message when it is complete.
+    /// Real-time bytes play at once, and data bytes after a channel message reuse its status (running status).
     /// </summary>
     /// <param name="value">The value to send.</param>
     public void SendByte(byte value) {
