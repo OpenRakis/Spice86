@@ -1025,6 +1025,8 @@ set_handle_count_relocates_jft.a20.ivt.spec	program	0	0	0	2	5	7	7	6	22	21	4	0	67
 set_handle_count_relocates_jft.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	138	1	-
 set_handle_count_updates_psp.a20.ivt.spec	program	0	0	0	1	1	4	3	3	3	7	1	0	24	2	serviceCalls.Dos>=2
 set_handle_count_updates_psp.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	137	1	-
+shell_child_return_preserves_heap.ivt.spec	program	0	0	0	0	8	14	12	0	0	0	0	0	33	3	serviceCalls.Dos>=4
+shell_child_return_preserves_heap.ivt.spec	support	0	0	0	0	13	0	0	5	10	6	0	0	153	2	-
 shell_launches_external_program.ivt.spec	program	0	0	0	0	7	9	7	0	0	0	0	0	25	2	serviceCalls.Dos>=3
 shell_launches_external_program.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	145	2	-
 shell_missing_command_continues.ivt.spec	program	0	0	0	0	2	4	2	0	0	0	0	0	10	1	serviceCalls.Dos>=2
