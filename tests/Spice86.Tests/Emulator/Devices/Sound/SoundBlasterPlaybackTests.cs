@@ -207,8 +207,8 @@ public sealed class SoundBlasterPlaybackTests {
         rig.IrqRequested.Should().BeTrue();
     }
 
-    /// <summary>A restored playback reads DMA at the captured rate (22222 Hz), not at the rate that a DSP reset
-    /// between capture and restore set (22050 Hz).</summary>
+    /// <summary>A restored playback reads DMA at the captured rate (22222 Hz). The restore replaces the 22050 Hz
+    /// rate that a DSP reset between capture and restore set.</summary>
     [Theory]
     [MemberData(nameof(Clocks))]
     public void ARestoredPlaybackReadsDmaAtTheCapturedRate(bool followsHostTime) {
