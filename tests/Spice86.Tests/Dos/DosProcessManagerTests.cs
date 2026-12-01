@@ -413,6 +413,31 @@ public class DosProcessManagerTests {
     }
 
     [Fact]
+    public void ComImageThatCannotFit_DoesNotConsumeTheLargestFreeBlock() {
+        // Arrange
+        DosProcessManagerTestContext context = CreateContext();
+        context.ProcessManager.CreateRootCommandComPsp();
+        DosMemoryControlBlock largestFree = context.MemoryManager.FindLargestFree();
+        int paragraphsNeeded = largestFree.Size + 1;
+        int fileLength = (paragraphsNeeded - DosProgramSegmentPrefix.PspSizeInParagraphs)
+            * DosSysVars.ParagraphSizeInBytes;
+        context.ZDrive.AddFile("TOOBIG.COM", new byte[fileLength]);
+        ushort environmentSegment = GetRootPsp(context).EnvironmentTableSegment;
+
+        // Act
+        DosExecResult result = context.ProcessManager.LoadOrLoadAndExecute(
+            "Z:\\TOOBIG.COM", CreateParameterBlock(), string.Empty,
+            DosExecLoadType.LoadAndExecute, environmentSegment);
+
+        // Assert
+        result.Success.Should().BeFalse();
+        result.ErrorCode.Should().Be(DosErrorCode.InsufficientMemory);
+        DosMemoryControlBlock remainingFree = context.MemoryManager.FindLargestFree();
+        remainingFree.IsFree.Should().BeTrue();
+        remainingFree.Size.Should().Be(largestFree.Size);
+    }
+
+    [Fact]
     public void ExecLoadAndExecuteCom_RegistersDosProgramImage() {
         // Arrange
         DosProcessManagerTestContext context = CreateContext();
