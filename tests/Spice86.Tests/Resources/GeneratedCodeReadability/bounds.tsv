@@ -975,6 +975,24 @@ sameretloop.spec	program	0	0	0	0	2	3	3	0	0	0	0	0	20	0	-
 sameretloop.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	7	0	-
 save_restore_pairs.spec	program	0	0	0	0	21	10	10	29	29	61	0	0	157	11	-
 save_restore_pairs.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	8	0	-
+sb_play_2.ivt.sb16.spec	program	0	0	21	0	47	63	57	7	15	16	2	0	146	6	serviceCalls.Dos>=1
+sb_play_2.ivt.sb16.spec	support	0	0	0	0	9	3	3	5	10	6	0	0	149	1	serviceCalls.UserTimer>=1
+sb_play_3.ivt.sb16.spec	program	0	0	21	0	47	63	57	7	15	16	2	0	146	6	serviceCalls.Dos>=1
+sb_play_3.ivt.sb16.spec	support	0	0	0	0	9	3	3	5	10	6	0	0	149	1	serviceCalls.UserTimer>=1
+sb_play_4.ivt.sb16.spec	program	0	0	21	0	47	63	57	7	15	16	2	0	146	6	serviceCalls.Dos>=1
+sb_play_4.ivt.sb16.spec	support	0	0	0	0	9	3	3	5	10	6	0	0	149	1	serviceCalls.UserTimer>=1
+sb_play_8.ivt.sb16.spec	program	0	0	21	0	47	63	57	7	15	16	2	0	147	6	serviceCalls.Dos>=1
+sb_play_8.ivt.sb16.spec	support	0	0	0	0	9	3	3	5	10	6	0	0	149	1	serviceCalls.UserTimer>=1
+sb_probe_sb1.ivt.sb1.opl3.spec	program	0	0	35	0	182	267	103	31	61	69	8	0	374	27	StringServiceCalls>=1 serviceCalls.Dos>=4
+sb_probe_sb1.ivt.sb1.opl3.spec	support	0	0	0	0	9	3	3	5	10	6	0	0	162	1	serviceCalls.UserTimer>=1
+sb_probe_sb16.ivt.sb16.opl3.spec	program	0	0	35	0	182	267	103	31	61	69	8	0	374	27	StringServiceCalls>=1 serviceCalls.Dos>=4
+sb_probe_sb16.ivt.sb16.opl3.spec	support	0	0	0	0	9	3	3	5	10	6	0	0	162	1	serviceCalls.UserTimer>=1
+sb_probe_sb2.ivt.sb2.opl3.spec	program	0	0	35	0	182	267	103	31	61	69	8	0	374	27	StringServiceCalls>=1 serviceCalls.Dos>=4
+sb_probe_sb2.ivt.sb2.opl3.spec	support	0	0	0	0	9	3	3	5	10	6	0	0	162	1	serviceCalls.UserTimer>=1
+sb_probe_sbpro1.ivt.sbpro1.opl3.spec	program	0	0	35	0	182	267	103	31	61	69	8	0	374	27	StringServiceCalls>=1 serviceCalls.Dos>=4
+sb_probe_sbpro1.ivt.sbpro1.opl3.spec	support	0	0	0	0	9	3	3	5	10	6	0	0	162	1	serviceCalls.UserTimer>=1
+sb_probe_sbpro2.ivt.sbpro2.opl3.spec	program	0	0	35	0	182	267	103	31	61	69	8	0	374	27	StringServiceCalls>=1 serviceCalls.Dos>=4
+sb_probe_sbpro2.ivt.sbpro2.opl3.spec	support	0	0	0	0	9	3	3	5	10	6	0	0	162	1	serviceCalls.UserTimer>=1
 sb_reset_delay.a20.ivt.sbpro2.spec	program	0	0	4	3	26	34	28	4	15	12	5	0	85	2	serviceCalls.DosInt20>=1 serviceCalls.Video>=2
 sb_reset_delay.a20.ivt.sbpro2.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	123	1	-
 scroll_up_clears_full_row.ivt.spec	program	0	0	0	0	2	18	18	0	0	0	0	0	31	1	serviceCalls.Dos>=1 serviceCalls.Video>=8
