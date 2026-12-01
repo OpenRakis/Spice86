@@ -62,9 +62,10 @@ public partial class SoundBlaster {
     ///         channels' registers or request lines; restore the DMA controllers' state for those.
     ///     </para>
     ///     <para>
-    ///         The IRQ line is not touched: restore the interrupt controller's state for that. The host audio
-    ///         output is left as it is: frames already queued for the mixer stay queued, and the mixer channel
-    ///         keeps its volumes and filter.
+    ///         The IRQ line is not touched: restore the interrupt controller's state for that. The mixer channel
+    ///         takes the captured sample rate, and when that rate differs it sets up its filters and resampler again
+    ///         for it. The rest of the host audio output is left as it is: frames already queued for the mixer stay
+    ///         queued and play at the restored rate, and the mixer channel keeps its volumes and filter settings.
     ///     </para>
     /// </remarks>
     /// <param name="state">State captured by <see cref="CaptureState" />.</param>
