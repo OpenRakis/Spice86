@@ -53,11 +53,8 @@ internal sealed class SoundBlasterProbeRecording {
             switch (section) {
                 case CopyrightSection:
                     if (card == Sb16) {
-                        // Known wrong (https://github.com/OpenRakis/Spice86/issues/2569): the zero byte that
-                        // ends the string is missing. After the fix, compare with all of the bytes.
-                        dosboxXAnswers.Should().Equal(stagingAnswers);
-                        stagingAnswers[^1].Should().Be(0);
-                        answers.Should().Equal(stagingAnswers[..^1], because);
+                        answers.Should().Equal(stagingAnswers, because);
+                        answers.Should().Equal(dosboxXAnswers, because);
                     }
                     break;
                 case MixerSection:
