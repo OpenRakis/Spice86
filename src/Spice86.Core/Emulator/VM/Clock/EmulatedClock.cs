@@ -19,6 +19,9 @@ public class EmulatedClock : ClockBase {
     protected override double RawMs => _stopwatch.Elapsed.TotalMilliseconds;
 
     /// <inheritdoc/>
+    protected override bool RawMsIsHostTime => true;
+
+    /// <inheritdoc/>
     protected override void OnPauseCore() => _stopwatch.Stop();
 
     /// <inheritdoc/>

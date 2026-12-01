@@ -46,6 +46,12 @@ public interface IEmulatedClock : IStatefulDevice<EmulatedClockState>, IDisposab
     void SetCurrentDateTime(DateTimeOffset value);
 
     /// <summary>
+    /// Gets a value indicating whether emulated time advances at the speed of host time: the time source is
+    /// host time and the time multiplier is 1. The value can change at run time.
+    /// </summary>
+    bool FollowsHostTime { get; }
+
+    /// <summary>
     /// Gets a value indicating whether the clock is currently paused or has been disposed.
     /// Once <see cref="IDisposable.Dispose"/> is called this returns <see langword="true"/> permanently,
     /// even if <see cref="OnResume"/> is subsequently called.
