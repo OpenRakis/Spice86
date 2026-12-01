@@ -602,7 +602,7 @@ public sealed class SoftwareMixer : ISoundChannelCreator, IDisposable {
                 device.Channel.AddSamplesGeneric(framesReceived, floatArray.AsSpan(), isStereo: false);
             } else if (typeof(TItem) == typeof(AudioFrame)) {
                 AudioFrame[] frameArray = toMix as AudioFrame[] ?? [];
-                device.Channel.AddAudioFrames(frameArray.AsSpan());
+                device.Channel.AddAudioFrames(frameArray.AsSpan(0, framesReceived));
             }
         }
 
