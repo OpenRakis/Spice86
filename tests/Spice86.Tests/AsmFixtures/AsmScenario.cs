@@ -56,6 +56,20 @@ internal sealed class AsmScenario {
         return this;
     }
 
+    /// <summary>CPU cycle at which the host-independence check sleeps the emulation thread, or
+    /// <see langword="null"/> when the scenario has no such check. The delayed final state must equal
+    /// the plain final state of the same execution mode.</summary>
+    public long? EmulationSleepCycle { get; private set; }
+
+    /// <summary>Returns the same scenario marked for the host-independence check.</summary>
+    /// <param name="sleepAtCycle">CPU cycle both execution modes must reach.</param>
+    /// <returns>The scenario, with the host-independence check recorded.</returns>
+    public AsmScenario WithHostIndependenceCheck(long sleepAtCycle) {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sleepAtCycle);
+        EmulationSleepCycle = sleepAtCycle;
+        return this;
+    }
+
     /// <summary>Final-state parts the interpreted-vs-generated comparison leaves out for this
     /// scenario, or <see cref="FinalStateParts.None"/> when every part is compared.</summary>
     public FinalStateParts UncomparedParts { get; private set; } = FinalStateParts.None;
@@ -120,6 +134,7 @@ internal sealed class AsmScenario {
         return new AsmScenario(Identity, scope => rewriteOracle(_prepareFixture(scope)), ResourceDependencies) {
             PrimaryResourceFileName = PrimaryResourceFileName,
             TimingDependentReason = TimingDependentReason,
+            EmulationSleepCycle = EmulationSleepCycle,
             UncomparedParts = UncomparedParts,
             UncomparedPartsReason = UncomparedPartsReason,
             UncomparedRamRanges = UncomparedRamRanges,

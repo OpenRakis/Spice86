@@ -32,14 +32,19 @@ internal sealed class AsmFixture {
         _engineAssertions = engineAssertions;
     }
 
+    /// <summary>Returns a fixture with its settings rewritten, keeping its expected memory, oracle and engine checks.</summary>
+    /// <param name="rewrite">Rewrites the settings.</param>
+    /// <returns>The fixture with the rewritten settings.</returns>
+    public AsmFixture WithSettings(Func<AsmRunSettings, AsmRunSettings> rewrite) {
+        return new AsmFixture(rewrite(Settings), ExpectedMemory, AssertResult, _engineAssertions);
+    }
+
     /// <summary>Returns a fixture with the same settings, expected memory and oracle, run under a
     /// different generation policy.</summary>
     /// <param name="policy">The generation policy the generated run uses.</param>
     /// <returns>The fixture with the policy applied.</returns>
-    public AsmFixture WithGenerationPolicy(GenerationPolicy policy) {
-        return new AsmFixture(Settings with { GenerationPolicy = policy }, ExpectedMemory,
-            AssertResult, _engineAssertions);
-    }
+    public AsmFixture WithGenerationPolicy(GenerationPolicy policy) =>
+        WithSettings(settings => settings with { GenerationPolicy = policy });
 
     /// <summary>Returns a fixture with the same settings, expected memory and oracle, plus engine checks
     /// that every emulated run of it performs after the oracle.</summary>

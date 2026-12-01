@@ -667,7 +667,7 @@ public class Opl3Fm : DefaultIOPortHandler, IDisposable {
                 --framesRemaining;
             }
             // Update last rendered time to now using the atomic snapshot.
-            _lastRenderedMs = _clock.ElapsedTimeMs;
+            _lastRenderedMs = _clock.ElapsedTimeMsWithoutJitter;
         }
     }
 

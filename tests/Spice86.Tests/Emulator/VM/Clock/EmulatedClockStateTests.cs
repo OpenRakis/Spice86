@@ -139,6 +139,57 @@ public sealed class EmulatedClockStateTests {
         clock.ElapsedTimeMs.Should().Be((12345 + 7777 + 555555) * 1000.0 / CyclesPerSecond);
     }
 
+    [Fact]
+    public void ElapsedTimeMsWithoutJitterLeavesTheJitterGeneratorStateUntouched() {
+        // Arrange
+        State state = new(CpuModel.INTEL_80286) { Cycles = 12345 };
+        using CyclesClock clock = new(state, CyclesPerSecond, JitterSeed, StartTime, NullLogger.Instance);
+        ulong? jitterState = clock.CaptureState().JitterState;
+
+        // Act
+        for (int i = 0; i < 1000; i++) {
+            state.IncCycles();
+            _ = clock.ElapsedTimeMsWithoutJitter;
+        }
+
+        // Assert
+        clock.CaptureState().JitterState.Should().Be(jitterState);
+    }
+
+    [Fact]
+    public void ElapsedTimeMsAdvancesTheJitterGeneratorState() {
+        // Arrange
+        State state = new(CpuModel.INTEL_80286) { Cycles = 12345 };
+        using CyclesClock clock = new(state, CyclesPerSecond, JitterSeed, StartTime, NullLogger.Instance);
+        ulong? jitterState = clock.CaptureState().JitterState;
+
+        // Act
+        _ = clock.ElapsedTimeMs;
+
+        // Assert
+        clock.CaptureState().JitterState.Should().NotBe(jitterState);
+    }
+
+    [Fact]
+    public void DifferentJitterSeedsCaptureADifferentJitterStateAfterTheSameReads() {
+        // Arrange: two identical clocks, differing only in the jitter seed, advanced by the same cycles
+        State stateA = new(CpuModel.INTEL_80286) { Cycles = 12345 };
+        State stateB = new(CpuModel.INTEL_80286) { Cycles = 12345 };
+        using CyclesClock clockA = new(stateA, CyclesPerSecond, 12345, StartTime, NullLogger.Instance);
+        using CyclesClock clockB = new(stateB, CyclesPerSecond, 54321, StartTime, NullLogger.Instance);
+
+        // Act: the same reads of ElapsedTimeMs consume each clock's own jitter sequence
+        for (int i = 0; i < 100; i++) {
+            stateA.IncCycles();
+            stateB.IncCycles();
+            _ = clockA.ElapsedTimeMs;
+            _ = clockB.ElapsedTimeMs;
+        }
+
+        // Assert: the jitter seed must decide the clock state a capture leaves behind
+        clockB.CaptureState().JitterState.Should().NotBe(clockA.CaptureState().JitterState);
+    }
+
     private static double ElapsedWithoutJitter(State state) => (double)state.Cycles * 1000 / CyclesPerSecond;
 
     private static List<DateTimeOffset> ReadDates(CyclesClock clock, State state) {

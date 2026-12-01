@@ -17,6 +17,12 @@ public interface IEmulatedClock : IStatefulDevice<EmulatedClockState>, IDisposab
     double ElapsedTimeMs { get; }
 
     /// <summary>
+    /// Gets the elapsed time in milliseconds since the clock started, without jitter. This read has no side
+    /// effect and is safe to use from any thread.
+    /// </summary>
+    double ElapsedTimeMsWithoutJitter { get; }
+
+    /// <summary>
     /// Gets the configured start date, or the date the program last set. <see cref="CurrentDateTime"/>
     /// counts from it; <see cref="SetCurrentDateTime"/> replaces it.
     /// </summary>

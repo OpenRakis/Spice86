@@ -153,6 +153,10 @@ internal static class AsmFixtureRunner {
             MountConfiguredImages(settings, run.Machine);
             PreloadKeys(settings, run.Machine);
             RegisterKeyInjections(settings, run);
+            bool emulationSlept = false;
+            if (settings.EmulationSleepCycle is { } sleepCycle) {
+                RegisterEmulationSleep(run, sleepCycle, () => emulationSlept = true);
+            }
             // Captured here, after the machine is fully built and its program is loaded but before the
             // program executes anything, so the emulator code it records cannot be the program's own.
             scope.Register(AsmRunScope.EmulatorCodeInventoryObservation, EmulatorCodeInventory.Capture(run.Machine));
@@ -166,6 +170,10 @@ internal static class AsmFixtureRunner {
             scope.Register(AsmRunScope.DriveFilesObservation, driveFiles);
             beforeProgram(run);
             run.DependencyInjection.ProgramExecutor.Run();
+            if (settings.EmulationSleepCycle is { } cycle && !emulationSlept) {
+                throw new Xunit.Sdk.XunitException(
+                    $"emulation sleep at cycle {cycle} never ran; lower the sleep cycle");
+            }
             scope.CollectObservations(run.Machine);
         } finally {
             UnmountConfiguredImages(settings, run.Machine);
@@ -203,6 +211,15 @@ internal static class AsmFixtureRunner {
                 new AddressBreakPoint(BreakPointType.CPU_CYCLES, injection.CycleCount,
                     (_, _) => injection.InjectKeys(headlessGui), isRemovedOnTrigger: true), true);
         }
+    }
+
+    private static void RegisterEmulationSleep(AsmFixtureRun run, long cycle, Action onSleep) {
+        run.Machine.EmulatorBreakpointsManager.ToggleBreakPoint(
+            new AddressBreakPoint(BreakPointType.CPU_CYCLES, cycle,
+                (_, _) => {
+                    onSleep();
+                    Thread.Sleep(150);
+                }, isRemovedOnTrigger: true), true);
     }
 
     private static void PreloadKeys(AsmRunSettings settings, Machine machine) {

@@ -24,6 +24,9 @@ using System.Runtime.CompilerServices;
 using Xunit;
 
 internal sealed class GeneratedCodeMachineTestRunner {
+    private sealed record GeneratedExecution(Func<AsmRunScope> Prepare, FinalStateComparison Comparison,
+        Func<AsmRunScope>? PrepareEmulationDelayed = null);
+
     /// <summary>
     /// Generates C# for one fixture, compiles it, re-runs the fixture as an override run and compares the
     /// generated source with its golden.
@@ -58,8 +61,8 @@ internal sealed class GeneratedCodeMachineTestRunner {
             executionScopes.Add(new AsmRunScope(execution));
         }
         return TestGeneratedCodeCore(discoveryScope,
-            executionScopes.Scopes.Select<AsmRunScope, (Func<AsmRunScope> Prepare, FinalStateComparison Comparison)>(
-                scope => (() => scope, FinalStateComparison.Strict)).ToList(), interpretedStates, []);
+            executionScopes.Scopes.Select(scope =>
+                new GeneratedExecution(() => scope, FinalStateComparison.Strict)).ToList(), interpretedStates, []);
     }
 
     /// <summary>
@@ -91,7 +94,7 @@ internal sealed class GeneratedCodeMachineTestRunner {
         using AsmRunScope discoveryScope = discovery.Prepare();
         AsmRunSettings discoverySettings = discoveryScope.Fixture.Settings;
         List<(AsmRunSettings Settings, AsmFinalState State)> interpretedStates = new();
-        List<(Func<AsmRunScope> Prepare, FinalStateComparison Comparison)> executionEntries = new();
+        List<GeneratedExecution> executionEntries = new();
         foreach (AsmScenario execution in executions) {
             string baselineKey = discoveryScope.RunKey;
             if (!IsSameVariantAsDiscovery(execution, discoverySettings)) {
@@ -103,7 +106,15 @@ internal sealed class GeneratedCodeMachineTestRunner {
             if (TestJitSettings.CompiledRun) {
                 RunEmulatedAndCheckMachineGoldens(execution, JitMode.CompiledOnly);
             }
-            executionEntries.Add((() => execution.Prepare(baselineKey), FinalStateComparison.Of(execution)));
+            Func<AsmRunScope>? prepareEmulationDelayed = null;
+            if (execution.EmulationSleepCycle is { } emulationSleepCycle) {
+                prepareEmulationDelayed = () => execution
+                    .WithOracle(fixture => fixture.WithSettings(settings =>
+                        settings with { EmulationSleepCycle = emulationSleepCycle }))
+                    .Prepare(baselineKey);
+            }
+            executionEntries.Add(new GeneratedExecution(() => execution.Prepare(baselineKey),
+                FinalStateComparison.Of(execution), prepareEmulationDelayed));
         }
         return TestGeneratedCodeCore(discoveryScope, executionEntries, interpretedStates,
             discovery.GeneratedCodeChecks);
@@ -149,12 +160,12 @@ internal sealed class GeneratedCodeMachineTestRunner {
                 AsmFinalState.Capture(run, execution.Fixture.Settings)));
         }
         return TestGeneratedCodeCore(discovery,
-            executions.Select<AsmRunScope, (Func<AsmRunScope> Prepare, FinalStateComparison Comparison)>(
-                scope => (() => scope, FinalStateComparison.Strict)).ToList(), interpretedStates, []);
+            executions.Select(scope =>
+                new GeneratedExecution(() => scope, FinalStateComparison.Strict)).ToList(), interpretedStates, []);
     }
 
     private GeneratedCSharpProgram TestGeneratedCodeCore(AsmRunScope discovery,
-        IReadOnlyList<(Func<AsmRunScope> Prepare, FinalStateComparison Comparison)> executions,
+        IReadOnlyList<GeneratedExecution> executions,
         IReadOnlyList<(AsmRunSettings Settings, AsmFinalState State)> interpretedStates,
         IReadOnlyList<GeneratedCodeCheck> checks) {
         string goldenKey = GoldenKey(discovery.Fixture.Settings);
@@ -164,7 +175,7 @@ internal sealed class GeneratedCodeMachineTestRunner {
     }
 
     private GeneratedCSharpProgram GenerateCompileAndRun(AsmRunScope discovery,
-        IReadOnlyList<(Func<AsmRunScope> Prepare, FinalStateComparison Comparison)> executions,
+        IReadOnlyList<GeneratedExecution> executions,
         IReadOnlyList<(AsmRunSettings Settings, AsmFinalState State)> interpretedStates) {
         AsmRunSettings discoverySettings = discovery.Fixture.Settings;
         string goldenKey = GoldenKey(discoverySettings);
@@ -201,28 +212,49 @@ internal sealed class GeneratedCodeMachineTestRunner {
     /// timing-dependent still run and check their oracle; their RAM and extended differential is
     /// recorded as timing-dependent while every compared part is still checked.</summary>
     private static void RunExecutions(
-        IReadOnlyList<(Func<AsmRunScope> Prepare, FinalStateComparison Comparison)> executions,
+        IReadOnlyList<GeneratedExecution> executions,
         IOverrideSupplier supplier, AsmRunSettings discoverySettings, string goldenKey,
         AsmFinalState discoveryFinalState,
         IReadOnlyList<(AsmRunSettings Settings, AsmFinalState State)> interpretedStates,
         IReadOnlySet<SegmentedAddress> framelessServiceCallSites,
         IReadOnlyList<(SegmentedAddress Address, int ArgumentBytes)> stackSpaceCallSites,
         IReadOnlyList<(SegmentedAddress Address, int Bytes)> droppedStackSlotSites) {
-        foreach ((Func<AsmRunScope> prepare, FinalStateComparison comparison) in executions) {
-            using AsmRunScope execution = prepare();
-            string executionKey = GoldenKey(execution.Fixture.Settings);
-            if (executionKey != goldenKey) {
-                throw new ArgumentException(
-                    $"Discovery golden key '{goldenKey}' differs from execution golden key '{executionKey}'.");
+        foreach (GeneratedExecution executionEntry in executions) {
+            AsmFinalState baseline;
+            AsmFinalState generated;
+            using (AsmRunScope execution = executionEntry.Prepare()) {
+                string executionKey = GoldenKey(execution.Fixture.Settings);
+                if (executionKey != goldenKey) {
+                    throw new ArgumentException(
+                        $"Discovery golden key '{goldenKey}' differs from execution golden key '{executionKey}'.");
+                }
+                using AsmFixtureRun run = AsmFixtureRunner.RunWithOverride(execution, supplier);
+                baseline = InterpretedBaseline(execution.Fixture.Settings, discoverySettings,
+                    discoveryFinalState, interpretedStates);
+                generated = AsmFinalState.Capture(run, execution.Fixture.Settings);
+                GeneratedCodeDifferentialReport.Check(goldenKey,
+                    execution.Fixture.Settings.GenerationPolicy, baseline, generated, framelessServiceCallSites,
+                    stackSpaceCallSites, droppedStackSlotSites, executionEntry.Comparison);
             }
-            using AsmFixtureRun run = AsmFixtureRunner.RunWithOverride(execution, supplier);
-            AsmFinalState baseline = InterpretedBaseline(execution.Fixture.Settings, discoverySettings,
-                discoveryFinalState, interpretedStates);
-            GeneratedCodeDifferentialReport.Check(goldenKey,
-                execution.Fixture.Settings.GenerationPolicy, baseline,
-                AsmFinalState.Capture(run, execution.Fixture.Settings), framelessServiceCallSites,
-                stackSpaceCallSites, droppedStackSlotSites, comparison);
+            if (executionEntry.PrepareEmulationDelayed is { } prepareEmulationDelayed) {
+                CheckHostIndependence("interpreted", goldenKey, baseline, prepareEmulationDelayed,
+                    scope => AsmFixtureRunner.RunEmulated(scope, JitMode.InterpretedOnly));
+                CheckHostIndependence("generated", goldenKey, generated, prepareEmulationDelayed,
+                    scope => AsmFixtureRunner.RunWithOverride(scope, supplier));
+            }
         }
+    }
+
+    private static void CheckHostIndependence(string mode, string goldenKey, AsmFinalState plain,
+        Func<AsmRunScope> prepareEmulationDelayed, Func<AsmRunScope, AsmFixtureRun> runDelayed) {
+        using AsmRunScope scope = prepareEmulationDelayed();
+        using AsmFixtureRun run = runDelayed(scope);
+        AsmFinalState delayed = AsmFinalState.Capture(run, scope.Fixture.Settings);
+        (List<string> differences, string line) = GeneratedCodeDifferentialReport.CompareFinalStates(
+            goldenKey, GenerationPolicy.Strict, plain, delayed, new HashSet<SegmentedAddress>(), [], [],
+            FinalStateComparison.Strict);
+        differences.Should().BeEmpty(
+            "a host delay of the emulation thread must not change the {0} final state: {1}", mode, line);
     }
 
     /// <summary>The interpreted final state of <paramref name="execution"/>'s own scenario variant.</summary>
