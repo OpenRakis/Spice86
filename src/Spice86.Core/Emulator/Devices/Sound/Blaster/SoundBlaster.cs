@@ -1445,6 +1445,7 @@ public partial class SoundBlaster : DefaultIOPortHandler, IRequestInterrupt, IBl
                     foreach (char c in copyright) {
                         DspAddData((byte)c);
                     }
+                    DspAddData(0);
                 }
                 break;
 
