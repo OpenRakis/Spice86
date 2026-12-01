@@ -833,6 +833,21 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
     /// <param name="launchRequest">The launch request to load.</param>
     /// <returns>EXEC result metadata indicating success, failure code, and entry register values.</returns>
     internal DosExecResult LoadBatchLaunchRequest(LaunchRequest launchRequest) {
+        ushort parentSP = _state.SP;
+        if (_sda.CurrentProgramSegmentPrefix != CommandComSegment && launchRequest is not BootLaunchRequest) {
+            // Managed shell callbacks have no INT frame for the child's terminating IRET to consume.
+            _stack.PushInterruptFrame(new SegmentedAddress(
+                _sda.CurrentProgramSegmentPrefix, InternalPrograms.StubReturnOffset));
+        }
+
+        DosExecResult result = LoadBatchLaunchRequestInternal(launchRequest);
+        if (!result.Success) {
+            _state.SP = parentSP;
+        }
+        return result;
+    }
+
+    private DosExecResult LoadBatchLaunchRequestInternal(LaunchRequest launchRequest) {
         if (launchRequest is BootLaunchRequest bootLaunchRequest) {
             return LoadInitialBootProgram(bootLaunchRequest.DriveLetter);
         }

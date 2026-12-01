@@ -295,6 +295,7 @@ internal static class DosBatchScenarioCatalog {
         PauseWithPreloadedKeyContinues(),
         ShellRunsEchoCommand(),
         ShellLaunchesExternalProgram(),
+        ShellChildReturnPreservesHeap(),
         ShellMissingCommandDoesNotBreakBatch()
     ];
 
@@ -2245,6 +2246,15 @@ internal static class DosBatchScenarioCatalog {
             .ResourceCopy(ProgramDirectory, "video_writer_c_0.com", "WRITER.COM")
             .StartBatch("Z:\\COMMAND.COM /C WRITER.COM\r\n",
                 result => Cell(result, 0).Should().Be('C')));
+    }
+
+    private static AsmScenario ShellChildReturnPreservesHeap() {
+        return Scenario("shell_child_return_preserves_heap", run => run
+            .ResourceCopy(ProgramDirectory, "video_writer_c_0.com", "WRITER.COM")
+            .ResourceCopy(ProgramDirectory, "video_writer_y_0.com", "NEXT.COM")
+            .StartBatch("Z:\\COMMAND.COM /C WRITER.COM\r\nNEXT.COM\r\n",
+                result => Cell(result, 0).Should().Be('Y',
+                    "returning from the first shell child must preserve memory for the next launch")));
     }
 
     /// <summary>A command the managed shell cannot resolve does not stop the surrounding batch.</summary>
