@@ -226,6 +226,32 @@ public sealed class SoundBlasterMixerPacingTests {
         rig.TakeCardFrames().Should().NotBeEmpty();
     }
 
+    /// <summary>When the clock follows host time, a direct DAC write that wakes the sleeping channel starts the
+    /// rate measurement over, and a long pause without a sleep keeps it. The program plays at 8000 Hz, pauses,
+    /// then plays at 5000 Hz: a measurement that starts over begins at 5000 Hz, sees no change and keeps the
+    /// channel at 8000 Hz. Other clocks start over after 500 ms of emulated idle time instead, see
+    /// <see cref="SoundBlasterDirectDacSleepTests"/>.</summary>
+    [Theory]
+    [InlineData(true, 200, 8000)]
+    [InlineData(false, 600, 5000)]
+    public void ADirectDacWriteThatWakesTheChannelStartsTheRateMeasurementOver(bool sleeps, int pauseMs,
+        int expectedRateHz) {
+        // Arrange
+        using SoundStackRig rig = new(SbType.Sb16);
+        PlayDirectDac(rig, samples: 40, rateHz: 8000);
+        rig.Advance(pauseMs);
+        rig.TakeCardFrames();
+        if (sleeps) {
+            rig.Card.DacChannel.Enable(false);
+        }
+
+        // Act
+        PlayDirectDac(rig, samples: 40, rateHz: 5000);
+
+        // Assert
+        rig.Card.DacChannel.SampleRate.Should().Be(expectedRateHz);
+    }
+
     /// <summary>When the clock follows host time, a mute in the UI or a mixer sleep during playback stops the
     /// card's callbacks, and with them the program's DMA. Other clocks keep DMA going, see
     /// <see cref="TheMixerDoesNotChangeDmaWhenTheClockDoesNotFollowHostTime"/>.</summary>
@@ -291,6 +317,15 @@ public sealed class SoundBlasterMixerPacingTests {
         rig.WriteDsp(0x48, (BlockBytes - 1) & 0xFF, (BlockBytes - 1) >> 8);
         rig.WriteDsp(0x1C);
         rig.UnmaskDma8();
+    }
+
+    private static void PlayDirectDac(SoundStackRig rig, int samples, int rateHz) {
+        double periodMs = 1000.0 / rateHz;
+        for (int i = 0; i < samples; i++) {
+            rig.WriteDsp(0x10, 0x80);
+            rig.Advance(periodMs, periodMs);
+            rig.TakeCardFrames();
+        }
     }
 
     private static void PlayShortSingleCycle(SoundStackRig rig) {

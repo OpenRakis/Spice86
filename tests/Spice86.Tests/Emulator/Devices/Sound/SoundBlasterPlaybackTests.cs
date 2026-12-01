@@ -12,6 +12,8 @@ using Xunit;
 /// <summary>
 /// Sound Blaster playback through its ports, as the Sound Blaster Series Hardware Programming Guide
 /// describes it: DMA progress, interrupts and their acknowledgement, and the samples that the card makes.
+/// The card has one code path for a clock that follows host time and one for other clocks, so each test
+/// runs on both, and a program must see the same behaviour on both.
 /// </summary>
 [Trait("Category", "Sound")]
 public sealed class SoundBlasterPlaybackTests {
@@ -29,10 +31,28 @@ public sealed class SoundBlasterPlaybackTests {
     /// data with swapped nibbles reaches 0.979, and 4-bit ADPCM without its reference byte reaches 0.984.</summary>
     private const double MinimumCorrelation = 0.985;
 
-    [Fact]
-    public void SingleCycleRaisesOneIrqAtTheEndOfTheBlock() {
+    /// <summary>Whether the clock follows host time.</summary>
+    public static TheoryData<bool> Clocks => [true, false];
+
+    /// <summary>Each format, with its DMA command and the frames that 1024 bytes decode to, on both clocks.</summary>
+    public static TheoryData<char, byte, int, bool> Formats {
+        get {
+            TheoryData<char, byte, int, bool> data = [];
+            foreach (bool followsHostTime in new[] { true, false }) {
+                data.Add('8', 0x14, 1024, followsHostTime);
+                data.Add('4', 0x75, 2046, followsHostTime);
+                data.Add('3', 0x77, 3069, followsHostTime);
+                data.Add('2', 0x17, 4092, followsHostTime);
+            }
+            return data;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Clocks))]
+    public void SingleCycleRaisesOneIrqAtTheEndOfTheBlock(bool followsHostTime) {
         // Arrange
-        using SoundStackRig rig = new(SbType.Sb16);
+        using SoundStackRig rig = new(SbType.Sb16, followsHostTime);
         rig.ProgramDma8(new byte[1000]);
         rig.SetRate(TimeConstantFor10000Hz);
 
@@ -50,10 +70,11 @@ public sealed class SoundBlasterPlaybackTests {
         (rig.ReadMixer(InterruptStatusRegister) & Irq8BitStatus).Should().Be(0);
     }
 
-    [Fact]
-    public void AutoInitRaisesAnIrqForEachBlockUntilItIsExited() {
+    [Theory]
+    [MemberData(nameof(Clocks))]
+    public void AutoInitRaisesAnIrqForEachBlockUntilItIsExited(bool followsHostTime) {
         // Arrange
-        using SoundStackRig rig = new(SbType.Sb16);
+        using SoundStackRig rig = new(SbType.Sb16, followsHostTime);
         rig.ProgramDma8(new byte[1000], autoInit: true);
         rig.SetRate(TimeConstantFor10000Hz);
         rig.WriteDsp(0x48, 0xF3, 0x01);
@@ -70,10 +91,11 @@ public sealed class SoundBlasterPlaybackTests {
         irqsAfterExit.Should().Be(1, "the block in progress still ends with an IRQ");
     }
 
-    [Fact]
-    public void HaltStopsDmaAndContinueResumesIt() {
+    [Theory]
+    [MemberData(nameof(Clocks))]
+    public void HaltStopsDmaAndContinueResumesIt(bool followsHostTime) {
         // Arrange
-        using SoundStackRig rig = new(SbType.Sb16);
+        using SoundStackRig rig = new(SbType.Sb16, followsHostTime);
         rig.ProgramDma8(new byte[4000]);
         rig.SetRate(TimeConstantFor10000Hz);
         rig.WriteDsp(0x14, 0x9F, 0x0F);
@@ -93,10 +115,11 @@ public sealed class SoundBlasterPlaybackTests {
         (leftAtHalt - rig.DmaLeft).Should().BeInRange(480, 520);
     }
 
-    [Fact]
-    public void SixteenBitPlaybackHasItsOwnIrqStatusAndAcknowledgement() {
+    [Theory]
+    [MemberData(nameof(Clocks))]
+    public void SixteenBitPlaybackHasItsOwnIrqStatusAndAcknowledgement(bool followsHostTime) {
         // Arrange
-        using SoundStackRig rig = new(SbType.Sb16);
+        using SoundStackRig rig = new(SbType.Sb16, followsHostTime);
         rig.ProgramDma16(new short[1000]);
 
         // Act: 1000 signed mono samples at 10000 Hz
@@ -115,10 +138,11 @@ public sealed class SoundBlasterPlaybackTests {
         (rig.ReadMixer(InterruptStatusRegister) & Irq16BitStatus).Should().Be(0);
     }
 
-    [Fact]
-    public void SilenceRaisesItsIrqAfterItsDuration() {
+    [Theory]
+    [MemberData(nameof(Clocks))]
+    public void SilenceRaisesItsIrqAfterItsDuration(bool followsHostTime) {
         // Arrange
-        using SoundStackRig rig = new(SbType.Sb16);
+        using SoundStackRig rig = new(SbType.Sb16, followsHostTime);
         rig.SetRate(TimeConstantFor10000Hz);
 
         // Act: 500 samples of silence at 10000 Hz
@@ -132,13 +156,11 @@ public sealed class SoundBlasterPlaybackTests {
     /// <summary>The recordings are the audio that sb_play.com plays in DOSBox-X 2026.10.01, run as a black
     /// box. The resamplers differ, so the test compares the shape of the sound and not its samples.</summary>
     [Theory]
-    [InlineData('8', 0x14, 1024)]
-    [InlineData('4', 0x75, 2046)]
-    [InlineData('3', 0x77, 3069)]
-    [InlineData('2', 0x17, 4092)]
-    public void DecodedSamplesMatchTheRecording(char format, byte command, int minimumFrames) {
+    [MemberData(nameof(Formats))]
+    public void DecodedSamplesMatchTheRecording(char format, byte command, int minimumFrames,
+        bool followsHostTime) {
         // Arrange
-        using SoundStackRig rig = new(SbType.Sb16);
+        using SoundStackRig rig = new(SbType.Sb16, followsHostTime);
         rig.EnableSpeaker();
         rig.Advance(200);
         rig.TakeCardFrames();
@@ -163,11 +185,12 @@ public sealed class SoundBlasterPlaybackTests {
     /// <summary>Known wrong behaviour. When a pull finds too few frames, the sound must fade out slowly
     /// from its last level to avoid a click, so the end of the block must still be loud. Today the missing
     /// frames are zeros. When this is fixed, expect more than half of the level before the gap.</summary>
-    [Fact]
+    [Theory]
+    [MemberData(nameof(Clocks))]
     [Trait("KnownBug", "#2570")]
-    public void AShortPullDropsToSilenceAtOnce() {
+    public void AShortPullDropsToSilenceAtOnce(bool followsHostTime) {
         // Arrange: a constant level, which fades by a small step per frame
-        using SoundStackRig rig = new(SbType.Sb16);
+        using SoundStackRig rig = new(SbType.Sb16, followsHostTime);
         rig.WriteDsp(0x10, 0xFF);
         rig.Advance(20, 0.05);
         rig.TakeCardFrames(rig.Card.OutputQueue.Size - 100);
@@ -183,11 +206,12 @@ public sealed class SoundBlasterPlaybackTests {
 
     /// <summary>Known wrong behaviour. Reading 22Fh must also withdraw the request from the PIC, as reading
     /// 22Eh does for the 8-bit IRQ. Today the request stays. When this is fixed, expect no request.</summary>
-    [Fact]
+    [Theory]
+    [MemberData(nameof(Clocks))]
     [Trait("KnownBug", "#2574")]
-    public void The16BitAcknowledgementLeavesTheRequestInThePic() {
+    public void The16BitAcknowledgementLeavesTheRequestInThePic(bool followsHostTime) {
         // Arrange: 1000 signed mono samples at 10000 Hz
-        using SoundStackRig rig = new(SbType.Sb16);
+        using SoundStackRig rig = new(SbType.Sb16, followsHostTime);
         rig.ProgramDma16(new short[1000]);
         rig.WriteDsp(0x41, 0x27, 0x10, 0xB0, 0x10, 0xE7, 0x03);
         rig.UnmaskDma16();
@@ -204,11 +228,12 @@ public sealed class SoundBlasterPlaybackTests {
     /// <summary>Known wrong behaviour. A restored playback must read DMA at the captured rate (22222 Hz, so
     /// about 2222 bytes in 100 ms). Today it keeps the rate that the DSP reset set (22050 Hz). When this is
     /// fixed, expect 2220 to 2224 bytes.</summary>
-    [Fact]
+    [Theory]
+    [MemberData(nameof(Clocks))]
     [Trait("KnownBug", "#2573")]
-    public void ARestoredPlaybackKeepsTheRateFromBeforeTheRestore() {
+    public void ARestoredPlaybackKeepsTheRateFromBeforeTheRestore(bool followsHostTime) {
         // Arrange
-        using SoundStackRig rig = new(SbType.Sb16);
+        using SoundStackRig rig = new(SbType.Sb16, followsHostTime);
         rig.ProgramDma8(new byte[0x4000], autoInit: true);
         rig.SetRate(TimeConstantFor22222Hz);
         rig.WriteDsp(0x48, 0xFF, 0x3F, 0x1C);
