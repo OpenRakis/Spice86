@@ -2261,8 +2261,16 @@ internal static class DosBatchScenarioCatalog {
     /// <returns>The scenario.</returns>
     private static AsmScenario ShellMissingCommandDoesNotBreakBatch() {
         return Scenario("shell_missing_command_continues", run => run
-            .StartBatch("@echo off\r\nZ:\\COMMAND.COM /C NOSUCH.COM\r\nECHO MARKER\r\n",
-                result => ScreenText(result).Should().Contain("MARKER")));
+            .StartBatch("@echo off\r\n" +
+                "Z:\\COMMAND.COM /C NOSUCH.COM\r\n" +
+                "IF ERRORLEVEL 2 ECHO LOADERROR\r\n" +
+                "ECHO MARKER\r\n",
+                result => {
+                    ScreenText(result).Should().Contain("LOADERROR",
+                        "the failed shell launch must set the DOS error level");
+                    ScreenText(result).Should().Contain("MARKER",
+                        "a missing shell command must not stop the surrounding batch");
+                }));
     }
 
     private static AsmScenario Scenario(string identity, Func<DosProgramRun, AsmFixture> build) {

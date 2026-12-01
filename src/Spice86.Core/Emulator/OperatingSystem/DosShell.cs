@@ -3,6 +3,7 @@ namespace Spice86.Core.Emulator.OperatingSystem;
 using Microsoft.Extensions.Logging;
 
 using Spice86.Core.Emulator.OperatingSystem.Batch;
+using Spice86.Core.Emulator.OperatingSystem.Structures;
 
 /// <summary>
 /// The managed shell (COMMAND.COM). It runs the command tail carried in the child PSP through the
@@ -40,7 +41,11 @@ internal sealed class DosShell : InternalProgram {
         if (!engine.ApplyRedirectionForLaunch(launchRequest)) {
             return;
         }
-        ProcessManager.LoadBatchLaunchRequest(launchRequest);
+        DosExecResult result = ProcessManager.LoadBatchLaunchRequest(launchRequest);
+        if (!result.Success) {
+            engine.RestoreStandardHandlesAfterLaunch();
+            ProcessManager.SetNextTerminationExitCode((byte)result.ErrorCode);
+        }
     }
 
     /// <summary>

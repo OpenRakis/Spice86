@@ -56,6 +56,7 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
     private readonly RecordedRunFacts _recordedRunFacts;
 
     private readonly Stack<ResidentBlockInfo> _pendingResidentBlocks = new();
+    private byte? _nextTerminationExitCode;
 
     /// <summary>
     /// The segment address where the root COMMAND.COM PSP is created.
@@ -214,6 +215,10 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
     internal DosBatchExecutionEngine BatchExecutionEngine => _batchExecutionEngine;
 
     internal DosDriveManager DriveManager => _driveManager;
+
+    internal void SetNextTerminationExitCode(byte exitCode) {
+        _nextTerminationExitCode = exitCode;
+    }
 
     internal string? GetEnvironmentVariable(string variableName) {
         if (string.IsNullOrWhiteSpace(variableName)) {
@@ -724,7 +729,12 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
     public void TerminateProcess(byte exitCode, DosTerminationType terminationType) {
         // Store the return code for parent to retrieve via INT 21h AH=4Dh
         // Format: AH = termination type, AL = exit code
-        LastChildReturnCode = (ushort)(((ushort)terminationType << 8) | exitCode);
+        byte returnedExitCode = exitCode;
+        if (_nextTerminationExitCode is byte nextTerminationExitCode) {
+            returnedExitCode = nextTerminationExitCode;
+            _nextTerminationExitCode = null;
+        }
+        LastChildReturnCode = (ushort)(((ushort)terminationType << 8) | returnedExitCode);
 
         ushort currentPspSegment = _sda.CurrentProgramSegmentPrefix;
         DosProgramSegmentPrefix currentPsp = GetCurrentPsp();
