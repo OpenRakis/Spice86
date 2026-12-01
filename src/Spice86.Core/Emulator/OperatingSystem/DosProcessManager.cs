@@ -561,9 +561,11 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
 
         // MS-DOS and FreeDOS: COM files are ALWAYS loaded in the largest available area
         DosMemoryControlBlock largestFree = _memoryManager.FindLargestFree();
-        DosMemoryControlBlock? comBlock = _memoryManager.AllocateMemoryBlock(largestFree.Size);
+        DosMemoryControlBlock? comBlock = largestFree.Size >= paragraphsNeeded
+            ? _memoryManager.AllocateMemoryBlock(largestFree.Size)
+            : null;
 
-        if (comBlock is null || largestFree.Size < paragraphsNeeded) {
+        if (comBlock is null) {
             //Free the environment block we just allocated
             if (envBlock is not null) {
                 _memoryManager.FreeMemoryBlock(envBlock);
