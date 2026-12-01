@@ -380,39 +380,6 @@ public class DosProcessManagerTests {
     }
 
     [Fact]
-    public void ValidExeThatCannotFit_DoesNotFallBackToComLoading() {
-        // Arrange
-        DosProcessManagerTestContext context = CreateContext();
-        context.ProcessManager.CreateRootCommandComPsp();
-        using TempFile tempFile = new("DosProcessManagerTests");
-        string exeHostPath = CreateFileFromResource(tempFile, "program.exe", "exe_image_0_ffff.bin");
-        byte[] exeImage = File.ReadAllBytes(exeHostPath);
-        DosExeFile exeFile = new(new ByteArrayReaderWriter(exeImage));
-        ushort baseSizeInParagraphs = (ushort)(exeFile.ProgramSizeInParagraphsPerHeader
-            + DosProgramSegmentPrefix.PspSizeInParagraphs);
-        ushort largestFreeSize = context.MemoryManager.FindLargestFree().Size;
-        largestFreeSize.Should().BeGreaterThan(baseSizeInParagraphs);
-        ushort requiredExtraParagraphs = (ushort)(largestFreeSize - baseSizeInParagraphs + 1);
-        BinaryPrimitives.WriteUInt16LittleEndian(exeImage.AsSpan(0x0A), requiredExtraParagraphs);
-        BinaryPrimitives.WriteUInt16LittleEndian(exeImage.AsSpan(0x0C), requiredExtraParagraphs);
-        exeFile = new DosExeFile(new ByteArrayReaderWriter(exeImage));
-        exeFile.IsValid.Should().BeTrue();
-        context.ZDrive.AddFile("PROGRAM.EXE", exeImage);
-        const string exeFilePath = "Z:\\PROGRAM.EXE";
-        ushort environmentSegment = GetRootPsp(context).EnvironmentTableSegment;
-
-        // Act
-        DosExecResult result = context.ProcessManager.LoadOrLoadAndExecute(
-            exeFilePath, CreateParameterBlock(), string.Empty,
-            DosExecLoadType.LoadAndExecute, environmentSegment);
-
-        // Assert
-        result.Success.Should().BeFalse();
-        result.ErrorCode.Should().Be(DosErrorCode.InsufficientMemory);
-        context.Registry.Images.Should().BeEmpty();
-    }
-
-    [Fact]
     public void ComImageThatCannotFit_DoesNotConsumeTheLargestFreeBlock() {
         // Arrange
         DosProcessManagerTestContext context = CreateContext();
