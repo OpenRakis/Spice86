@@ -840,6 +840,10 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
     /// <summary>
     /// Loads the program described by a launch request produced by the batch engine.
     /// </summary>
+    /// <remarks>
+    /// Call only from the root batch pump or a managed shell callback. Managed shell callbacks have no active
+    /// interrupt frame, so this method reserves the return frame that a child termination consumes.
+    /// </remarks>
     /// <param name="launchRequest">The launch request to load.</param>
     /// <returns>EXEC result metadata indicating success, failure code, and entry register values.</returns>
     internal DosExecResult LoadBatchLaunchRequest(LaunchRequest launchRequest) {
