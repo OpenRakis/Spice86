@@ -386,12 +386,12 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
     /// <param name="paramBlock">The EXEC parameter block containing FCB pointers and initial register outputs.</param>
     /// <param name="commandTail">The command tail passed to the child process.</param>
     /// <param name="environmentSegment">Optional environment block to inherit; 0 clones the parent's environment.</param>
-    /// <param name="callerCS">Segment of the address the child resumes at on termination (0:0 for the root batch context, whose pump takes over).</param>
-    /// <param name="callerIP">Offset of the address the child resumes at on termination.</param>
+    /// <param name="callerAddress">Address the child resumes at on termination (0:0 for the root batch context, whose pump takes over).</param>
     /// <returns>EXEC result metadata indicating success, failure code, and entry register values.</returns>
     internal DosExecResult LoadInitialProgram(string programName, DosExecParameterBlock paramBlock,
-        string commandTail, ushort environmentSegment, ushort callerCS, ushort callerIP) {
-        return LoadOrLoadAndExecuteInternal(programName, paramBlock, commandTail, DosExecLoadType.LoadAndExecute, environmentSegment, callerCS, callerIP);
+        string commandTail, ushort environmentSegment, SegmentedAddress callerAddress) {
+        return LoadOrLoadAndExecuteInternal(programName, paramBlock, commandTail,
+            DosExecLoadType.LoadAndExecute, environmentSegment, callerAddress.Segment, callerAddress.Offset);
     }
 
     /// <summary>
@@ -400,21 +400,10 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
     /// </summary>
     /// <param name="comBytes">Raw COM program bytes to load at PSP+100h.</param>
     /// <returns>EXEC result metadata indicating success or failure.</returns>
-    internal DosExecResult LoadInitialProgramFromBytes(byte[] comBytes) {
+    internal DosExecResult LoadInitialProgramFromBytes(byte[] comBytes, SegmentedAddress callerAddress) {
         DosExecParameterBlock paramBlock = new(new ByteArrayReaderWriter(new byte[DosExecParameterBlock.Size]), 0);
-        // A child of the root batch context is resumed by the pump on termination; a child of a managed
-        // internal program (the shell) resumes that program's stub just after the FE38 callback.
-        ushort callerCS;
-        ushort callerIP;
-        if (_sda.CurrentProgramSegmentPrefix == CommandComSegment) {
-            callerCS = 0;
-            callerIP = 0;
-        } else {
-            callerCS = _sda.CurrentProgramSegmentPrefix;
-            callerIP = InternalPrograms.StubReturnOffset;
-        }
         return HandleComFileLoading(paramBlock, string.Empty, DosExecLoadType.LoadAndExecute,
-            0, callerIP, callerCS, _sda.CurrentProgramSegmentPrefix,
+            0, callerAddress.Offset, callerAddress.Segment, _sda.CurrentProgramSegmentPrefix,
             "BATCH$$$.COM", LoadedImageKind.InternalBatchProgram,
             comBytes, null, _state.SS, (ushort)(_state.SP - IregsFrameSize));
     }
@@ -847,45 +836,36 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
     /// <param name="launchRequest">The launch request to load.</param>
     /// <returns>EXEC result metadata indicating success, failure code, and entry register values.</returns>
     internal DosExecResult LoadBatchLaunchRequest(LaunchRequest launchRequest) {
+        bool managedShellCaller = _sda.CurrentProgramSegmentPrefix != CommandComSegment;
+        SegmentedAddress callerAddress = managedShellCaller
+            ? new SegmentedAddress(_sda.CurrentProgramSegmentPrefix, InternalPrograms.StubReturnOffset)
+            : SegmentedAddress.ZERO;
         ushort parentSP = _state.SP;
-        if (_sda.CurrentProgramSegmentPrefix != CommandComSegment && launchRequest is not BootLaunchRequest) {
+        if (managedShellCaller && launchRequest is not BootLaunchRequest) {
             // Managed shell callbacks have no INT frame for the child's terminating IRET to consume.
-            _stack.PushInterruptFrame(new SegmentedAddress(
-                _sda.CurrentProgramSegmentPrefix, InternalPrograms.StubReturnOffset));
+            _stack.PushInterruptFrame(callerAddress);
         }
 
-        DosExecResult result = LoadBatchLaunchRequestInternal(launchRequest);
+        DosExecResult result = LoadBatchLaunchRequestInternal(launchRequest, callerAddress);
         if (!result.Success) {
             _state.SP = parentSP;
         }
         return result;
     }
 
-    private DosExecResult LoadBatchLaunchRequestInternal(LaunchRequest launchRequest) {
+    private DosExecResult LoadBatchLaunchRequestInternal(LaunchRequest launchRequest, SegmentedAddress callerAddress) {
         if (launchRequest is BootLaunchRequest bootLaunchRequest) {
             return LoadInitialBootProgram(bootLaunchRequest.DriveLetter);
         }
 
         if (launchRequest is InternalProgramLaunchRequest internalProgramLaunchRequest) {
-            return LoadInitialProgramFromBytes(internalProgramLaunchRequest.ComProgramBytes);
+            return LoadInitialProgramFromBytes(internalProgramLaunchRequest.ComProgramBytes, callerAddress);
         }
 
         if (launchRequest is ProgramLaunchRequest programLaunchRequest) {
             DosExecParameterBlock paramBlock = new(new ByteArrayReaderWriter(new byte[DosExecParameterBlock.Size]), 0);
-            // A child of the root batch context is resumed by the pump on termination, so its return address is
-            // unused. A child of a managed internal program (the shell) resumes that program's stub just after the
-            // FE38 callback.
-            ushort callerCS;
-            ushort callerIP;
-            if (_sda.CurrentProgramSegmentPrefix == CommandComSegment) {
-                callerCS = 0;
-                callerIP = 0;
-            } else {
-                callerCS = _sda.CurrentProgramSegmentPrefix;
-                callerIP = InternalPrograms.StubReturnOffset;
-            }
             return LoadInitialProgram(programLaunchRequest.ProgramName, paramBlock,
-                programLaunchRequest.CommandTail, paramBlock.EnvironmentSegment, callerCS, callerIP);
+                programLaunchRequest.CommandTail, paramBlock.EnvironmentSegment, callerAddress);
         }
 
         return DosExecResult.Fail(DosErrorCode.FormatInvalid);

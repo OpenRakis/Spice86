@@ -491,7 +491,7 @@ public class DosProcessManagerTests {
 
         // Act
         byte[] comBytes = [0x90, 0x90, 0xC3];
-        DosExecResult result = context.ProcessManager.LoadInitialProgramFromBytes(comBytes);
+        DosExecResult result = context.ProcessManager.LoadInitialProgramFromBytes(comBytes, SegmentedAddress.ZERO);
 
         // Assert
         result.Success.Should().BeTrue();
