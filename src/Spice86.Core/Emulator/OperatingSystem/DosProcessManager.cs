@@ -456,27 +456,18 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
             return DosExecResult.Fail(DosErrorCode.InsufficientMemory);
         }
 
-        DosExecResult? result = null;
-
         if (fileBytes.Length >= DosExeFile.MinExeSize) {
-            // Try to load as EXE first if it looks like an EXE file
             DosExeFile exeFile = new DosExeFile(new ByteArrayReaderWriter(fileBytes));
             if (exeFile.IsValid) {
-                result = HandleExeFileLoading(paramBlock, commandTail, loadType,
+                return HandleExeFileLoading(paramBlock, commandTail, loadType,
                     environmentSegment, callerIP, callerCS, parentPspSegment, programPath,
                     envBlock, exeFile, parentSS, parentReservedSP);
             }
         }
 
-        if (result?.Success is false or null) {
-            // If file has .EXE signature but isn't a valid EXE, fall through to try COM loading
-            // This matches FreeDOS behavior
-            result = HandleComFileLoading(paramBlock, commandTail, loadType,
-                environmentSegment, callerIP, callerCS, parentPspSegment,
-                programPath, LoadedImageKind.DosProgram, fileBytes, envBlock, parentSS, parentReservedSP);
-        }
-
-        return result;
+        return HandleComFileLoading(paramBlock, commandTail, loadType,
+            environmentSegment, callerIP, callerCS, parentPspSegment,
+            programPath, LoadedImageKind.DosProgram, fileBytes, envBlock, parentSS, parentReservedSP);
     }
 
     /// <summary>
