@@ -4,7 +4,6 @@ namespace Spice86.Core.Emulator.InterruptHandlers.Dos.Xms;
 
 using Spice86.Core;
 using Spice86.Core.Emulator.CPU;
-using Spice86.Core.Emulator.Devices;
 using Spice86.Core.Emulator.InterruptHandlers.Common.Callback;
 using Spice86.Core.Emulator.InterruptHandlers.Common.MemoryWriter;
 using Spice86.Core.Emulator.Memory;
@@ -76,7 +75,7 @@ using System.Linq;
 /// services and A20 line control for DOS applications running in the emulator.
 /// </para>
 /// </remarks>
-public sealed class ExtendedMemoryManager : IVirtualDevice, IStatefulDevice<XmsState> {
+public sealed class ExtendedMemoryManager : IVirtualDevice {
 
     /// <summary>
     /// The XMS version number in BCD format (0x0300 = version 3.00).
@@ -334,15 +333,17 @@ public sealed class ExtendedMemoryManager : IVirtualDevice, IStatefulDevice<XmsS
 
     /// <inheritdoc />
     public XmsState CaptureState() {
-        return new XmsState([.. _xmsBlocksLinkedList], _xmsHandles.ToImmutableDictionary(),
+        byte[] memoryCopy = new byte[(int)(XmsMemorySize * 1024u)];
+        for (uint i = 0; i < memoryCopy.Length; i++) {
+            memoryCopy[i] = _memory.SneakilyRead(XmsBaseAddress + i);
+        }
+        return new XmsState([.. _xmsBlocksLinkedList],
+            ImmutableDictionary.CreateRange(_xmsHandles.Select(pair => KeyValuePair.Create(pair.Key, pair.Value))),
             _hmaClaimedByDosApp, _a20State.IsGloballyEnabled, _a20State.NumTimesEnabled,
-            XmsRam.CopyContent());
+            memoryCopy);
     }
 
     /// <inheritdoc />
-    /// <remarks>
-    /// The A20 line is left as it is: it belongs to <see cref="A20Gate" />.
-    /// </remarks>
     public void RestoreState(XmsState state) {
         _xmsBlocksLinkedList.Clear();
         foreach (XmsBlock block in state.Blocks) {
@@ -355,7 +356,9 @@ public sealed class ExtendedMemoryManager : IVirtualDevice, IStatefulDevice<XmsS
         _hmaClaimedByDosApp = state.IsHighMemoryAreaClaimed;
         _a20State.IsGloballyEnabled = state.IsA20GloballyEnabled;
         _a20State.NumTimesEnabled = state.A20LocalEnableCount;
-        XmsRam.LoadContent(state.Memory.Span);
+        for (int i = 0; i < state.Memory.Length; i++) {
+            _memory.SneakilyWrite(XmsBaseAddress + (uint)i, state.Memory.Span[i]);
+        }
     }
 
     /// <summary>

@@ -326,12 +326,7 @@ internal sealed class CSharpExpressionPrinter : ICodeGenerationAstVisitor<CSharp
             return node.Arguments.Select((argument, index) =>
                 Argument(serviceCall, implementationParameters[index], argument));
         }
-        Type? targetType = node is InstructionExecutionHelperCallNode { PropertyPath: null }
-            ? typeof(InstructionExecutionHelper) : ResolveKnownMethodTargetType(node.PropertyPath);
-        if (node is InstructionExecutionHelperCallNode
-                { Operation: InstructionExecutionHelperOperation.ValidateFarCodeSegmentTransfer }) {
-            targetType = typeof(CSharpOverrideHelper);
-        }
+        Type? targetType = ResolveKnownMethodTargetType(node.PropertyPath);
         if (targetType is null) {
             return node.Arguments.Select(argument => Expr(argument).Text);
         }
@@ -702,20 +697,9 @@ internal sealed class CSharpExpressionPrinter : ICodeGenerationAstVisitor<CSharp
             left = TruncatedOperand(node.Left, leftFragment) ?? left;
             right = TruncatedOperand(node.Right, rightFragment) ?? right;
         }
-        if (node.BinaryOperation is BinaryOperation.LEFT_SHIFT or BinaryOperation.RIGHT_SHIFT) {
-            if (rightFragment.Constant is ConstantNode shiftCount) {
-                right = ShiftCountText(shiftCount);
-            } else if (node.Right.DataType == DataType.UINT32) {
-                right = Cast(DataType.INT32, rightFragment);
-            }
-            if (node.DataType == DataType.UINT32) {
-                if (leftFragment.Constant is ConstantNode constantOperand
-                    && constantOperand.DataType == DataType.UINT32 && constantOperand.Value <= int.MaxValue) {
-                    left = leftFragment.Text + "u";
-                } else {
-                    left = Cast(DataType.UINT32, leftFragment);
-                }
-            }
+        if (node.BinaryOperation is BinaryOperation.LEFT_SHIFT or BinaryOperation.RIGHT_SHIFT
+            && rightFragment.Constant is ConstantNode shiftCount) {
+            right = ShiftCountText(shiftCount);
         }
         // C# promotes byte/ushort/short/sbyte arithmetic to int, so the actual evaluated type is not the
         // node's semantic DataType; leave it unknown so a cast back to the operand width is never elided.

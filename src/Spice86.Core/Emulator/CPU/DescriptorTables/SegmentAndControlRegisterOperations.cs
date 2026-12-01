@@ -104,7 +104,7 @@ public static class SegmentAndControlRegisterOperations {
 
     /// <summary>SMSW: reads the low 16 bits of CR0 (the legacy 80286 "machine status word").</summary>
     public static ushort ReadMachineStatusWord(State state) {
-        return (ushort)state.ControlRegisters.Cr0;
+        return (ushort)(state.ControlRegisters.Cr0 & 0x000F);
     }
 
     /// <summary>

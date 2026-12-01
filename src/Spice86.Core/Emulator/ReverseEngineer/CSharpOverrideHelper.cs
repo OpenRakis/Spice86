@@ -1,4 +1,4 @@
-﻿namespace Spice86.Core.Emulator.ReverseEngineer;
+namespace Spice86.Core.Emulator.ReverseEngineer;
 
 using Microsoft.Extensions.Logging;
 
@@ -1076,7 +1076,7 @@ public class CSharpOverrideHelper {
                 new SegmentedAddress(expectedReturnCs, expectedReturnIp));
             Action returnAction = function.Invoke(0);
             returnAction.Invoke();
-        }, redirectedReturns, false);
+        }, redirectedReturns, State.StackPhysicalAddress, false);
     }
 
     /// <summary>
@@ -1106,7 +1106,7 @@ public class CSharpOverrideHelper {
                 new SegmentedAddress(expectedReturnCs, expectedReturnIp));
             Action returnAction = function.Invoke(0);
             returnAction.Invoke();
-        }, redirectedReturns, false);
+        }, redirectedReturns, State.StackPhysicalAddress, false);
     }
 
     /// <summary>
@@ -1143,7 +1143,7 @@ public class CSharpOverrideHelper {
             return ExecuteCallEnsuringSameStack(expectedReturnCs, expectedReturnIp, taskTarget.Segment, taskFunction, () => {
                 Action taskReturnAction = taskFunction.Invoke(0);
                 taskReturnAction.Invoke();
-            }, redirectedReturns, expectedStackAddress);
+            }, redirectedReturns, expectedStackAddress, false);
         }
         if (ProtectedModeCallGateDispatcher.TryReadCallGate(State, Memory, targetCs, out RawGateDescriptor gate)) {
             SegmentedAddress gateTarget = ProtectedModeCallGateDispatcher.Dispatch(State, Memory, Stack, gate, targetCs, expectedReturn);
@@ -1154,7 +1154,7 @@ public class CSharpOverrideHelper {
             return ExecuteCallEnsuringSameStack(expectedReturnCs, expectedReturnIp, gateTarget.Segment, gateFunction, () => {
                 Action gateReturnAction = gateFunction.Invoke(0);
                 gateReturnAction.Invoke();
-            }, redirectedReturns, expectedStackAddress);
+            }, redirectedReturns, expectedStackAddress, false);
         }
         PrivilegeChecks.ValidateFarCodeSegmentTransfer(State, Memory, targetCs);
         return ExecuteCallEnsuringSameStack(expectedReturnCs, expectedReturnIp, targetCs, function, () => {
@@ -1162,7 +1162,7 @@ public class CSharpOverrideHelper {
                 new SegmentedAddress(expectedReturnCs, expectedReturnIp));
             Action returnAction = function.Invoke(0);
             returnAction.Invoke();
-        }, redirectedReturns, false);
+        }, redirectedReturns, State.StackPhysicalAddress, false);
     }
 
     /// <summary>
@@ -1201,7 +1201,7 @@ public class CSharpOverrideHelper {
             return ExecuteCallEnsuringSameStack(expectedReturnCs, expectedReturnIp, taskTarget.Segment, taskFunction, () => {
                 Action taskReturnAction = taskFunction.Invoke(0);
                 taskReturnAction.Invoke();
-            }, redirectedReturns, expectedStackAddress);
+            }, redirectedReturns, expectedStackAddress, false);
         }
         if (ProtectedModeCallGateDispatcher.TryReadCallGate(State, Memory, targetCs, out RawGateDescriptor gate)) {
             SegmentedAddress gateTarget = ProtectedModeCallGateDispatcher.Dispatch(State, Memory, Stack, gate, targetCs, expectedReturn);
@@ -1212,7 +1212,7 @@ public class CSharpOverrideHelper {
             return ExecuteCallEnsuringSameStack(expectedReturnCs, expectedReturnIp, gateTarget.Segment, gateFunction, () => {
                 Action gateReturnAction = gateFunction.Invoke(0);
                 gateReturnAction.Invoke();
-            }, redirectedReturns, expectedStackAddress);
+            }, redirectedReturns, expectedStackAddress, false);
         }
         PrivilegeChecks.ValidateFarCodeSegmentTransfer(State, Memory, targetCs);
         return ExecuteCallEnsuringSameStack(expectedReturnCs, expectedReturnIp, targetCs, function, () => {
@@ -1220,7 +1220,7 @@ public class CSharpOverrideHelper {
                 new SegmentedAddress(expectedReturnCs, expectedReturnIp));
             Action returnAction = function.Invoke(0);
             returnAction.Invoke();
-        }, redirectedReturns, false);
+        }, redirectedReturns, State.StackPhysicalAddress, false);
     }
 
     /// <summary>
@@ -1680,7 +1680,7 @@ public class CSharpOverrideHelper {
             return ExecuteCallEnsuringSameStack(expectedReturnCs, expectedReturnIp, protectedModeTarget.Segment, protectedModeFunction, () => {
                 Action returnAction = protectedModeFunction.Invoke(0);
                 returnAction.Invoke();
-            }, redirectedReturns, expectedStackAddress);
+            }, redirectedReturns, expectedStackAddress, false);
         }
         SegmentedAddress target = Machine.InterruptVectorTable[vectorNumber];
         Func<int, Action>? function = SearchFunctionOverride(target);
@@ -1697,7 +1697,7 @@ public class CSharpOverrideHelper {
             InterruptFlag = false;
             Action returnAction = function.Invoke(0);
             returnAction.Invoke();
-        }, redirectedReturns, true);
+        }, redirectedReturns, State.StackPhysicalAddress, true);
     }
 
     /// <summary>
@@ -2106,8 +2106,8 @@ public class CSharpOverrideHelper {
     /// (<c>false</c>).
     /// </summary>
     private bool ExecuteCallEnsuringSameStack(ushort expectedReturnCs, ushort expectedReturnIp,
-        ushort targetCs, Func<int, Action> function, Action action, SegmentedAddress[] redirectedReturns, bool interruptCall) {
-        uint expectedStackAddress = State.StackPhysicalAddress;
+        ushort targetCs, Func<int, Action> function, Action action, SegmentedAddress[] redirectedReturns,
+        uint expectedStackAddress, bool interruptCall) {
         // CS is set to the callee's segment for the duration of the call: this is the segment the emulated
         // CPU runs in while inside the callee, so reads of CS (e.g. a "push CS" idiom, or a protected-mode
         // CPL/privilege check) observe the right value and descriptor cache. For near calls targetCs equals

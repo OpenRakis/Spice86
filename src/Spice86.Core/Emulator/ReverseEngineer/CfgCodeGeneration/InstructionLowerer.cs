@@ -163,7 +163,7 @@ internal sealed class InstructionLowerer : IAstVisitor<IVisitableAstNode> {
 
         SegmentedAddress targetAddress = new SegmentedAddress(targetSegment.Value, targetOffset.Value);
         if (TryResolveConstantTarget(node.Instruction, targetAddress) is ResolvedCfgEdge targetEdge) {
-            return Transfer.EmitCallHelperAndContinuation(CallDistance.Far, node.CallBitWidth, node.Instruction, Transfer.FunctionReference(targetEdge), targetSegment.Value);
+            return Transfer.EmitCallHelperAndContinuation(CallDistance.Far, node.CallBitWidth, node.Instruction, targetEdge, targetSegment.Value);
         }
         CallContinuation gateContinuation = Context.ResolveCallContinuation(node.Instruction);
         SegmentedAddress expectedReturn = gateContinuation.ExpectedReturnAddress;
@@ -664,11 +664,7 @@ internal sealed class InstructionLowerer : IAstVisitor<IVisitableAstNode> {
     // printing is entirely delegated to CSharpExpressionPrinter.
     // ----------------------------------------------------------------------------------------------------
 
-    public IVisitableAstNode VisitMethodCallNode(MethodCallNode node) => node switch {
-        { PropertyPath: nameof(Stack), MethodName: nameof(Stack.Enter) } =>
-            new StackEnterHelperNode(node.Arguments.ToArray()),
-        _ => node
-    };
+    public IVisitableAstNode VisitMethodCallNode(MethodCallNode node) => node;
     public IVisitableAstNode VisitMethodCallValueNode(MethodCallValueNode node) => node;
     public IVisitableAstNode VisitRegisterNode(RegisterNode node) => node;
     public IVisitableAstNode VisitSegmentRegisterNode(SegmentRegisterNode node) => node;

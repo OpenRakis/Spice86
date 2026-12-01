@@ -439,7 +439,8 @@ public class AstExpressionBuilder : IAstVisitor<Expression> {
                 Expression.Convert(Expression.Add(baseOffset,
                     Expression.Constant(displacement * node.SizeBytes)), typeof(ushort)), typeof(uint));
             checks.Add(Expression.Call(mmu, checkAccess, segment, offset,
-                Expression.Constant((uint)node.SizeBytes), Expression.Constant(SegmentAccessKind.Stack)));
+                Expression.Constant((uint)node.SizeBytes), Expression.Constant(SegmentAccessKind.Stack),
+                Expression.Constant(node.Direction == StackRangeDirection.Push)));
         }
         return Expression.Block(checks);
     }

@@ -40,6 +40,20 @@ public class DescriptorTableRegisterLoadTest {
         Assert.Equal(expectedBase, state.Gdtr.Base);
     }
 
+    [Fact]
+    public void LmswThenCltsThenSmswShouldReturnProtectionEnableOnly() {
+        // Arrange
+        State state = new(CpuModel.INTEL_80386);
+
+        // Act
+        SegmentAndControlRegisterOperations.LoadMachineStatusWord(state, 0x0009);
+        SegmentAndControlRegisterOperations.Clts(state);
+
+        // Assert
+        Assert.Equal((ushort)0x0001,
+            SegmentAndControlRegisterOperations.ReadMachineStatusWord(state));
+    }
+
     private static (State, IMemory) CreatePseudoDescriptor() {
         State state = new(CpuModel.INTEL_80386);
         IMemory memory = new Memory(new(), new Ram(0x100000), new A20Gate(), new RealModeMmu386(), false);

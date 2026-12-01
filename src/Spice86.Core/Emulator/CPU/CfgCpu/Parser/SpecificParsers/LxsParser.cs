@@ -48,11 +48,17 @@ public class LxsParser : BaseInstructionParser {
         InstructionNode displayAst = new InstructionNode(displayOp, rNode, _astBuilder.ModRm.RmToNode(dataType, modRmContext));
 
         IVisitableAstNode execAst;
-        if (segmentRegisterIndex == SegmentRegisterIndex.SsIndex) {
-            IVisitableAstNode setInterruptShadowingNode = _astBuilder.Flag.SetInterruptShadowing();
-            execAst = _astBuilder.WithIpAdvancement(instr, cachedOffset, offsetValue, segmentValue, assignR, loadSegment, setInterruptShadowingNode);
+        if (_state.CpuMode != CpuMode.Real) {
+            if (segmentRegisterIndex == SegmentRegisterIndex.SsIndex) {
+                IVisitableAstNode setInterruptShadowingNode = _astBuilder.Flag.SetInterruptShadowing();
+                execAst = _astBuilder.WithIpAdvancement(instr, cachedOffset, offsetValue, segmentValue, assignR, loadSegment, setInterruptShadowingNode);
+            } else {
+                execAst = _astBuilder.WithIpAdvancement(instr, cachedOffset, offsetValue, segmentValue, assignR, loadSegment);
+            }
         } else {
-            execAst = _astBuilder.WithIpAdvancement(instr, cachedOffset, offsetValue, segmentValue, assignR, loadSegment);
+            BinaryOperationNode assignSeg = _astBuilder.Assign(DataType.UINT16,
+                _astBuilder.Register.SReg((int)segmentRegisterIndex), segmentValue.Reference);
+            execAst = _astBuilder.WithIpAdvancement(instr, cachedOffset, offsetValue, segmentValue, assignR, assignSeg);
         }
         instr.AttachAsts(displayAst, execAst);
         return instr;

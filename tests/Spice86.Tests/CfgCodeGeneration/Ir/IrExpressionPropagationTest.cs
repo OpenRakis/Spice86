@@ -256,15 +256,9 @@ public sealed class IrExpressionPropagationTest {
         IrMethod method = Propagated(block);
 
         // Assert
-        IrStatement loadStatement = method.Blocks.SelectMany(currentBlock => currentBlock.Statements)
-            .Where(statement => statement.Node is InstructionExecutionHelperCallNode {
-                Operation: InstructionExecutionHelperOperation.LoadSegmentRegister
-            }).Should().ContainSingle("the ES load stays a standalone statement").Subject;
-        loadStatement.Origin.Address.Offset.Should().Be(0x0001);
-        InstructionExecutionHelperCallNode load = loadStatement.Node
-            .Should().BeOfType<InstructionExecutionHelperCallNode>().Subject;
-        load.Arguments.Should().Equal(new ConstantNode(DataType.UINT32, (uint)Es),
-            new RegisterNode(DataType.UINT16, (int)RegisterIndex.AxIndex));
+        BinaryOperationNode write = AssignmentsTo(method, Es).Should().ContainSingle(
+            "the ES load remains a direct segment-register assignment").Subject;
+        write.Right.Should().BeOfType<RegisterNode>().Which.RegisterIndex.Should().Be((int)RegisterIndex.AxIndex);
         BinaryOperationNode read = AssignmentsTo(method, Bx).Should().ContainSingle().Subject;
         read.Right.Should().BeOfType<SegmentRegisterNode>().Which.RegisterIndex.Should().Be(Es);
     }

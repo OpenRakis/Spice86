@@ -32,11 +32,16 @@ public class MovSregRm16Parser : BaseInstructionParser {
         MethodCallNode loadSegment = new InstructionExecutionHelperCallNode(InstructionExecutionHelperOperation.LoadSegmentRegister, segIndexNode, rmNode);
         InstructionNode displayAst = new InstructionNode(InstructionOperation.MOV, sregNode, rmNode);
         IVisitableAstNode execAst;
-        if (modRmContext.RegisterIndex == (uint)SegmentRegisterIndex.SsIndex) {
-            IVisitableAstNode setInterruptShadowing = _astBuilder.Flag.SetInterruptShadowing();
-            execAst = _astBuilder.WithIpAdvancement(instr, loadSegment, setInterruptShadowing);
+        if (_state.CpuMode != CpuMode.Real) {
+            if (modRmContext.RegisterIndex == (uint)SegmentRegisterIndex.SsIndex) {
+                IVisitableAstNode setInterruptShadowing = _astBuilder.Flag.SetInterruptShadowing();
+                execAst = _astBuilder.WithIpAdvancement(instr, loadSegment, setInterruptShadowing);
+            } else {
+                execAst = _astBuilder.WithIpAdvancement(instr, loadSegment);
+            }
         } else {
-            execAst = _astBuilder.WithIpAdvancement(instr, loadSegment);
+            BinaryOperationNode assignment = _astBuilder.Assign(DataType.UINT16, sregNode, rmNode);
+            execAst = _astBuilder.WithIpAdvancement(instr, assignment);
         }
         instr.AttachAsts(displayAst, execAst);
         return instr;

@@ -125,10 +125,6 @@ internal sealed class EmulatorMcpTools {
             return Error(ex.Message);
         } catch (OverflowException ex) {
             return Error(ex.Message);
-        } catch (IOException ex) {
-            return Error(ex.Message);
-        } catch (UnauthorizedAccessException ex) {
-            return Error(ex.Message);
         } finally {
             if (shouldResumeOnCommandEnd) {
                 _services.PauseHandler.Resume();
@@ -492,7 +488,7 @@ internal sealed class EmulatorMcpTools {
         return null;
     }
 
-    [McpServerTool(Name = "dump_all", UseStructuredContent = true), Description("Write the recorded data to the dump folder, like the GDB command 'monitor dumpall': CPU registers, memory dump, ASM listing, CFG blocks, CFG partitions, CFG reload file, execution flow, generated C# overrides and project, Ghidra symbols and breakpoints. When code overrides are active, the CFG files, execution flow and generated C# are skipped. The emulator is paused while the files are written and resumes afterwards if it was running. No parameters. Returns the folder the files were written to.")]
+    [McpServerTool(Name = "dump_all", UseStructuredContent = true), Description("Write the recorded data to the dump folder: CPU registers, memory, assembly listing, CFG blocks, CFG partitions, execution flow and generated C#. No parameters.")]
     public CallToolResult DumpAll() {
         return ExecuteTool(() => {
             lock (_services.ToolsLock) {
