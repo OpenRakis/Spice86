@@ -180,10 +180,9 @@ public static class SegmentAndControlRegisterOperations {
         return new SegmentSelector(rmSelector).RequestedPrivilegeLevel < new SegmentSelector(regSelector).RequestedPrivilegeLevel;
     }
 
-    /// <summary>LAR: whether <paramref name="selector"/> resolves to a present descriptor (sets ZF).</summary>
+    /// <summary>LAR: whether <paramref name="selector"/> resolves to a descriptor (sets ZF).</summary>
     public static bool IsSelectorValidForLar(State state, IMemory memory, ushort selector) {
-        return TryReadDescriptorForVerification(state, memory, selector, out SegmentDescriptorCache descriptor)
-            && descriptor.Present;
+        return TryReadDescriptorForVerification(state, memory, selector, out _);
     }
 
     /// <summary>

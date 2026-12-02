@@ -11,7 +11,7 @@ public sealed class ServiceContractMachine : IDisposable {
     private readonly TempFile _driveDir;
     private readonly Spice86Creator _creator;
 
-    public ServiceContractMachine(bool enableEms, bool enableXms) {
+    public ServiceContractMachine(bool enableEms, bool? enableXms) {
         _exeDir = new TempFile("ServiceContractExe");
         _driveDir = new TempFile("ServiceContractDrive");
         string exePath = Path.Join(_exeDir.Path, "EXIT.COM");

@@ -43,7 +43,7 @@ public sealed class Spice86Creator : IDisposable {
 
     public Spice86Creator(string binName,
         long maxCycles = 100000, bool installInterruptVectors = false, bool failOnUnhandledPort = false, bool enableA20Gate = false,
-        bool enableXms = false, bool enableEms = false, string? overrideSupplierClassName = null, string? cDrive = null,
+        bool? enableXms = false, bool enableEms = false, string? overrideSupplierClassName = null, string? cDrive = null,
         IOverrideSupplier? overrideSupplier = null,
         ushort programEntryPointSegment = ProgramEntryPointSegment,
         SbType sbType = SbType.None, OplMode oplMode = OplMode.None,
@@ -84,7 +84,7 @@ public sealed class Spice86Creator : IDisposable {
     private static readonly DateTimeOffset TestClockStartTime = new(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
     private Spice86Creator(string binName, long maxCycles, bool installInterruptVectors,
-        bool failOnUnhandledPort, bool enableA20Gate, bool enableXms, bool enableEms,
+        bool failOnUnhandledPort, bool enableA20Gate, bool? enableXms, bool enableEms,
         string? overrideSupplierClassName, string? cDrive, IOverrideSupplier? overrideSupplier,
         ushort programEntryPointSegment, SbType sbType, OplMode oplMode, ushort sbBase, byte sbIrq,
         byte sbDma, byte sbHdma, string? exeArgs, long? instructionTimeScale, JitMode jitMode,

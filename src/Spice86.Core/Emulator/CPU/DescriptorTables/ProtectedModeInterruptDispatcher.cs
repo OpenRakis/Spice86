@@ -202,13 +202,15 @@ public static class ProtectedModeInterruptDispatcher {
     /// </summary>
     public static void FarReturn16(State state, IMemory memory, Stack stack, ushort numberOfBytesToPop) {
         byte cplBeforeReturn = state.Cpl;
-        ushort poppedIp = stack.Pop16();
-        ushort poppedCs = stack.Pop16();
+        ushort poppedIp = stack.Peek16(0);
+        ushort poppedCs = stack.Peek16(2);
         byte returningRpl = new SegmentSelector(poppedCs).RequestedPrivilegeLevel;
         if (returningRpl < cplBeforeReturn) {
             throw new CpuGeneralProtectionFaultException(
                 $"RETF cannot return to a more privileged level (target RPL {returningRpl} < CPL {cplBeforeReturn})", new SegmentSelector(poppedCs).ErrorCode);
         }
+        EnsureReturnCodeSegmentPresent(state, memory, poppedCs);
+        stack.Discard(4);
         state.IP = poppedIp;
         SegmentAndControlRegisterOperations.LoadSegmentRegister(state, memory, (uint)SegmentRegisterIndex.CsIndex, poppedCs);
         stack.Discard(numberOfBytesToPop);
@@ -230,14 +232,17 @@ public static class ProtectedModeInterruptDispatcher {
     /// </summary>
     public static void FarReturn32(State state, IMemory memory, Stack stack, ushort numberOfBytesToPop) {
         byte cplBeforeReturn = state.Cpl;
-        SegmentedAddress32 poppedCsEip = stack.PopSegmentedAddress32();
-        byte returningRpl = new SegmentSelector(poppedCsEip.Segment).RequestedPrivilegeLevel;
+        uint poppedIp = stack.Peek32(0);
+        ushort poppedCs = (ushort)stack.Peek32(4);
+        byte returningRpl = new SegmentSelector(poppedCs).RequestedPrivilegeLevel;
         if (returningRpl < cplBeforeReturn) {
             throw new CpuGeneralProtectionFaultException(
-                $"RETF cannot return to a more privileged level (target RPL {returningRpl} < CPL {cplBeforeReturn})", new SegmentSelector(poppedCsEip.Segment).ErrorCode);
+                $"RETF cannot return to a more privileged level (target RPL {returningRpl} < CPL {cplBeforeReturn})", new SegmentSelector(poppedCs).ErrorCode);
         }
-        state.EIP = poppedCsEip.Offset;
-        SegmentAndControlRegisterOperations.LoadSegmentRegister(state, memory, (uint)SegmentRegisterIndex.CsIndex, poppedCsEip.Segment);
+        EnsureReturnCodeSegmentPresent(state, memory, poppedCs);
+        stack.Discard(8);
+        state.EIP = poppedIp;
+        SegmentAndControlRegisterOperations.LoadSegmentRegister(state, memory, (uint)SegmentRegisterIndex.CsIndex, poppedCs);
         stack.Discard(numberOfBytesToPop);
         if (returningRpl > cplBeforeReturn) {
             // RETF restores the old stack pointer before SS, in reverse of the push order used during the
@@ -247,6 +252,16 @@ public static class ProtectedModeInterruptDispatcher {
             SegmentAndControlRegisterOperations.LoadSegmentRegister(state, memory, (uint)SegmentRegisterIndex.SsIndex, poppedSs);
             stack.SetStackPointer(poppedEsp + numberOfBytesToPop);
             PrivilegeChecks.NullifyInaccessibleDataSegments(state);
+        }
+    }
+
+    private static void EnsureReturnCodeSegmentPresent(State state, IMemory memory, ushort selector) {
+        if (DescriptorTableReader.TryReadDescriptor(selector, state.Gdtr.Base, state.Gdtr.Limit,
+                state.Ldtr.DescriptorCache.Base, state.Ldtr.DescriptorCache.Limit,
+                address => memory[memory.Mmu.TranslateLinearAddress(address, isWrite: false)],
+                out SegmentDescriptorCache descriptor)
+            && descriptor.IsCodeOrDataSegment && descriptor.IsCode && !descriptor.Present) {
+            throw new CpuSegmentNotPresentException($"Selector 0x{selector:X4} is not present", new SegmentSelector(selector).ErrorCode);
         }
     }
 
@@ -272,14 +287,25 @@ public static class ProtectedModeInterruptDispatcher {
     }
 
     /// <summary>
-    /// Reads SS0:ESP0 (the ring-0 stack pointer) from the standard 32-bit TSS layout. Shared with
+    /// Reads the ring-0 stack pointer from the current 16-bit or 32-bit TSS. Shared with
     /// <see cref="ProtectedModeCallGateDispatcher"/>, which needs the identical ring-0-stack lookup for
     /// privilege-escalating CALLs through a call gate.
     /// </summary>
     internal static (ushort ss0, uint sp0) ReadRing0StackFromTss(State state, IMemory memory) {
+        const byte tssTypeMask = 0x0F;
+        const byte availableTss16 = 0x01;
+        const byte busyTss16 = 0x03;
+        const uint sp0Offset16 = 2;
+        const uint ss0Offset16 = 4;
         uint tssBase = state.Tr.DescriptorCache.Base;
-        uint esp0 = memory.UInt32[memory.Mmu.TranslateLinearAddress(tssBase + 4, isWrite: false)];
-        ushort ss0 = memory.UInt16[memory.Mmu.TranslateLinearAddress(tssBase + 8, isWrite: false)];
+        byte tssType = (byte)(state.Tr.DescriptorCache.AccessRights & tssTypeMask);
+        if (tssType is availableTss16 or busyTss16) {
+            ushort sp0 = memory.UInt16[memory.Mmu.TranslateLinearAddress(tssBase + sp0Offset16, isWrite: false)];
+            ushort stackSelector = memory.UInt16[memory.Mmu.TranslateLinearAddress(tssBase + ss0Offset16, isWrite: false)];
+            return (stackSelector, sp0);
+        }
+        uint esp0 = memory.UInt32[memory.Mmu.TranslateLinearAddress(tssBase + TaskStateSegment.Esp0Offset, isWrite: false)];
+        ushort ss0 = memory.UInt16[memory.Mmu.TranslateLinearAddress(tssBase + TaskStateSegment.Ss0Offset, isWrite: false)];
         return (ss0, esp0);
     }
 }

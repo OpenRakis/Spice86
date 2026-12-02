@@ -119,8 +119,10 @@ public class DosProcessManagerTests {
         rootPsp.StackPointer.Should().Be(new SegmentedAddress(0x1234, 0x5678));
     }
 
-    [Fact]
-    public void TerminateProcess_RestoresParentStackPointer() {
+    [Theory]
+    [InlineData(DosTerminationType.Normal)]
+    [InlineData(DosTerminationType.TSR)]
+    public void TerminateProcess_RestoresParentContext(DosTerminationType terminationType) {
         DosProcessManagerTestContext context = CreateContext();
         context.ProcessManager.CreateRootCommandComPsp();
 
@@ -147,6 +149,8 @@ public class DosProcessManagerTests {
 
         context.State.SS = 0xFFFD;
         context.State.SP = 0xFFFE;
+        context.State.DS = 0x1234;
+        context.State.ES = 0x5678;
 
         parameterBlock = CreateParameterBlock();
 
@@ -162,14 +166,13 @@ public class DosProcessManagerTests {
         context.State.SS = 0x3333;
         context.State.SP = 0x0100;
 
-        context.ProcessManager.TerminateProcess(0, DosTerminationType.Normal);
+        context.ProcessManager.TerminateProcess(0, terminationType);
 
         context.CurrentPspSegment.Should().Be(parentSegment);
         context.State.SS.Should().Be(0xFFFD);
-        // SP is restored to the exact value it had before the EXEC call.
-        // Spice86's CfgCpu has no GP register frame (unlike FreeDOS's PUSH$ALL),
-        // so no IregsFrameSize subtraction is applied.
         context.State.SP.Should().Be(0xFFFE);
+        context.State.DS.Should().Be(0x1234);
+        context.State.ES.Should().Be(0x5678);
     }
 
     [Fact]
@@ -250,8 +253,10 @@ public class DosProcessManagerTests {
         residentBlock.Owner.Should().Be(resizedBlock.Owner);
     }
 
-    [Fact]
-    public void LoadAndExecute_Com_ClonesEnvironmentWithinDosLimits() {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LoadAndExecute_Com_ClonesEnvironmentWithinDosLimits(bool explicitEnvironment) {
         DosProcessManagerTestContext context = CreateContext();
         context.ProcessManager.CreateRootCommandComPsp();
 
@@ -277,13 +282,14 @@ public class DosProcessManagerTests {
             parameterBlock,
             string.Empty,
             DosExecLoadType.LoadAndExecute,
-            environmentSegment: 0);
+            environmentSegment: explicitEnvironment ? envBlock.DataBlockSegment : (ushort)0);
 
         execResult.Success.Should().BeTrue();
 
         ushort childSegment = context.CurrentPspSegment;
         DosProgramSegmentPrefix childPsp = new(context.Memory, MemoryUtils.ToPhysicalAddress(childSegment, 0));
 
+        childPsp.EnvironmentTableSegment.Should().NotBe(envBlock.DataBlockSegment);
         EnvironmentBlockInfo environmentInfo = ReadEnvironmentBlockInfo(context.Memory, childPsp.EnvironmentTableSegment);
         environmentInfo.TotalLength.Should().BeLessThanOrEqualTo(DosProcessManager.MaximumEnvironmentScanLength);
         environmentInfo.AdditionalStringCount.Should().Be(AdditionalEnvironmentStringsCount);
@@ -385,7 +391,8 @@ public class DosProcessManagerTests {
         DosProcessManagerTestContext context = CreateContext();
         context.ProcessManager.CreateRootCommandComPsp();
         DosMemoryControlBlock largestFree = context.MemoryManager.FindLargestFree();
-        int paragraphsNeeded = largestFree.Size + 1;
+        ushort largestFreeSize = largestFree.Size;
+        int paragraphsNeeded = largestFreeSize + 1;
         int fileLength = (paragraphsNeeded - DosProgramSegmentPrefix.PspSizeInParagraphs)
             * DosSysVars.ParagraphSizeInBytes;
         context.ZDrive.AddFile("TOOBIG.COM", new byte[fileLength]);
@@ -399,9 +406,8 @@ public class DosProcessManagerTests {
         // Assert
         result.Success.Should().BeFalse();
         result.ErrorCode.Should().Be(DosErrorCode.InsufficientMemory);
-        DosMemoryControlBlock remainingFree = context.MemoryManager.FindLargestFree();
-        remainingFree.IsFree.Should().BeTrue();
-        remainingFree.Size.Should().Be(largestFree.Size);
+        DosMemoryControlBlock? remainingBlock = context.MemoryManager.AllocateMemoryBlock(largestFreeSize);
+        remainingBlock.Should().NotBeNull();
     }
 
     [Fact]
