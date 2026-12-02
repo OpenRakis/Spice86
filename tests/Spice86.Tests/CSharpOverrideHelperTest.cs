@@ -14,6 +14,7 @@ using NSubstitute;
 using Spice86.Core.Emulator.Function;
 using Spice86.Core.Emulator.Memory.Mmu;
 using Spice86.Core.Emulator.VM;
+using Spice86.Shared.Emulator.Keyboard;
 using Spice86.Shared.Emulator.Memory;
 
 using EmulatedCallback = Spice86.Core.Emulator.InterruptHandlers.Common.Callback.Callback;
@@ -962,7 +963,8 @@ public class CSharpOverrideHelperTest {
         Machine machine = dependencyInjection.Machine;
         CSharpOverrideHelper helper = CreateHelper(machine);
         bool processed = false;
-        machine.InputEventHub.PostToEmulatorThread(() => processed = true);
+        machine.InputEventHub.KeyDown += (_, _) => processed = true;
+        machine.InputEventHub.PostKeyboardEvent(new KeyboardEventArgs(PhysicalKey.A, true));
 
         // Act
         helper.CheckExternalEvents(machine.CpuState.CS, machine.CpuState.IP);

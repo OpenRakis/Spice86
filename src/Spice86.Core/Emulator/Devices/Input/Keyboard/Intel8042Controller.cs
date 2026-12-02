@@ -6,8 +6,8 @@ using Spice86.Core.Emulator.CPU;
 using Spice86.Core.Emulator.Devices.ExternalInput;
 using Spice86.Core.Emulator.IOPorts;
 using Spice86.Core.Emulator.Memory;
+using Spice86.Core.Emulator.VM;
 using Spice86.Core.Emulator.VM.DeviceScheduler;
-using Spice86.Shared.Interfaces;
 
 /// <summary>
 /// Emulates the Intel 8042 keyboard controller, providing PS/2 keyboard and mouse (auxiliary device) port functionality
@@ -88,7 +88,7 @@ public partial class Intel8042Controller : DefaultIOPortHandler {
     public Intel8042Controller(State state, IOPortDispatcher ioPortDispatcher,
         A20Gate a20Gate, DualPic dualPic, DeviceScheduler scheduler, bool failOnUnhandledPort,
         ILogger loggerService,
-        IGuiKeyboardEvents? gui = null)
+        IKeyboardInputEvents? gui = null)
         : base(state, failOnUnhandledPort, loggerService) {
         _a20Gate = a20Gate;
         _cpuState = state;

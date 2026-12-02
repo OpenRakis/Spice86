@@ -1,9 +1,11 @@
 namespace Spice86.Shared.Emulator.Mouse;
 
+using Spice86.Shared.Interfaces;
+
 /// <summary>
 /// Contains the details of the mouse event.
 /// </summary>
-public readonly record struct MouseButtonEventArgs {
+public readonly record struct MouseButtonEventArgs : IInputEvent {
     /// <summary>
     /// Instantiates a new instance of <see cref="MouseButtonEventArgs"/>.
     /// </summary>

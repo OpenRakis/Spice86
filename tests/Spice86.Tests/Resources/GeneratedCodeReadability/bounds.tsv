@@ -819,6 +819,8 @@ idiom_wide_values.spec	program	0	0	0	0	2	2	2	0	0	0	0	0	13	1	-
 idiom_wide_values.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
 if_conversion.spec	program	0	0	0	0	24	22	18	24	37	54	2	0	124	13	-
 if_conversion.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	6	0	-
+input_timer_keys.spec	program	0	0	4	0	15	14	11	5	9	12	0	0	57	1	deviceCalls.Pit>=1
+input_timer_keys.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
 instruction_coverage_386.spec	program	0	0	0	0	66	13	13	11	19	20	2	0	104	12	-
 instruction_coverage_386.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
 int16_ah10_extended_key_scan_code.ivt.spec	program	1	0	0	0	2	5	5	1	1	1	0	0	17	4	serviceCalls.Dos>=1

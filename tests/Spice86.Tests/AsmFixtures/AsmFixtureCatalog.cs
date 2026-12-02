@@ -719,6 +719,32 @@ internal static class AsmFixtureCatalog {
             });
     }
 
+    /// <summary>Runs input_timer_keys: two keys are injected and a CPU cycle breakpoint calls
+    /// ReleaseAllKeys between them, so the recorded scan codes prove the released key's break code
+    /// reaches the program.</summary>
+    public static AsmFixture InputTimerKeysReleaseAll() {
+        AsmRunSettings settings = new() {
+            BinName = "input_timer_keys",
+            InstructionTimeScale = 100000,
+            MaxCycles = 400000,
+            HeadlessKeyInjections = [
+                new HeadlessKeyInjection(5000, gui => gui.SimulateKeyPress(PhysicalKey.A)),
+                new HeadlessKeyInjection(150000, gui => gui.SimulateKeyPress(PhysicalKey.C))
+            ],
+            ConfigureMachine = machine => machine.EmulatorBreakpointsManager.ToggleBreakPoint(
+                new AddressBreakPoint(BreakPointType.CPU_CYCLES, 30000,
+                    (_, _) => machine.InputEventHub.ReleaseAllKeys(), isRemovedOnTrigger: true), true)
+        };
+        return ResultFixture(settings, result => {
+            result.Memory.UInt8[0x500].Should().Be(0x1E,
+                "input_timer_keys: the program recorded the make code of the injected A key");
+            result.Memory.UInt8[0x502].Should().Be(0x9E,
+                "input_timer_keys: ReleaseAllKeys delivered A's break code to the program");
+            result.Memory.UInt8[0x504].Should().Be(0x2E,
+                "input_timer_keys: the program recorded the make code of the injected C key");
+        });
+    }
+
     /// <summary>Runs speculative_branch on the observed or unobserved arm and checks the arm's result bytes.</summary>
     public static AsmFixture SpeculativeBranch(SpeculativeArm arm) {
         if (arm == SpeculativeArm.Unobserved) {

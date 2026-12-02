@@ -135,7 +135,6 @@ internal sealed class McpIntegrationContext : IAsyncDisposable {
             services.LoggerService);
 
         // Always assign optional devices, regardless of EMS/XMS enablement
-        services.Intel8042Controller = spice86.McpServices.Intel8042Controller;
         services.InputEventHub = spice86.McpServices.InputEventHub;
         services.SoundBlaster = spice86.McpServices.SoundBlaster;
         services.Opl3Fm = spice86.McpServices.Opl3Fm;
@@ -144,7 +143,6 @@ internal sealed class McpIntegrationContext : IAsyncDisposable {
         services.VgaFunctionality = spice86.McpServices.VgaFunctionality;
         services.BiosDataArea = spice86.McpServices.BiosDataArea;
         services.InterruptVectorTable = spice86.McpServices.InterruptVectorTable;
-        services.BiosKeyboardBuffer = spice86.McpServices.BiosKeyboardBuffer;
         services.Dos = spice86.McpServices.Dos;
 
         McpHttpHost host = new(services.LoggerService);
