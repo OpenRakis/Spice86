@@ -19,13 +19,14 @@ using Spice86.Shared.Emulator.Mouse;
 using Xunit;
 
 public sealed class MouseInputTests {
-    private readonly InputEventHub _hub = new();
     private readonly IEmulatedClock _clock = Substitute.For<IEmulatedClock>();
+    private readonly InputEventHub _hub;
     private readonly DeviceScheduler _scheduler;
     private readonly Mouse _mouse;
     private readonly DualPic _pic;
 
     public MouseInputTests() {
+        _hub = new(_clock);
         State state = new(CpuModel.INTEL_80286);
         IOPortDispatcher ports = new(new(), state, NullLogger.Instance, false);
         _pic = new(ports, state, NullLogger.Instance, false);

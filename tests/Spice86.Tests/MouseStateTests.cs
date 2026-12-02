@@ -29,13 +29,14 @@ public sealed class MouseStateTests {
     private const byte MouseIrqVector = 0x74;
     private const int MouseIrq = 12;
 
-    private readonly InputEventHub _hub = new();
     private readonly IEmulatedClock _clock = Substitute.For<IEmulatedClock>();
+    private readonly InputEventHub _hub;
     private readonly DeviceScheduler _scheduler;
     private readonly Mouse _mouse;
     private readonly DualPic _pic;
 
     public MouseStateTests() {
+        _hub = new(_clock);
         State state = new(CpuModel.INTEL_80286);
         IOPortDispatcher ports = new(new(), state, NullLogger.Instance, false);
         _pic = new(ports, state, NullLogger.Instance, false);

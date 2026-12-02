@@ -589,7 +589,7 @@ public class Spice86DependencyInjection : IDisposable {
             EmulatorDisplayViewModel displayViewModel = new EmulatorDisplayViewModel(uiDispatcher, pauseHandler, sharedMouseData, loggerService);
             vgaFunctionality.VideoModeChanged += displayViewModel.OnVideoModeChanged;
 
-            inputEventHub = new(displayViewModel, displayViewModel);
+            inputEventHub = new(_emulatedClock, displayViewModel, displayViewModel);
 
             _gui = displayViewModel;
             mainWindowServices = new MainWindowServices(mainWindow, uiDispatcher, hostStorageProvider,
@@ -597,7 +597,7 @@ public class Spice86DependencyInjection : IDisposable {
         } else {
             HeadlessGui headlessGui = new HeadlessGui();
             _gui = headlessGui;
-            inputEventHub = new InputEventHub(headlessGui, headlessGui);
+            inputEventHub = new InputEventHub(_emulatedClock, headlessGui, headlessGui);
         }
 
         EmulationLoop emulationLoop = new(
@@ -619,7 +619,6 @@ public class Spice86DependencyInjection : IDisposable {
         Intel8042Controller intel8042Controller = new(
             state, ioPortDispatcher, a20Gate, dualPic, emulationLoopScheduler,
             configuration.FailOnUnhandledPort, loggerService, inputEventHub);
-        inputEventHub.KeyboardDevice = intel8042Controller.KeyboardDevice;
         BiosKeyboardInt9Handler biosKeyboardInt9Handler = new(memory, biosDataArea,
             stack, state, serviceCallEvents, cfgCpu, dualPic, systemBiosInt15Handler,
             intel8042Controller, biosKeyboardBuffer, loggerService);
@@ -844,7 +843,7 @@ public class Spice86DependencyInjection : IDisposable {
                 capturedDrivesMenuViewModel, capturedDiscSwapper,
                 configuration, mainWindowServices.UiDispatcher, mainWindowServices.TextClipboard, loggerState,
                 pauseHandler,
-                emulatedClock, cyclesLimiter, mainWindowServices.HostStorageProvider, dos.ProcessManager,
+                inputEventHub, cyclesLimiter, mainWindowServices.HostStorageProvider, dos.ProcessManager,
                 manualDumpRunner, loggerService);
 
             mainWindowViewModel.OnWindowDeactivated = () => inputEventHub.ReleaseAllKeys();

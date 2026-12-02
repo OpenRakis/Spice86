@@ -2,9 +2,9 @@ using Microsoft.Extensions.Logging;
 namespace Spice86.Core.Emulator.Devices.Input.Keyboard;
 
 
+using Spice86.Core.Emulator.VM;
 using Spice86.Core.Emulator.VM.DeviceScheduler;
 using Spice86.Shared.Emulator.Keyboard;
-using Spice86.Shared.Interfaces;
 
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -20,7 +20,7 @@ public partial class PS2Keyboard {
     private readonly ILogger _loggerService;
     private readonly KeyboardScancodeConverter _scancodeConverter = new();
     private readonly DeviceScheduler _scheduler;
-    private readonly IGuiKeyboardEvents? _gui;
+    private readonly IKeyboardInputEvents? _gui;
     private readonly EventHandler _typematicTickHandler;
     private readonly EventHandler _ledsAllOnExpireHandler;
 
@@ -74,7 +74,7 @@ public partial class PS2Keyboard {
     /// <param name="gui">Optional GUI interface for keyboard events.</param>
     public PS2Keyboard(Intel8042Controller controller,
         DeviceScheduler scheduler, ILogger loggerService,
-        IGuiKeyboardEvents? gui = null) {
+        IKeyboardInputEvents? gui = null) {
         _controller = controller;
         _loggerService = loggerService;
         _scheduler = scheduler;
@@ -93,8 +93,11 @@ public partial class PS2Keyboard {
         if (_gui is not null) {
             _gui.KeyDown += OnKeyEvent;
             _gui.KeyUp += OnKeyEvent;
+            _gui.AllKeysReleased += OnAllKeysReleased;
         }
     }
+
+    private void OnAllKeysReleased(object? sender, EventArgs e) => ReleaseAllKeys();
 
     private void WarnResend() {
         if (_loggerService.IsEnabled(LogLevel.Warning)) {
