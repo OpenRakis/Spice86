@@ -42,7 +42,7 @@ public sealed class MouseDriverTests {
     private readonly State _state = new(CpuModel.INTEL_80286);
     private readonly SharedMouseData _sharedMouseData = new();
     private readonly RecordedRunFacts _recordedRunFacts = new();
-    private readonly InputEventHub _inputEventHub = new();
+    private readonly InputEventHub _inputEventHub;
     private readonly MouseDriver _driver;
     private readonly MouseInt33Handler _handler;
 
@@ -51,6 +51,7 @@ public sealed class MouseDriverTests {
         IOPortDispatcher ports = new(new(), _state, NullLogger.Instance, false);
         DualPic pic = new(ports, _state, NullLogger.Instance, false);
         CyclesClock clock = new(_state, 1000, null, DateTimeOffset.UnixEpoch, NullLogger.Instance);
+        _inputEventHub = new(clock);
         DeviceScheduler scheduler = new(clock, NullLogger.Instance, "Mouse driver test");
         Mouse mouse = new(_state, _sharedMouseData, pic, MouseType.Ps2, NullLogger.Instance, false, clock, scheduler, _inputEventHub);
         IVgaFunctionality video = Substitute.For<IVgaFunctionality>();

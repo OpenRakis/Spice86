@@ -843,6 +843,8 @@ internal static class AsmScenarioCatalog {
             AsmScenario.FromFixture("int9_keeps_interrupted_flags",
                     AsmFixtureCatalog.Int9KeepsInterruptedFlags)
                 .WithTimingDependentState("the IRQ1 frame lands at a run-dependent instruction boundary, so the stale pushed frame bytes differ between modes"),
+            AsmScenario.FromFixture("input_timer_keys", AsmFixtureCatalog.InputTimerKeysReleaseAll)
+                .WithTimingDependentState("the injected-key and timer interrupts land at run-dependent instruction boundaries between modes, so the stale frame bytes left on the stack differ"),
             PartitionScenario("data_global_offset_fault"),
             PartitionScenario("data_jump_tables_segments"),
             AsmScenario.FromFixture("data_jump_tables", AsmFixtureCatalog.DataJumpTablesPatched),
