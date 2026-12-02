@@ -1,6 +1,7 @@
 ﻿namespace Spice86.Core.Emulator.CPU;
 
 using Spice86.Core.Emulator.CPU.Exceptions;
+using Spice86.Core.Emulator.CPU.DescriptorTables;
 using Spice86.Core.Emulator.CPU.Registers;
 using Spice86.Core.Emulator.Memory;
 using Spice86.Core.Emulator.Memory.Mmu;
@@ -183,16 +184,17 @@ public class Stack {
         return res;
     }
 
-    /// <summary>
-    /// Pops a 16-bit segment selector from a stack slot of the given width: reads only the low 16 bits
-    /// of the slot (matching real hardware's POP Sreg, which discards any upper bits in a 32-bit slot)
-    /// but advances the stack pointer by the full slot width.
-    /// </summary>
-    /// <param name="slotSizeBytes">The slot width in bytes: 2 for a 16-bit operand-size POP, 4 for 32-bit.</param>
-    public ushort PopSegmentSelector(int slotSizeBytes) {
-        ushort value = _memory.UInt16[_state.SS, StackPointer, SegmentAccessKind.Stack];
-        StackPointer = OffsetStackPointer(slotSizeBytes);
-        return value;
+    /// <summary>Pops and loads a segment selector, leaving the stack unchanged if the load faults.</summary>
+    public void PopSegmentRegister(uint segmentRegisterIndex, int slotSizeBytes) {
+        bool stackAddressIs32Bit = StackAddressIs32Bit;
+        uint nextPointer = OffsetStackPointer(slotSizeBytes);
+        ushort selector = Peek16(0);
+        SegmentAndControlRegisterOperations.LoadSegmentRegister(_state, _memory, segmentRegisterIndex, selector);
+        if (stackAddressIs32Bit) {
+            _state.ESP = nextPointer;
+        } else {
+            _state.SP = (ushort)nextPointer;
+        }
     }
 
     /// <summary>
@@ -506,16 +508,8 @@ public class Stack {
     /// frames followed by the new frame pointer itself, before allocating <paramref name="storageSize"/>
     /// bytes of dynamic storage.
     /// Two independent axes control this instruction, and must not be conflated:
-    /// - The stack's own address width (SS's D/B bit, via <see cref="StackAddressIs32Bit"/>) governs
-    ///   how the frame-pointer CHAIN-WALK addresses are computed/wrapped (BP-based 16-bit addressing
-    ///   vs EBP-based 32-bit addressing), and how the new frame pointer value itself is formed: when
-    ///   the stack is 16-bit, the eventual BP writeback only ever touches BP's 16 bits on real hardware,
-    ///   so the untouched upper half of EBP must be folded back into the pushed/stored frame-pointer
-    ///   value everywhere it is used (chain copies and the register writeback alike) - resolved fresh
-    ///   every call since SS can differ between calls to the same code address.
-    /// - The instruction's operand size (<paramref name="operandSize32"/>, safe to fix at parse time
-    ///   since it comes from CS) governs only the WIDTH of the data pushed/copied on the stack (2 vs 4
-    ///   bytes) - independent of the stack's address width.
+    /// - The stack's address width governs stack pointer and frame-chain address arithmetic.
+    /// - The operand size governs the pushed value width and whether BP or EBP is updated.
     /// The stack pointer and frame-pointer register are committed only after the storage-allocation
     /// validation succeeds, so a fault leaves both unchanged (matching real hardware's atomic fault semantics).
     /// </summary>
@@ -527,11 +521,10 @@ public class Stack {
         uint newSp = OffsetStackPointer(-pointerSize);
         WriteFrameValue(newSp, oldBaseValue, operandSize32);
 
-        // A 16-bit stack updates only BP, so preserve EBP's existing upper half when the frame address
-        // is stored as a 32-bit operand and when BP is written back.
+        // A 16-bit stack updates SP without changing the high half of ESP.
         uint newFrameAddress = newSp;
-        if (!StackAddressIs32Bit && _state.CpuMode == CpuMode.Protected) {
-            newFrameAddress = (_state.EBP & 0xFFFF0000u) | newSp;
+        if (!StackAddressIs32Bit) {
+            newFrameAddress = (_state.ESP & 0xFFFF0000u) | newSp;
         }
 
         uint sp = newSp;
@@ -555,15 +548,10 @@ public class Stack {
         _memory.Mmu.TranslateAddress(_state.SS, finalSp, isWrite: true);
 
         StackPointer = finalSp;
-        if (StackAddressIs32Bit) {
+        if (operandSize32) {
             _state.EBP = newFrameAddress;
         } else {
             _state.BP = (ushort)newFrameAddress;
-            if (operandSize32 && _state.CpuMode != CpuMode.Protected) {
-                _state.EBP = _state.BP;
-            } else {
-                _state.EBP = (_state.EBP & 0xFFFF0000u) | _state.BP;
-            }
         }
     }
 

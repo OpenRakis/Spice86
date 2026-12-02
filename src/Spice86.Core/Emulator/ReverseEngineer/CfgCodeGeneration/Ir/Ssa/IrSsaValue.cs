@@ -3,7 +3,7 @@ namespace Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Ir.Ssa;
 /// <summary>
 /// One value the IR SSA tracks: a whole 32-bit general register (any byte of it is part of the value),
 /// a segment register, one of the six status flags, the direction flag, or an opaque resource token
-/// (memory contents, IO port state) ordering side effects.
+/// (memory contents, IO port state, CPU control state) ordering side effects.
 /// </summary>
 internal enum IrSsaValue {
     /// <summary>The EAX register.</summary>
@@ -52,6 +52,8 @@ internal enum IrSsaValue {
     Memory = 21,
     /// <summary>The IO port state token.</summary>
     Io = 22,
+    /// <summary>The CPU control state token.</summary>
+    CpuControl = 23,
     /// <summary>How many values exist.</summary>
-    Count = 23
+    Count = 24
 }

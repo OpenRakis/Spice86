@@ -697,9 +697,17 @@ internal sealed class CSharpExpressionPrinter : ICodeGenerationAstVisitor<CSharp
             left = TruncatedOperand(node.Left, leftFragment) ?? left;
             right = TruncatedOperand(node.Right, rightFragment) ?? right;
         }
-        if (node.BinaryOperation is BinaryOperation.LEFT_SHIFT or BinaryOperation.RIGHT_SHIFT
-            && rightFragment.Constant is ConstantNode shiftCount) {
-            right = ShiftCountText(shiftCount);
+        if (node.BinaryOperation is BinaryOperation.LEFT_SHIFT or BinaryOperation.RIGHT_SHIFT) {
+            if (rightFragment.Constant is ConstantNode shiftCount) {
+                right = ShiftCountText(shiftCount);
+            } else if (node.Right.DataType.BitWidth is BitWidth.DWORD_32 or BitWidth.QWORD_64
+                && node.Right.DataType != DataType.INT32) {
+                right = $"(int){Parenthesize(rightFragment, UnaryPrecedence)}";
+                if (node.Left.DataType == DataType.UINT32
+                    && leftFragment.Constant is { Value: <= int.MaxValue }) {
+                    left += "u";
+                }
+            }
         }
         // C# promotes byte/ushort/short/sbyte arithmetic to int, so the actual evaluated type is not the
         // node's semantic DataType; leave it unknown so a cast back to the operand width is never elided.
@@ -924,7 +932,12 @@ internal sealed class CSharpExpressionPrinter : ICodeGenerationAstVisitor<CSharp
         }
         ConstantNode magnitude = new(DataType.UnsignedFromBitWidth(constant.DataType.BitWidth),
             magnitudeValue);
-        return new CSharpFragment($"{Parenthesize(left, AdditivePrecedence)} - {ConstantLiteral(magnitude).Text}", null, AdditivePrecedence);
+        DataType? resultType = null;
+        if (operationWidth == BitWidth.DWORD_32 && left.Type == DataType.UINT32
+            && magnitude.DataType.BitWidth <= BitWidth.DWORD_32) {
+            resultType = DataType.UINT32;
+        }
+        return new CSharpFragment($"{Parenthesize(left, AdditivePrecedence)} - {ConstantLiteral(magnitude).Text}", resultType, AdditivePrecedence);
     }
 
     public CSharpFragment VisitUnaryOperationNode(UnaryOperationNode node) {
@@ -1173,7 +1186,10 @@ internal sealed class CSharpExpressionPrinter : ICodeGenerationAstVisitor<CSharp
         if (offset.Precedence >= CSharpFragment.AtomicPrecedence) {
             return offset.Text;
         }
-        if (offset.Type?.BitWidth > BitWidth.WORD_16) {
+        if (offsetNode.DataType.BitWidth > BitWidth.WORD_16) {
+            if (offset.Type == DataType.UINT32) {
+                return offset.Text;
+            }
             return $"(uint)({offset.Text})";
         }
         if (OffsetPrintsAsInt(offsetNode)) {

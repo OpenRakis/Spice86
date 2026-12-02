@@ -10,6 +10,12 @@ using Spice86.Core.Emulator.Memory;
 /// (<c>CSharpOverrideHelper</c>), so the two execution paths behave identically.
 /// </summary>
 public static class SegmentAndControlRegisterOperations {
+    /// <summary>Validates and loads the code segment for a direct far transfer.</summary>
+    public static void LoadFarCodeSegment(State state, IMemory memory, ushort selector) {
+        PrivilegeChecks.ValidateFarCodeSegmentTransfer(state, memory, selector);
+        LoadSegmentRegister(state, memory, (uint)SegmentRegisterIndex.CsIndex, selector);
+    }
+
     /// <summary>
     /// Loads a raw selector value into a segment register and refreshes its descriptor cache: the
     /// real-mode synthesized cache (base = selector*16) outside protected mode, or the decoded GDT/LDT

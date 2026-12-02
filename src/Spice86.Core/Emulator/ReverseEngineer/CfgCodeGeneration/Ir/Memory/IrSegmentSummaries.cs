@@ -2,6 +2,7 @@ namespace Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Ir.Memory;
 
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Instruction;
+using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Instruction.ControlFlow;
 using Spice86.Core.Emulator.InterruptHandlers.Common.Contracts;
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Ast;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
@@ -18,7 +19,7 @@ using System.Linq;
 /// The program-wide segment-register summaries: for every generated partition entry, what each of
 /// DS, ES, FS and GS provably holds at every way in (a known value or a shared equality with other
 /// registers, else unknown) and what its returns leave behind (the value preserved, a known
-/// constant, or unknown). The only ways in that carry information are a call edge of the CFG from
+/// constant, or unknown). The only ways in that carry information are a near call edge of the CFG from
 /// an instruction in a generated partition and the DOS loader of the program entry; every other way
 /// (a jump or fall-through from another partition, an execution context entry, a return target)
 /// gives unknown. A callee leaves a register preserved when its write summary reports it not
@@ -467,10 +468,15 @@ internal sealed class IrSegmentSummaries {
         first.EqualityMask == second.EqualityMask
         && first.Values.SequenceEqual(second.Values);
 
-    /// <summary>What the caller proves about every tracked value just before
-    /// <paramref name="call"/>: the resolved values, and the segment-register pairs equal
-    /// there.</summary>
+    /// <summary>What the caller proves about every tracked value at <paramref name="call"/>'s target.
+    /// Far calls and interrupts can enter a task gate and load another task's registers.</summary>
     private Way CallWay(MethodData method, CallSite call) {
+        IVisitableAstNode execution = call.Instruction.ExecutionAst;
+        if (execution is CallFarNode
+            || IrAstChildren.Descendants(execution).OfType<CallFarNode>().Any()
+            || HardwareInterruptEffectBuilder.IsInterruptCall(call.Instruction)) {
+            return new Way([.. Enumerable.Repeat<SegmentValue>(SegmentValue.Unknown.Instance, ValueCount)], 0);
+        }
         SegmentValue[] segmentValues = new SegmentValue[ValueCount];
         for (int i = 0; i < ValueCount; i++) {
             segmentValues[i] = method.Values.ValueOf(call.ReadVersions[i]);

@@ -4,8 +4,12 @@ namespace Spice86.Core.Emulator.CPU.CfgCpu.Ast.Instruction;
 public enum InstructionExecutionHelperOperation {
     /// <summary>Checks the current I/O privilege level.</summary>
     EnsureIoPrivilege,
+    /// <summary>Checks I/O privilege and returns an interrupt flag value.</summary>
+    CheckedInterruptFlag,
     /// <summary>Loads a segment register and its descriptor cache.</summary>
     LoadSegmentRegister,
+    /// <summary>Validates and loads the code segment for a direct far transfer.</summary>
+    LoadFarCodeSegment,
     /// <summary>Validates a far code-segment transfer.</summary>
     ValidateFarCodeSegmentTransfer,
     /// <summary>Reads a control register.</summary>
@@ -52,6 +56,10 @@ public enum InstructionExecutionHelperOperation {
     WasPrivilegeLevelAdjusted,
     /// <summary>Adjusts a selector's requested privilege level.</summary>
     AdjustRequestedPrivilegeLevel,
-    /// <summary>Pops a selector using the stack helper's operand-sized slot.</summary>
-    PopSegmentSelector
+    /// <summary>Pops and validates a segment selector before advancing the stack.</summary>
+    PopSegmentRegister,
+    /// <summary>Creates a nested stack frame using the current stack address size.</summary>
+    Enter,
+    /// <summary>Checks whether the CPU is in real mode.</summary>
+    IsRealMode
 }

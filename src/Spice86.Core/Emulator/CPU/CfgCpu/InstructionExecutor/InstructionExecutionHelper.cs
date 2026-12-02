@@ -93,6 +93,10 @@ public class InstructionExecutionHelper {
         SegmentAndControlRegisterOperations.LoadSegmentRegister(State, Memory, segmentRegisterIndex, selector);
     }
 
+    /// <summary>Validates and loads the code segment for a direct far transfer.</summary>
+    public void LoadFarCodeSegment(ushort selector) =>
+        SegmentAndControlRegisterOperations.LoadFarCodeSegment(State, Memory, selector);
+
     /// <summary>LGDT: loads GDTR from a 6-byte memory pointer (2-byte limit, 4-byte base; 24-bit base with a 16-bit operand).</summary>
     public void LoadGdtr(ushort segment, uint offset, bool operandSize32) {
         SegmentAndControlRegisterOperations.LoadGdtr(State, Memory, segment, offset, operandSize32);
@@ -146,6 +150,14 @@ public class InstructionExecutionHelper {
     /// <summary>Throws #GP if CPL/IOPL do not permit `IN`/`OUT`/`CLI`/`STI`.</summary>
     public void EnsureIoPrivilege() {
         PrivilegeChecks.EnsureIoPrivilege(State);
+    }
+
+    /// <summary>Checks I/O privilege before returning an interrupt flag value.</summary>
+    public bool CheckedInterruptFlag(bool value) => PrivilegeChecks.CheckedInterruptFlag(State, value);
+
+    /// <summary>Returns whether the CPU is in real mode.</summary>
+    public bool IsRealMode() {
+        return State.CpuMode == CpuMode.Real;
     }
 
     /// <summary>LLDT: loads LDTR from a GDT selector.</summary>
@@ -415,7 +427,7 @@ public class InstructionExecutionHelper {
 
     public void Out32(ushort port, uint val) => IoPortDispatcher.WriteDWord(port, val);
 
-    public void HandleCpuException(CfgInstruction instruction, CpuException cpuException) {
+    public void HandleCpuException(CfgInstruction? instruction, CpuException cpuException) {
         // Check if this is an invalid opcode exception and we should fail the emulator
         if (_failOnInvalidOpcode && cpuException is CpuInvalidOpcodeException) {
             throw new InvalidVMOperationException(State, cpuException);
@@ -428,10 +440,10 @@ public class InstructionExecutionHelper {
         // pushes it, and only when the gate/frame layout supports it.
         try {
             // Link to the interrupt handler will likely need to be added
-            instruction.IncreaseMaxSuccessorsCount(InterruptVectorTable[cpuException.InterruptVector]);
+            instruction?.IncreaseMaxSuccessorsCount(InterruptVectorTable[cpuException.InterruptVector]);
             (SegmentedAddress target, SegmentedAddress expectedReturn) = DoInterrupt(cpuException.InterruptVector, cpuException.ErrorCode);
             CurrentFunctionHandler.ICall(target, expectedReturn, instruction, cpuException.InterruptVector);
-            CurrentExecutionContext.CpuFault = true;
+            CurrentExecutionContext.CpuFault = instruction is not null;
         } catch (UnhandledOperationException e) {
             throw new AggregateException(cpuException, e);
         }

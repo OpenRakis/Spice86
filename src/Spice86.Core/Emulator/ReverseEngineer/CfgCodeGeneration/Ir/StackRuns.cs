@@ -37,22 +37,29 @@ using System.Linq;
 /// </summary>
 internal static class StackRuns {
     /// <summary>Merges the stack runs of <paramref name="body"/>.</summary>
-    public static BlockNode Apply(BlockNode body) => ProcessBlock(RewriteChildren(body), true);
-
-    private static IVisitableAstNode Rewrite(IVisitableAstNode node) {
-        // A run inside a fault-observed region is never merged: a fault observes the CPU state
-        // between two pushes or two pops.
-        if (node is CpuFaultTryCatchNode) {
-            return node;
+    public static BlockNode Apply(BlockNode body) {
+        Dictionary<IVisitableAstNode, IVisitableAstNode> rewritten = new(ReferenceEqualityComparer.Instance);
+        Stack<(IVisitableAstNode Node, bool Visited)> pending = new();
+        pending.Push((body, false));
+        while (pending.TryPop(out (IVisitableAstNode Node, bool Visited) item)) {
+            if (rewritten.ContainsKey(item.Node)) {
+                continue;
+            }
+            if (item.Node is CpuFaultTryCatchNode) {
+                rewritten[item.Node] = item.Node;
+            } else if (!item.Visited) {
+                pending.Push((item.Node, true));
+                foreach (IVisitableAstNode child in IrAstChildren.ChildrenOf(item.Node)) {
+                    pending.Push((child, false));
+                }
+            } else {
+                IVisitableAstNode node = IrAstChildren.MapChildren(item.Node, child => rewritten[child]);
+                rewritten[item.Node] = node is BlockNode block
+                    ? ProcessBlock(block, ReferenceEquals(item.Node, body)) : node;
+            }
         }
-        if (node is BlockNode block) {
-            return ProcessBlock(RewriteChildren(block), false);
-        }
-        return IrAstChildren.MapChildren(node, Rewrite);
+        return (BlockNode)rewritten[body];
     }
-
-    private static BlockNode RewriteChildren(BlockNode block) =>
-        new(block.Statements.Select(Rewrite).ToArray());
 
     /// <summary>The statements of one block as <c>(child index, inner index)</c> entries: a
     /// statement inside an instruction boundary is an entry of that boundary's body, a direct

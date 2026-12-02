@@ -25,8 +25,7 @@ public class SimpleInstructionParser : BaseInstructionParser {
     public CfgInstruction ParseNop(ParsingContext context) {
         CfgInstruction instr = new(_idAllocator.AllocateId(), context.Address, context.OpcodeField, context.Prefixes, 1);
         InstructionNode displayAst = new InstructionNode(InstructionOperation.NOP);
-        MethodCallNode cltsCall = new InstructionExecutionHelperCallNode(InstructionExecutionHelperOperation.Clts);
-        IVisitableAstNode execAst = _astBuilder.WithIpAdvancement(instr, cltsCall);
+        IVisitableAstNode execAst = _astBuilder.WithIpAdvancement(instr);
         instr.AttachAsts(displayAst, execAst);
         return instr;
     }

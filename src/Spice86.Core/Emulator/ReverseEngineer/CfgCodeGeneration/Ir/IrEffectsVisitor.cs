@@ -9,11 +9,13 @@ using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Operations;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Value;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Value.Constant;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Visitor;
+using Spice86.Core.Emulator.CPU.Registers;
 using Spice86.Core.Emulator.InterruptHandlers.Common.Contracts;
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Ast;
 using Spice86.Shared.Emulator.Memory;
 
 using System.Collections.Concurrent;
+using System.Linq;
 
 /// <summary>
 /// Computes the <see cref="IrEffects"/> of one IR statement or terminator expression. Nodes that are
@@ -44,7 +46,7 @@ internal sealed class IrEffectsVisitor : ICodeGenerationAstVisitor<IrEffects> {
         new(CpuValues.Esp | CpuValues.Ebp | CpuValues.Ss, CpuValues.Sp | CpuValues.Bp,
             CpuValues.Esp | CpuValues.Ebp, IrTokens.Memory, IrTokens.Memory, false, false);
     private static readonly IrEffects InterruptReturnUse =
-        new(CpuValues.Registers, CpuValues.None, CpuValues.None, IrTokens.All, IrTokens.None, false, false);
+        new(CpuValues.All, CpuValues.None, CpuValues.None, IrTokens.All, IrTokens.None, false, false);
 
     /// <summary>The expansion's own effects of each stack operation and width, without the argument
     /// effects the call itself already contributes.</summary>
@@ -102,7 +104,8 @@ internal sealed class IrEffectsVisitor : ICodeGenerationAstVisitor<IrEffects> {
     public IrEffects VisitCpuFlagNode(CpuFlagNode node) => ReadingFlags(node.FlagMask);
 
     public IrEffects VisitFlagRegisterNode(FlagRegisterNode node) =>
-        new(CpuValues.StatusFlags | CpuValues.Direction, CpuValues.None, CpuValues.None, IrTokens.None, IrTokens.None, false, false);
+        new(CpuValues.StatusFlags | CpuValues.Direction, CpuValues.None, CpuValues.None,
+            IrTokens.CpuControl, IrTokens.None, false, false);
 
     public IrEffects VisitConstantNode(ConstantNode node) => IrEffects.None;
 
@@ -162,6 +165,20 @@ internal sealed class IrEffectsVisitor : ICodeGenerationAstVisitor<IrEffects> {
         ArgumentsOf(node.CallNode).Then(_typedCalls ? ValueCallEffect(node) : IrEffects.Unknown);
 
     private static IrEffects StatementCallEffect(MethodCallNode node) => node switch {
+        InstructionExecutionHelperCallNode { Operation: InstructionExecutionHelperOperation.EnsureIoPrivilege } =>
+            new IrEffects(CpuValues.Cs, CpuValues.None, CpuValues.None,
+                IrTokens.All, IrTokens.All, false, false),
+        InstructionExecutionHelperCallNode { Operation: InstructionExecutionHelperOperation.LoadTr } =>
+            new IrEffects(CpuValues.None, CpuValues.None, CpuValues.None,
+                IrTokens.All, IrTokens.All, false, false),
+        InstructionExecutionHelperCallNode { Operation: InstructionExecutionHelperOperation.ValidateFarCodeSegmentTransfer } =>
+            new IrEffects(CpuValues.Cs, CpuValues.None, CpuValues.None,
+                IrTokens.All, IrTokens.All, false, false),
+        InstructionExecutionHelperCallNode { Operation: InstructionExecutionHelperOperation.LoadFarCodeSegment } =>
+            new IrEffects(CpuValues.Cs, CpuValues.None, CpuValues.Cs,
+                IrTokens.All, IrTokens.All, false, false),
+        InstructionExecutionHelperCallNode { Operation: InstructionExecutionHelperOperation.LoadSegmentRegister } call =>
+            LoadSegmentEffect(call),
         // Descriptor caches, control registers and CPU mode are not represented by individual IR values.
         InstructionExecutionHelperCallNode => IrEffects.Unknown,
         ProgramInterruptCallHelperNode call => ProgramInterruptCall(call),
@@ -173,17 +190,28 @@ internal sealed class IrEffectsVisitor : ICodeGenerationAstVisitor<IrEffects> {
         InterruptServiceCallNode service => ServiceContractEffects.Of(service),
         InterruptCallHelperNode call => ServiceContractEffects.Of(call),
         CallbackHelperNode { Contract: { } contract } => ServiceContractEffects.Of(contract),
+        ProcedureCallHelperNode call when call.Arguments.Any(argument => argument is UntestedFarCallTargetNode) =>
+            IrEffects.Unknown,
         ProcedureCallHelperNode call => call.Summary ?? IrEffects.Unknown,
         FpuControlCallNode => WriteFpuControlWord,
         _ => IrEffects.Unknown
     };
 
     private static IrEffects ValueCallEffect(MethodCallValueNode node) => node switch {
+        InstructionExecutionHelperCallValueNode { Operation: InstructionExecutionHelperOperation.ReadControlRegister } =>
+            new IrEffects(CpuValues.None, CpuValues.None, CpuValues.None,
+                IrTokens.All, IrTokens.All, false, false),
+        // The privilege check does not change registers; keep both tokens as barriers for hidden CPU state.
+        InstructionExecutionHelperCallValueNode { Operation: InstructionExecutionHelperOperation.CheckedInterruptFlag } =>
+            new IrEffects(CpuValues.Cs, CpuValues.None, CpuValues.None,
+                IrTokens.All, IrTokens.All, false, false),
         StackCallValueNode stack => StackEffect(stack.Operation, stack.Width,
             StackExpansionBuilder.Expand(stack)),
         PortReadCallNode => ReadWriteIo,
         DeviceOperationValueNode => ReadWriteIo,
         BitScanCallNode => IrEffects.None,
+        ProcedureCallReturnedElsewhereHelperNode call when call.CallNode.Arguments.Any(argument => argument is UntestedFarCallTargetNode) =>
+            IrEffects.Unknown,
         ProcedureCallReturnedElsewhereHelperNode call => call.Summary ?? IrEffects.Unknown,
         SignatureMatchesHelperNode => ReadMemory,
         FpuControlWordNode => ReadFpuControlWord,
@@ -199,18 +227,19 @@ internal sealed class IrEffectsVisitor : ICodeGenerationAstVisitor<IrEffects> {
             StackExpansionBuilder.Expand(new StackCallNode(StackOperation.Push, BitWidth.WORD_16,
                 new ConstantNode(DataType.UINT16, 0)))).Reads;
 
-    /// <summary>A direct call to a program interrupt handler: it reads the handler's uses, the
-    /// pushed frame's reads (<see cref="InterruptFrameReads"/>) and CS, the pushed FLAGS image
-    /// (status flags and DF) and the interrupt
-    /// effect's reads for a hardware interrupt it can deliver; it may write the handler's writes,
-    /// every status flag and DF (a handler can patch the stacked FLAGS image before its iret) and
-    /// the effect's writes. Nothing is a must-write: an iret restores what it read.</summary>
+    /// <summary>A direct program interrupt may enter a task gate, which saves and restores the
+    /// full CPU state and can change any register. It can also deliver hardware interrupts.</summary>
     private static IrEffects ProgramInterruptCall(ProgramInterruptCallHelperNode node) =>
-        new(node.Handler.Reads | InterruptFrameReads | CpuValues.Cs | CpuValues.StatusFlags
-                | CpuValues.Direction | node.HardwareInterruptEffect.Reads,
-            CpuValues.None,
-            node.Handler.Writes | CpuValues.StatusFlags | CpuValues.Direction | node.HardwareInterruptEffect.Writes,
-            IrTokens.All, IrTokens.All, false, true);
+        new(CpuValues.All, CpuValues.None, CpuValues.All, IrTokens.All, IrTokens.All, false, true);
+
+    private static IrEffects LoadSegmentEffect(InstructionExecutionHelperCallNode call) {
+        CpuValues segments = CpuValues.Es | CpuValues.Cs | CpuValues.Ss | CpuValues.Ds | CpuValues.Fs | CpuValues.Gs;
+        if (call.Arguments is [ConstantNode register, _] && register.Value <= (ulong)SegmentRegisterIndex.GsIndex) {
+            segments = IrValueSets.Of(new SegmentRegisterNode((int)register.Value));
+            return new IrEffects(CpuValues.Cs, segments, CpuValues.None, IrTokens.All, IrTokens.All, false, false);
+        }
+        return new IrEffects(CpuValues.Cs, CpuValues.None, segments, IrTokens.All, IrTokens.All, false, false);
+    }
 
     /// <summary>The call-independent effects of <paramref name="expansion"/> (its statements in
     /// order, operands excluded: the call's arguments are visited by the caller), cached per
@@ -254,8 +283,7 @@ internal sealed class IrEffectsVisitor : ICodeGenerationAstVisitor<IrEffects> {
     /// <summary>The shadow write touches no machine value or token: the interpreter consumes it.</summary>
     public IrEffects VisitSetInterruptShadowNode(SetInterruptShadowNode node) => IrEffects.None;
 
-    /// <summary>An interrupt return restores FLAGS from the stack: it uses every register, segment
-    /// register and both tokens, but not the status flags or the direction flag.</summary>
+    /// <summary>An interrupt return can save the entire CPU state during a task switch.</summary>
     public IrEffects VisitInterruptReturnNode(InterruptReturnNode node) => InterruptReturnUse;
 
     public IrEffects VisitCyclicJumpNode(CyclicJumpNode node) => IrEffects.ExitUse;
@@ -273,7 +301,7 @@ internal sealed class IrEffectsVisitor : ICodeGenerationAstVisitor<IrEffects> {
         if (left is FlagRegisterNode) {
             return right.Accept(this).Then(new IrEffects(
                 CpuValues.None, CpuValues.StatusFlags | CpuValues.Direction, CpuValues.None,
-                IrTokens.None, IrTokens.None, false, false));
+                IrTokens.None, IrTokens.CpuControl, false, false));
         }
         if (left is FpuControlWordNode) {
             return right.Accept(this).Then(WriteFpuControlWord);
@@ -315,10 +343,15 @@ internal sealed class IrEffectsVisitor : ICodeGenerationAstVisitor<IrEffects> {
         new(CpuValues.None, registers, CpuValues.None, IrTokens.None, IrTokens.None, false, false);
 
     private static IrEffects ReadingFlags(ushort flagMask) =>
-        new(FlagValuesOf(flagMask), CpuValues.None, CpuValues.None, IrTokens.None, IrTokens.None, false, false);
+        new(FlagValuesOf(flagMask), CpuValues.None, CpuValues.None,
+            ControlTokenOf(flagMask), IrTokens.None, false, false);
 
     private static IrEffects WritingFlags(ushort flagMask) =>
-        new(CpuValues.None, FlagValuesOf(flagMask), CpuValues.None, IrTokens.None, IrTokens.None, false, false);
+        new(CpuValues.None, FlagValuesOf(flagMask), CpuValues.None,
+            IrTokens.None, ControlTokenOf(flagMask), false, false);
+
+    private static IrTokens ControlTokenOf(ushort flagMask) =>
+        (flagMask & (Flags.Interrupt | Flags.Trap)) != 0 ? IrTokens.CpuControl : IrTokens.None;
 
     private static CpuValues FlagValuesOf(ushort flagMask) {
         CpuValues values = IrValueSets.FromStatusFlags((StatusFlags)flagMask & StatusFlags.All);

@@ -11,6 +11,8 @@ using Microsoft.Extensions.Logging;
 
 using NSubstitute;
 
+using Spice86.Core.Emulator.CPU;
+using Spice86.Core.Emulator.CPU.Registers;
 using Spice86.Core.Emulator.Function;
 using Spice86.Core.Emulator.Memory.Mmu;
 using Spice86.Core.Emulator.VM;
@@ -30,6 +32,55 @@ public class CSharpOverrideHelperTest {
     private const ushort SecondTestCallbackNumber = 0x1001;
 
     private readonly ILogger _loggerServiceMock = Substitute.For<ILogger>();
+
+    [Fact]
+    public void GeneratedCodeGuardsUseTheCurrentCodeSegmentMapping() {
+        // Arrange
+        using Spice86Creator creator = new(binName: "jump2", cpuModel: CpuModel.INTEL_80386);
+        using Spice86DependencyInjection res = creator.Create();
+        Machine machine = res.Machine;
+        CSharpOverrideHelper helper = CreateHelper(machine);
+        machine.Memory[0x3100] = 0xAA;
+        machine.Memory[0x3101] = 0xBB;
+        machine.Memory[0x180] = 0xCC;
+        machine.CpuState.CS = 8;
+        machine.CpuState.SegmentDescriptorCaches[SegmentRegisterIndex.CsIndex] =
+            new SegmentDescriptorCache(0x3000, 0xFFFF, 0x9A, false, false, true);
+        machine.CpuState.ControlRegisters.Cr0 = 1;
+        byte?[] signature = [0xAA, null];
+
+        // Act
+        bool matches = helper.SelectorSignatureMatches(8, 0x100, signature);
+        Action verify = () => helper.VerifySpeculativeEntryOrFail(8, 0x100, signature);
+
+        // Assert
+        matches.Should().BeTrue();
+        verify.Should().NotThrow();
+    }
+
+    [Fact]
+    public void GeneratedCodeGuardsStopAtMismatchButFetchWildcardBytes() {
+        // Arrange
+        using Spice86Creator creator = new(binName: "jump2", cpuModel: CpuModel.INTEL_80386);
+        using Spice86DependencyInjection res = creator.Create();
+        Machine machine = res.Machine;
+        CSharpOverrideHelper helper = CreateHelper(machine);
+        machine.Memory[0x3100] = 0xAA;
+        machine.CpuState.CS = 8;
+        machine.CpuState.SegmentDescriptorCaches[SegmentRegisterIndex.CsIndex] =
+            new SegmentDescriptorCache(0x3000, 0x100, 0x9A, false, false, true);
+        machine.CpuState.ControlRegisters.Cr0 = 1;
+
+        // Act
+        bool mismatch = helper.SelectorSignatureMatches(8, 0x100, [0xCC, null]);
+        Action matchWildcard = () => helper.SelectorSignatureMatches(8, 0x100, [0xAA, null]);
+        Action verifyWildcard = () => helper.VerifySpeculativeEntryOrFail(8, 0x100, [0xAA, null]);
+
+        // Assert
+        mismatch.Should().BeFalse();
+        matchWildcard.Should().Throw<CpuGeneralProtectionFaultException>();
+        verifyWildcard.Should().Throw<CpuGeneralProtectionFaultException>();
+    }
 
     [Fact]
     public void ChainRunningAnOverrideBelowCallStackLevelLogsNoWarning() {
@@ -206,6 +257,43 @@ public class CSharpOverrideHelperTest {
         Assert.Equal(1, overrides.ThirdFunctionCalled);
         Assert.Equal(1, overrides.FirstInstructionOverridenCalled);
         Assert.Equal(1, overrides.FirstDoOnTopOfInstructionCalled);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DispatchCpuFault_TailFaultValidatesItsOwnResume(bool observed) {
+        // Arrange
+        using Spice86Creator creator = new(binName: "jump2");
+        using Spice86DependencyInjection res = creator.Create();
+        Machine machine = res.Machine;
+        machine.CpuState.SS = 0x3000;
+        machine.CpuState.SP = 0x0100;
+        machine.InterruptVectorTable[0] = new SegmentedAddress(0x3456, 0x0078);
+        machine.InterruptVectorTable[6] = new SegmentedAddress(0x4567, 0x0089);
+        CSharpOverrideHelper helper = new(new Dictionary<SegmentedAddress, FunctionInformation>(),
+            machine, _loggerServiceMock, new Configuration { HttpApiPort = 0 });
+        SegmentedAddress landing = new(0x5000, 0x0100);
+        SegmentedAddress[] nestedResumes = observed ? [landing] : [];
+        CpuFaultTarget nestedHandler = new(new SegmentedAddress(0x4567, 0x0089), () => () => {
+            machine.CpuState.CS = landing.Segment;
+            machine.CpuState.IP = landing.Offset;
+        });
+        CpuFaultTarget outerHandler = new(new SegmentedAddress(0x3456, 0x0078), () =>
+            helper.DispatchCpuFault(new CpuInvalidOpcodeException("invalid opcode"), 0x3456, 0x0078,
+                [nestedHandler], nestedResumes));
+
+        // Act
+        Action resume = helper.DispatchCpuFault(new CpuDivisionErrorException("division by zero"),
+            0x2000, 0x0042, [outerHandler], []);
+
+        // Assert
+        if (observed) {
+            resume.Should().NotThrow();
+            machine.CpuState.IpSegmentedAddress.Should().Be(landing);
+        } else {
+            resume.Should().Throw<UnrecoverableException>().WithMessage("*which discovery did not observe*");
+        }
     }
 
     [Fact]

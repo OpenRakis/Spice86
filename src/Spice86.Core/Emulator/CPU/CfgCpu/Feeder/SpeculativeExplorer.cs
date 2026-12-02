@@ -4,6 +4,7 @@ using Spice86.Core.Emulator.CPU.CfgCpu.ControlFlowGraph;
 using Spice86.Core.Emulator.CPU.CfgCpu.Linker;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 using Spice86.Core.Emulator.CPU.CfgCpu.Parser;
+using Spice86.Core.Emulator.CPU.Exceptions;
 using Spice86.Core.Emulator.Memory;
 using Spice86.Shared.Emulator.Memory;
 
@@ -14,7 +15,8 @@ using System.Linq;
 /// edges, starting from a freshly observed instruction. All nodes created here are marked
 /// <see cref="CfgInstruction.SetSpeculative"/> = <c>true</c> and inserted into
 /// <see cref="CfgNodeIndex"/>; they are never placed in <see cref="CurrentInstructions"/> or
-/// <see cref="PreviousInstructions"/>.
+/// <see cref="PreviousInstructions"/>. Exploration is skipped while paging is enabled because
+/// speculative fetches would otherwise change page-table state or raise faults.
 ///
 /// <para>The explorer emits a fully-formed live graph via <see cref="NodeLinker.Link"/>:
 /// edges and blocks are built at explore time using the same reconciliation path as observed edges.
@@ -57,12 +59,15 @@ public class SpeculativeExplorer : ICallTargetRegistry {
         bool FollowContinuations);
 
     private readonly IMemory _memory;
+    private readonly State _state;
     private readonly InstructionParser _instructionParser;
     private readonly CfgNodeIndex _nodeIndex;
     private readonly NodeLinker _nodeLinker;
 
-    public SpeculativeExplorer(IMemory memory, InstructionParser instructionParser, CfgNodeIndex nodeIndex, NodeLinker nodeLinker) {
+    public SpeculativeExplorer(IMemory memory, State state, InstructionParser instructionParser,
+        CfgNodeIndex nodeIndex, NodeLinker nodeLinker) {
         _memory = memory;
+        _state = state;
         _instructionParser = instructionParser;
         _nodeIndex = nodeIndex;
         _nodeLinker = nodeLinker;
@@ -76,6 +81,9 @@ public class SpeculativeExplorer : ICallTargetRegistry {
     /// All items are untrusted (no continuation-following).
     /// </summary>
     public void ExploreFrom(CfgInstruction observed) {
+        if (_state.ControlRegisters.PagingEnable) {
+            return;
+        }
         Queue<ExploreItem> worklist = new();
         EnqueueStaticSuccessors(observed, worklist, followContinuations: false);
         Drain(worklist);
@@ -90,6 +98,9 @@ public class SpeculativeExplorer : ICallTargetRegistry {
     /// </summary>
     /// <param name="entry">Handler entry address to seed.</param>
     public void SeedKnownSafe(SegmentedAddress entry) {
+        if (_state.ControlRegisters.PagingEnable) {
+            return;
+        }
         if (_nodeIndex.PoisonSet.Contains(entry)) {
             return;
         }
@@ -110,11 +121,14 @@ public class SpeculativeExplorer : ICallTargetRegistry {
     /// the source executes.
     /// </summary>
     public void RegisterCallTarget(SegmentedAddress source, SegmentedAddress target) {
+        if (_state.ControlRegisters.PagingEnable) {
+            return;
+        }
         if (_nodeIndex.PoisonSet.Contains(source) || _nodeIndex.PoisonSet.Contains(target)) {
             return;
         }
-        CfgInstruction sourceCandidate = _instructionParser.ParseInstructionAt(source);
-        if (sourceCandidate.IsInvalid) {
+        CfgInstruction? sourceCandidate = TryParseInstruction(source);
+        if (sourceCandidate is null || sourceCandidate.IsInvalid) {
             return;
         }
         CfgInstruction? sourceNode = _nodeIndex.GetAtAddressMatchingFinalSignature(source, sourceCandidate.SignatureFinal);
@@ -137,11 +151,15 @@ public class SpeculativeExplorer : ICallTargetRegistry {
             if (_nodeIndex.PoisonSet.Contains(address)) {
                 continue;
             }
-            CfgInstruction candidate = _instructionParser.ParseInstructionAt(address);
+            CfgInstruction? candidate = TryParseInstruction(address);
+            if (candidate is null) {
+                continue;
+            }
             if (candidate.IsInvalid) {
                 _nodeIndex.PoisonSet.Add(address);
                 continue;
             }
+
             // Converge only onto a node that is the SAME instruction (same final-field signature)
             // as the bytes currently in memory. Matching by address alone would wire a predecessor
             // to an unrelated self-modified variant living at the same address.
@@ -167,6 +185,14 @@ public class SpeculativeExplorer : ICallTargetRegistry {
                 _nodeLinker.Link(item.EdgeType, item.Predecessor, candidate);
             }
             EnqueueSuccessorsForNode(candidate, worklist, item.FollowContinuations);
+        }
+    }
+
+    private CfgInstruction? TryParseInstruction(SegmentedAddress address) {
+        try {
+            return _instructionParser.ParseInstructionAt(address);
+        } catch (CpuGeneralProtectionFaultException) {
+            return null;
         }
     }
 

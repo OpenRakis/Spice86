@@ -1965,6 +1965,8 @@ internal static class AsmFixtureCatalog {
             result.Memory.ReadRam(0xF0031)[0xF0030].Should().Be(0x11);
             result.Memory.ReadRam(0xF0035)[0xF0034].Should().Be(0x44);
             result.Memory.ReadRam(0xF0037)[0xF0036].Should().Be(0x55);
+            result.Memory.UInt16[0xF0976].Should().Be(0x00EA);
+            result.Memory.UInt16[0xF0978].Should().Be(0xF000);
         });
     }
 

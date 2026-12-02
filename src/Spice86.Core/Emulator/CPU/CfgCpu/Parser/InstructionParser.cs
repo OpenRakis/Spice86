@@ -196,7 +196,8 @@ public class InstructionParser {
                 parsed.RegisterStaticSuccessorAddress(parsed.NextInMemoryAddress32.ToSegmentedAddress());
             }
             return parsed;
-        } catch (CpuException e) {
+        } catch (CpuException e) when (e is not CpuPageFaultException
+            && (e is not CpuGeneralProtectionFaultException || _parsingTools.State.CpuMode == CpuMode.Real)) {
             return BuildInvalidInstruction(address, prefixes, opcodeField, e);
         } catch (InvalidGroupIndexException) {
             // An undefined GRP reg-field selection (e.g. GRP5 reg=7) is a #UD invalid opcode: route it

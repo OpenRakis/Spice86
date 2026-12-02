@@ -38,7 +38,7 @@ public sealed class SpeculativeLinkerAndPromotionTest : SpeculativeTestBase {
         AddressReadWriteBreakpoints memoryBreakpoints = new();
         AddressReadWriteBreakpoints ioBreakpoints = new();
         EmulatorBreakpointsManager breakpointsManager = new(new PauseHandler(LoggerService), State, Memory, memoryBreakpoints, ioBreakpoints);
-        _currentInstructions = new CurrentInstructions(Memory, breakpointsManager, ReplacerRegistry);
+        _currentInstructions = new CurrentInstructions(Memory, State, breakpointsManager, ReplacerRegistry);
         _previousInstructions = new PreviousInstructions(Memory, ReplacerRegistry);
         _promoter = new SpeculativePromoter(Compiler, _currentInstructions, _previousInstructions);
     }

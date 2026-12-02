@@ -256,9 +256,10 @@ public sealed class IrExpressionPropagationTest {
         IrMethod method = Propagated(block);
 
         // Assert
-        BinaryOperationNode write = AssignmentsTo(method, Es).Should().ContainSingle(
-            "the ES load remains a direct segment-register assignment").Subject;
-        write.Right.Should().BeOfType<RegisterNode>().Which.RegisterIndex.Should().Be((int)RegisterIndex.AxIndex);
+        InstructionExecutionHelperCallNode load = Nodes(method).OfType<InstructionExecutionHelperCallNode>()
+            .Should().ContainSingle(node => node.Operation == InstructionExecutionHelperOperation.LoadSegmentRegister)
+            .Subject;
+        load.Arguments[1].Should().BeOfType<RegisterNode>().Which.RegisterIndex.Should().Be((int)RegisterIndex.AxIndex);
         BinaryOperationNode read = AssignmentsTo(method, Bx).Should().ContainSingle().Subject;
         read.Right.Should().BeOfType<SegmentRegisterNode>().Which.RegisterIndex.Should().Be(Es);
     }

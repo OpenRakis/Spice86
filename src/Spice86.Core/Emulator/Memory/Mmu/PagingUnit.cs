@@ -19,7 +19,7 @@ public sealed class PagingUnit {
     private const uint AccessedBit = 0x20;
     private const uint DirtyBit = 0x40;
     private const uint TableAddressMask = 0xFFFF_F000;
-    private const uint PageOffsetMask = 0xFFF;
+    internal const uint PageOffsetMask = 0xFFF;
 
     private readonly State _state;
     private readonly IMemoryDevice _ram;
@@ -62,7 +62,7 @@ public sealed class PagingUnit {
         MarkAccessed(pageDirectoryEntryAddress, pageDirectoryEntry);
         MarkAccessed(pageTableEntryAddress, pageTableEntry);
         if (isWrite && (pageTableEntry & DirtyBit) == 0) {
-            WriteUInt32(pageTableEntryAddress, pageTableEntry | DirtyBit);
+            WriteUInt32(pageTableEntryAddress, pageTableEntry | AccessedBit | DirtyBit);
         }
 
         return (pageTableEntry & TableAddressMask) + pageOffset;

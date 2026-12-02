@@ -559,7 +559,7 @@ public partial class CfgGeneratedOverrides {
     public virtual Action unknown_F000_0021_F0021() {
         CheckExternalEvents(biosSegment, 0x0021);
         AL = 0x42;
-        return InterruptRet();
+        return InterruptRet(0x0023);
     }
 
     /// <summary>Inputs: DS, flags, DF. Does not return.</summary>
@@ -571,7 +571,7 @@ public partial class CfgGeneratedOverrides {
         Segment0000Globals.Dword0200 = 0xF0000021u;
         Segment0000Globals.Byte0601 = 0xDD;
         InterruptCall(biosSegment, 0x001D, 0x80, biosSegment, 0x0021, unknown_F000_0021_F0021Entry);
-        Segment0000Globals.Byte0602 = AL;
+        DsGlobals.Byte0602 = AL;
         return Hlt();
     }
 

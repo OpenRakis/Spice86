@@ -23,7 +23,7 @@ public sealed class SpeculativeReconcilerTest : SpeculativeTestBase {
         AddressReadWriteBreakpoints ioBreakpoints = new();
         EmulatorBreakpointsManager breakpointsManager =
             new(new PauseHandler(LoggerService), State, Memory, MemoryBreakpoints, ioBreakpoints);
-        _currentInstructions = new CurrentInstructions(Memory, breakpointsManager, ReplacerRegistry);
+        _currentInstructions = new CurrentInstructions(Memory, State, breakpointsManager, ReplacerRegistry);
         PreviousInstructions previousInstructions = new(Memory, ReplacerRegistry);
         SpeculativePromoter promoter = new(Compiler, _currentInstructions, previousInstructions);
         SpeculativeReachabilityPruner pruner = new(ReplacerRegistry);

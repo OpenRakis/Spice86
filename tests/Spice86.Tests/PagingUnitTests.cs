@@ -158,6 +158,7 @@ public class PagingUnitTests {
 
         unit.Translate(0x0234, isWrite: true);
 
+        (ReadUInt32(ram, PageTableBase) & AccessedBit).Should().NotBe(0u);
         (ReadUInt32(ram, PageTableBase) & DirtyBit).Should().NotBe(0u);
         (ReadUInt32(ram, PageDirectoryBase) & DirtyBit).Should().Be(0u);
     }

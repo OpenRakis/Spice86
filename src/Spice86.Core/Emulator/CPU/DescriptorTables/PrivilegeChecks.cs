@@ -29,6 +29,12 @@ public static class PrivilegeChecks {
         }
     }
 
+    /// <summary>Checks I/O privilege before returning the requested interrupt flag value.</summary>
+    public static bool CheckedInterruptFlag(State state, bool value) {
+        EnsureIoPrivilege(state);
+        return value;
+    }
+
     /// <summary>
     /// Throws #GP if executed anywhere but CPL 0 (e.g. `HLT`, `LGDT`/`LIDT`, `MOV CRn`). A no-op in real
     /// mode, where CPL is always effectively 0.

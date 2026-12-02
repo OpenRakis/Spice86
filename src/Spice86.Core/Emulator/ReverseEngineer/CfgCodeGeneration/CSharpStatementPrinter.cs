@@ -161,7 +161,8 @@ internal sealed class CSharpStatementPrinter(CSharpSourceWriter writer, CSharpEx
                 return;
             case InterruptReturnNode interruptReturn:
                 writer.Line(interruptReturn.Width == BitWidth.WORD_16
-                    ? "return InterruptRet();" : "return InterruptRet32();");
+                    ? $"return InterruptRet(0x{interruptReturn.Offset:X4});"
+                    : $"return InterruptRet32(0x{interruptReturn.Offset:X4});");
                 return;
             case BreakNode:
                 writer.Line("break;");
@@ -1071,13 +1072,12 @@ internal sealed class CSharpStatementPrinter(CSharpSourceWriter writer, CSharpEx
             return false;
         }
         if (!targetType.Signed) {
-            return constant.Value <= ConstantNode.Mask(targetType.BitWidth);
+            return !constant.IsNegative && constant.Value <= ConstantNode.Mask(targetType.BitWidth);
         }
-        return targetType.BitWidth switch {
-            BitWidth.BYTE_8 => constant.SignedValue >= sbyte.MinValue && constant.SignedValue <= sbyte.MaxValue,
-            BitWidth.WORD_16 => constant.SignedValue >= short.MinValue && constant.SignedValue <= short.MaxValue,
-            _ => constant.SignedValue >= int.MinValue && constant.SignedValue <= int.MaxValue
-        };
+        ulong maximum = ConstantNode.Mask(targetType.BitWidth) >> 1;
+        return constant.IsNegative
+            ? constant.SignedValue >= -(long)maximum - 1
+            : constant.Value <= maximum;
     }
 
     /// <summary>A target a compound assignment may write: a register or a variable, or a memory slot whose

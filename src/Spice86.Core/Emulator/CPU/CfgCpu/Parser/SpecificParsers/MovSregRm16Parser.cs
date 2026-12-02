@@ -4,9 +4,7 @@ using Spice86.Core.Emulator.CPU.CfgCpu.Parser;
 
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Instruction;
-using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Operations;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Value;
-using Spice86.Core.Emulator.CPU.CfgCpu.InstructionExecutor;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction.ModRm;
 using Spice86.Core.Emulator.CPU.Exceptions;
@@ -32,16 +30,11 @@ public class MovSregRm16Parser : BaseInstructionParser {
         MethodCallNode loadSegment = new InstructionExecutionHelperCallNode(InstructionExecutionHelperOperation.LoadSegmentRegister, segIndexNode, rmNode);
         InstructionNode displayAst = new InstructionNode(InstructionOperation.MOV, sregNode, rmNode);
         IVisitableAstNode execAst;
-        if (_state.CpuMode != CpuMode.Real) {
-            if (modRmContext.RegisterIndex == (uint)SegmentRegisterIndex.SsIndex) {
-                IVisitableAstNode setInterruptShadowing = _astBuilder.Flag.SetInterruptShadowing();
-                execAst = _astBuilder.WithIpAdvancement(instr, loadSegment, setInterruptShadowing);
-            } else {
-                execAst = _astBuilder.WithIpAdvancement(instr, loadSegment);
-            }
+        if (modRmContext.RegisterIndex == (uint)SegmentRegisterIndex.SsIndex) {
+            IVisitableAstNode setInterruptShadowing = _astBuilder.Flag.SetInterruptShadowing();
+            execAst = _astBuilder.WithIpAdvancement(instr, loadSegment, setInterruptShadowing);
         } else {
-            BinaryOperationNode assignment = _astBuilder.Assign(DataType.UINT16, sregNode, rmNode);
-            execAst = _astBuilder.WithIpAdvancement(instr, assignment);
+            execAst = _astBuilder.WithIpAdvancement(instr, loadSegment);
         }
         instr.AttachAsts(displayAst, execAst);
         return instr;

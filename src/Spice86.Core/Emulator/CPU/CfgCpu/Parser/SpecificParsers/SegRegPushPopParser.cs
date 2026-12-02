@@ -31,26 +31,17 @@ public class SegRegPushPopParser : BaseInstructionParser {
     public CfgInstruction ParsePopSReg(ParsingContext context, int segRegIndex) {
         CfgInstruction instr = new(_idAllocator.AllocateId(), context.Address, context.OpcodeField, context.Prefixes, 1);
         ValueNode regNode = _astBuilder.Register.SReg(segRegIndex);
-        if (_state.CpuMode == CpuMode.Real) {
-            DataType addressType = DataType.UINT16;
-            ushort realSlotSize = context.HasOperandSize32 ? (ushort)4 : (ushort)2;
-            ValueNode stackPointer = _astBuilder.Register.StackPointer(addressType);
-            ValueNode realPopValue = _astBuilder.Pointer.ToSegmentedPointer(DataType.UINT16, SegmentRegisterIndex.SsIndex, stackPointer);
-            ValueNode nextSp = _astBuilder.Constant.AddConstant(addressType, stackPointer, realSlotSize);
-            BinaryOperationNode assign = _astBuilder.Assign(DataType.UINT16, regNode, realPopValue);
-            BinaryOperationNode advanceStackPointer = _astBuilder.Assign(addressType, stackPointer, nextSp);
-            InstructionNode realDisplayAst = new InstructionNode(InstructionOperation.POP, regNode);
-            IVisitableAstNode realExecAst = _astBuilder.WithIpAdvancement(instr, assign, advanceStackPointer);
-            instr.AttachAsts(realDisplayAst, realExecAst);
-            return instr;
-        }
         ushort slotSize = context.HasOperandSize32 ? (ushort)4 : (ushort)2;
-        ValueNode popValue = new InstructionExecutionHelperCallValueNode(DataType.UINT16, InstructionExecutionHelperOperation.PopSegmentSelector,
-            _astBuilder.Constant.ToNode((uint)slotSize));
         ValueNode segIndexNode = _astBuilder.Constant.ToNode((uint)segRegIndex);
-        MethodCallNode loadSegment = new InstructionExecutionHelperCallNode(InstructionExecutionHelperOperation.LoadSegmentRegister, segIndexNode, popValue);
+        MethodCallNode popSegment = new InstructionExecutionHelperCallNode(InstructionExecutionHelperOperation.PopSegmentRegister,
+            segIndexNode, _astBuilder.Constant.ToNode((uint)slotSize));
         InstructionNode displayAst = new InstructionNode(InstructionOperation.POP, regNode);
-        IVisitableAstNode execAst = _astBuilder.WithIpAdvancement(instr, loadSegment);
+        IVisitableAstNode execAst;
+        if (segRegIndex == (int)SegmentRegisterIndex.SsIndex) {
+            execAst = _astBuilder.WithIpAdvancement(instr, popSegment, _astBuilder.Flag.SetInterruptShadowing());
+        } else {
+            execAst = _astBuilder.WithIpAdvancement(instr, popSegment);
+        }
         instr.AttachAsts(displayAst, execAst);
         return instr;
     }

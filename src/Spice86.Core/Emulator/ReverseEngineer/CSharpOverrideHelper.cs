@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 
 using Spice86.Core.Emulator.CPU;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast;
+using Spice86.Core.Emulator.CPU.CfgCpu.Feeder;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 using Spice86.Core.Emulator.CPU.Exceptions;
 using Spice86.Core.Emulator.CPU.InterruptDelivery;
@@ -42,7 +43,6 @@ using Spice86.Shared.Emulator.Memory;
 using Spice86.Shared.Emulator.VM.Breakpoint;
 using Spice86.Shared.Utils;
 
-using System.Collections.Immutable;
 using System.Linq;
 using System.Numerics;
 
@@ -195,6 +195,10 @@ public class CSharpOverrideHelper {
         SegmentAndControlRegisterOperations.LoadSegmentRegister(State, Memory, segmentRegisterIndex, selector);
     }
 
+    /// <summary>Validates and loads the code segment for a direct far transfer.</summary>
+    public void LoadFarCodeSegment(ushort selector) =>
+        SegmentAndControlRegisterOperations.LoadFarCodeSegment(State, Memory, selector);
+
     /// <summary>
     /// Validates a direct (non-gate) far JMP/CALL code-segment transfer target. Called by generated code
     /// before loading CS for a same-partition far jump, so the compiled override enforces the same
@@ -257,6 +261,14 @@ public class CSharpOverrideHelper {
     /// <summary>Throws #GP if CPL/IOPL do not permit `IN`/`OUT`/`CLI`/`STI`.</summary>
     public void EnsureIoPrivilege() {
         PrivilegeChecks.EnsureIoPrivilege(State);
+    }
+
+    /// <summary>Checks I/O privilege before returning an interrupt flag value.</summary>
+    public bool CheckedInterruptFlag(bool value) => PrivilegeChecks.CheckedInterruptFlag(State, value);
+
+    /// <summary>Returns whether the CPU is in real mode.</summary>
+    public bool IsRealMode() {
+        return State.CpuMode == CpuMode.Real;
     }
 
     /// <summary>LLDT: loads LDTR from a GDT selector.</summary>
@@ -1002,9 +1014,12 @@ public class CSharpOverrideHelper {
     /// Returns an <see cref="Action"/> that performs an IRET instruction when invoked.
     /// </summary>
     /// <returns>returns an <see cref="Action"/> that performs an interrupt return when invoked.</returns>
-    public Action InterruptRet() {
+    public Action InterruptRet(ushort? instructionOffset = null) {
         return () => {
             if (State.CpuMode == CpuMode.Protected) {
+                if (instructionOffset is ushort offset && State.Flags.GetFlag(Flags.NestedTask)) {
+                    State.IP = offset;
+                }
                 ProtectedModeInterruptDispatcher.InterruptReturn16(State, Memory, Stack);
             } else {
                 ReturnOperationsHelper.InterruptRet();
@@ -1016,9 +1031,12 @@ public class CSharpOverrideHelper {
     /// Returns an <see cref="Action"/> that performs a 32-bit IRETD instruction when invoked.
     /// </summary>
     /// <returns>returns an <see cref="Action"/> that performs a 32-bit interrupt return when invoked.</returns>
-    public Action InterruptRet32() {
+    public Action InterruptRet32(ushort? instructionOffset = null) {
         return () => {
             if (State.CpuMode == CpuMode.Protected) {
+                if (instructionOffset is ushort offset && State.Flags.GetFlag(Flags.NestedTask)) {
+                    State.IP = offset;
+                }
                 ProtectedModeInterruptDispatcher.InterruptReturn32(State, Memory, Stack);
             } else {
                 ReturnOperationsHelper.InterruptRet32();
@@ -1667,20 +1685,8 @@ public class CSharpOverrideHelper {
     /// <exception cref="UnrecoverableException">If the interrupt vector number is not recognized.</exception>
     public bool InterruptCallReturnedElsewhere(ushort expectedReturnCs, ushort expectedReturnIp, byte vectorNumber, SegmentedAddress[] redirectedReturns) {
         if (State.CpuMode is CpuMode.Protected or CpuMode.Virtual8086) {
-            uint expectedStackAddress = State.StackPhysicalAddress;
-            // Dispatch already pushes the return frame and selects the gate's target. Generated code
-            // passes the return address explicitly because it does not continuously synchronize IP.
-            SegmentedAddress expectedReturn = new(expectedReturnCs, expectedReturnIp);
-            SegmentedAddress protectedModeTarget = ProtectedModeInterruptDispatcher.Dispatch(
-                State, Memory, Stack, vectorNumber, checkGateDpl: true, errorCode: null, expectedReturn);
-            Func<int, Action>? protectedModeFunction = SearchFunctionOverride(protectedModeTarget);
-            if (protectedModeFunction is null) {
-                throw FailAsUntested($"Could not find an override at address {protectedModeTarget}");
-            }
-            return ExecuteCallEnsuringSameStack(expectedReturnCs, expectedReturnIp, protectedModeTarget.Segment, protectedModeFunction, () => {
-                Action returnAction = protectedModeFunction.Invoke(0);
-                returnAction.Invoke();
-            }, redirectedReturns, expectedStackAddress, false);
+            return ExecuteProtectedInterruptCall(expectedReturnCs, expectedReturnIp, vectorNumber,
+                redirectedReturns, SearchFunctionOverride);
         }
         SegmentedAddress target = Machine.InterruptVectorTable[vectorNumber];
         Func<int, Action>? function = SearchFunctionOverride(target);
@@ -1689,6 +1695,22 @@ public class CSharpOverrideHelper {
         }
 
         return ExecuteInterruptCall(expectedReturnCs, expectedReturnIp, target.Segment, function, redirectedReturns);
+    }
+
+    private bool ExecuteProtectedInterruptCall(ushort expectedReturnCs, ushort expectedReturnIp, byte vectorNumber,
+        SegmentedAddress[] redirectedReturns, Func<SegmentedAddress, Func<int, Action>?> resolveHandler) {
+        uint expectedStackAddress = State.StackPhysicalAddress;
+        // Dispatch already pushes the return frame and selects the gate's target. Generated code
+        // passes the return address explicitly because it does not continuously synchronize IP.
+        SegmentedAddress expectedReturn = new(expectedReturnCs, expectedReturnIp);
+        SegmentedAddress target = ProtectedModeInterruptDispatcher.Dispatch(
+            State, Memory, Stack, vectorNumber, checkGateDpl: true, errorCode: null, expectedReturn);
+        Func<int, Action> function = resolveHandler(target)
+            ?? throw FailAsUntested($"Could not find an override at address {target}");
+        return ExecuteCallEnsuringSameStack(expectedReturnCs, expectedReturnIp, target.Segment, function, () => {
+            Action returnAction = function.Invoke(0);
+            returnAction.Invoke();
+        }, redirectedReturns, expectedStackAddress, false);
     }
 
     private bool ExecuteInterruptCall(ushort expectedReturnCs, ushort expectedReturnIp, ushort targetCs, Func<int, Action> function, SegmentedAddress[] redirectedReturns) {
@@ -1952,6 +1974,15 @@ public class CSharpOverrideHelper {
     /// <exception cref="UnrecoverableException">If the interrupt vector no longer points to the handler.</exception>
     public void InterruptCall(ushort expectedReturnCs, ushort expectedReturnIp, byte vectorNumber,
         ushort handlerCs, ushort handlerIp, Func<int, Action> handler) {
+        if (State.CpuMode is CpuMode.Protected or CpuMode.Virtual8086) {
+            ExecuteProtectedInterruptCall(expectedReturnCs, expectedReturnIp, vectorNumber, NoRedirectedReturns, target => {
+                if (target.Segment != handlerCs || target.Offset != handlerIp) {
+                    throw FailAsUntested($"Interrupt vector 0x{vectorNumber:X2} points to {target}, not to the handler {handlerCs:X4}:{handlerIp:X4} the generated code calls");
+                }
+                return handler;
+            });
+            return;
+        }
         SegmentedAddress target = Machine.InterruptVectorTable[vectorNumber];
         if (target.Segment != handlerCs || target.Offset != handlerIp) {
             throw FailAsUntested($"Interrupt vector 0x{vectorNumber:X2} points to {target}, not to the handler {handlerCs:X4}:{handlerIp:X4} the generated code calls");
@@ -2000,13 +2031,21 @@ public class CSharpOverrideHelper {
                     EnterCpuFaultHandler(faultCs, faultIp, handler);
                 }
                 Action resume = target.Invoke();
-                return () => {
-                    resume();
-                    VerifyObservedFaultResume(faultCs, faultIp, handler, resumeTargets);
-                };
+                if (resume.Target is FaultResumeAction nested && resume == nested.Invoke) {
+                    return resume;
+                }
+                return new FaultResumeAction(this, resume, faultCs, faultIp, handler, resumeTargets).Invoke;
             }
         }
         throw FailAsUntested($"Untested CPU fault target {handler} at {faultCs:X4}:{faultIp:X4}");
+    }
+
+    private sealed class FaultResumeAction(CSharpOverrideHelper owner, Action resume, ushort faultCs,
+        ushort faultIp, SegmentedAddress handler, SegmentedAddress[] resumeTargets) {
+        public void Invoke() {
+            resume();
+            owner.VerifyObservedFaultResume(faultCs, faultIp, handler, resumeTargets);
+        }
     }
 
     /// <summary>Fails as untested when the fault handler's return left control at an address
@@ -2373,21 +2412,15 @@ public class CSharpOverrideHelper {
     }
 
     /// <summary>
-    /// Compares the in-memory bytes at the given segmented address against a self-modifying-code selector
-    /// signature, reusing the exact primitives the interpreter uses (<see cref="IMemory.GetSlice"/> over a
-    /// linear slice and <see cref="Signature.ListEquivalent(IList{byte})"/>, where null entries are
-    /// wildcards). This keeps generated selector dispatch provably identical to the execution oracle
-    /// (<c>SelectorNode.GetNextSuccessor</c> / <c>MemoryInstructionMatcher</c>): no MMU translation, no
-    /// segment-limit fault, and no 16-bit offset wraparound.
+    /// Compares instruction bytes at the segmented address against a selector signature using the
+    /// current memory mapping. Null signature entries match any byte.
     /// </summary>
     /// <param name="segment">The segment of the address whose bytes are compared.</param>
     /// <param name="offset">The offset of the address whose bytes are compared.</param>
     /// <param name="signature">The expected byte pattern; null entries match any byte.</param>
     /// <returns><c>true</c> when every non-null signature byte matches memory; otherwise <c>false</c>.</returns>
     public bool SelectorSignatureMatches(ushort segment, ushort offset, byte?[] signature) {
-        uint linearAddress = MemoryUtils.ToPhysicalAddress(segment, offset);
-        IList<byte> bytes = Memory.GetSlice((int)linearAddress, signature.Length);
-        return new Signature(ImmutableList.CreateRange(signature)).ListEquivalent(bytes);
+        return MemoryInstructionMatcher.MatchesSignature(Memory, new SegmentedAddress(segment, offset), signature);
     }
 
     /// <summary>
@@ -2396,16 +2429,14 @@ public class CSharpOverrideHelper {
     /// instruction's body so that self-modifying code performed by an earlier instruction in the same block
     /// is detected before the modified instruction's decode-time-baked body executes. If memory no longer
     /// matches, the speculative decode was wrong and execution falls back to <see cref="FailAsUntested"/>.
-    /// Reads via raw <c>segment*16+offset</c> (no MMU translation) to stay identical to the interpreter oracle that recorded the signature; must change in lockstep with it, never alone.
+    /// The current memory mapping is used to read the instruction bytes.
     /// </summary>
     /// <param name="segment">The segment of the speculative instruction.</param>
     /// <param name="offset">The offset of the speculative instruction.</param>
     /// <param name="runSignature">The signature of the speculative instruction; null entries are wildcards for fields the decoder reads from memory at execution time.</param>
     /// <exception cref="UnrecoverableException">Thrown when memory at the instruction address does not match the expected signature.</exception>
     public void VerifySpeculativeEntryOrFail(ushort segment, ushort offset, byte?[] runSignature) {
-        uint linearAddress = MemoryUtils.ToPhysicalAddress(segment, offset);
-        IList<byte> bytes = Memory.GetSlice((int)linearAddress, runSignature.Length);
-        if (!new Signature(ImmutableList.CreateRange(runSignature)).ListEquivalent(bytes)) {
+        if (!SelectorSignatureMatches(segment, offset, runSignature)) {
             throw FailAsUntested($"Speculative code at {segment:X4}:{offset:X4} no longer matches memory");
         }
     }

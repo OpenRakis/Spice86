@@ -68,6 +68,19 @@ internal sealed class InstructionLowerer : IAstVisitor<IVisitableAstNode> {
     /// <param name="node">The instruction's execution AST.</param>
     public BlockNode LowerForIr(CfgInstruction instruction, IVisitableAstNode node, bool emitExternalEventCheckAfter) {
         IVisitableAstNode body = DivisionPattern.TryMatch(node, instruction.Address) is DivisionPattern division ? new DivisionNode(division) : node.Accept(this);
+        if (body is BlockNode { Statements: [
+                InstructionExecutionHelperCallNode { Operation: InstructionExecutionHelperOperation.EnsureIoPrivilege },
+                BinaryOperationNode {
+                    BinaryOperation: BinaryOperation.ASSIGN,
+                    Left: CpuFlagNode { FlagMask: Flags.Interrupt },
+                    Right: ConstantNode
+                } assignment
+            ] }) {
+            body = assignment with {
+                Right = new InstructionExecutionHelperCallValueNode(DataType.BOOL,
+                    InstructionExecutionHelperOperation.CheckedInterruptFlag, assignment.Right)
+            };
+        }
         if (TerminatesControlFlow(node) || !CompletesNormallyVisitor.CompletesNormally(body)) {
             return Sequence(body);
         }
@@ -121,21 +134,19 @@ internal sealed class InstructionLowerer : IAstVisitor<IVisitableAstNode> {
         ushort? offset = TryGetConstantWord(node.TargetAddress.Offset);
         if (segment is not null && offset is not null) {
             return Sequence(PrepareFarJump(segment.Value),
-                EmitConstantJump(node.Instruction, new SegmentedAddress(segment.Value, offset.Value)));
+                EmitConstantJump(node.Instruction, new SegmentedAddress(segment.Value, offset.Value), segmentLoaded: true));
         }
 
         return BuildFarRuntimeDispatch(node.Instruction, node.TargetAddress.Segment, node.TargetAddress.Offset, "jump",
             // Every matched branch ends with its own transfer, so it never falls through to the trailing untested-target failure.
-            edge => Sequence(PrepareFarJump(edge.Target.Address.Segment), Transfer.Emit(edge)));
+            edge => Sequence(PrepareFarJump(edge.Target.Address.Segment), Transfer.Emit(edge, segmentLoaded: true)));
     }
 
-    private static BlockNode PrepareFarJump(ushort segment) =>
-        Sequence(
-            new InstructionExecutionHelperCallNode(InstructionExecutionHelperOperation.ValidateFarCodeSegmentTransfer,
-                new ConstantNode(DataType.UINT16, segment)),
-            new InstructionExecutionHelperCallNode(InstructionExecutionHelperOperation.LoadSegmentRegister,
-                new ConstantNode(DataType.UINT32, (uint)SegmentRegisterIndex.CsIndex),
-                new ConstantNode(DataType.UINT16, segment)));
+    private BlockNode PrepareFarJump(ushort segment) =>
+        Sequence(new InstructionExecutionHelperCallNode(InstructionExecutionHelperOperation.LoadFarCodeSegment,
+            Context.SegmentVariables.ContainsKey(segment)
+                ? new SegmentVariableNode(segment)
+                : new ConstantNode(DataType.UINT16, segment)));
 
     public IVisitableAstNode VisitCallNearNode(CallNearNode node) {
         if (TryGetConstantWord(node.TargetIp) is not ushort targetOffset) {
@@ -186,9 +197,10 @@ internal sealed class InstructionLowerer : IAstVisitor<IVisitableAstNode> {
     /// and could not be decoded (for example a never-taken arm jumping into data), so that jump fails as
     /// untested at run time.
     /// </summary>
-    private IVisitableAstNode EmitConstantJump(CfgInstruction instruction, SegmentedAddress targetAddress) {
+    private IVisitableAstNode EmitConstantJump(CfgInstruction instruction, SegmentedAddress targetAddress,
+        bool segmentLoaded = false) {
         if (TryResolveConstantTarget(instruction, targetAddress) is ResolvedCfgEdge edge) {
-            return Transfer.Emit(edge);
+            return Transfer.Emit(edge, segmentLoaded: segmentLoaded);
         }
         return UntestedMessages.Jump(instruction.Address);
     }
@@ -646,7 +658,7 @@ internal sealed class InstructionLowerer : IAstVisitor<IVisitableAstNode> {
         new ReturnNode(RetCall(CallDistance.Far, node.RetBitWidth, node.BytesToPop));
 
     public IVisitableAstNode VisitReturnInterruptNode(ReturnInterruptNode node) =>
-        new InterruptReturnNode(node.OperandSize);
+        new InterruptReturnNode(node.OperandSize, node.Instruction.Address.Offset);
 
     public IVisitableAstNode VisitInstructionNode(InstructionNode node) => throw Unsupported(node);
 

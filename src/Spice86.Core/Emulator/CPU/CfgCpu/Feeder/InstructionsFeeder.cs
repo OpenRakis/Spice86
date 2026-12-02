@@ -33,13 +33,13 @@ public class InstructionsFeeder : IClearable {
         NodeLinker? nodeLinker) {
         _instructionParser = new(memory, cpuState, idAllocator);
         _executionCompiler = executionCompiler;
-        CurrentInstructions = new(memory, emulatorBreakpointsManager, replacerRegistry);
+        CurrentInstructions = new(memory, cpuState, emulatorBreakpointsManager, replacerRegistry);
         PreviousInstructions = new(memory, replacerRegistry);
         _signatureReducer = new(replacerRegistry);
         NodeIndex = new(replacerRegistry);
         if (nodeLinker is not null) {
             // Speculative exploration is enabled when a node linker is provided
-            _speculativeExplorer = new(memory, _instructionParser, NodeIndex, nodeLinker);
+            _speculativeExplorer = new(memory, cpuState, _instructionParser, NodeIndex, nodeLinker);
             SpeculativePromoter promoter = new(executionCompiler, CurrentInstructions, PreviousInstructions);
             SpeculativeReachabilityPruner pruner = new(replacerRegistry);
             _speculativeReconciler = new(promoter, pruner, _signatureReducer, NodeIndex);
@@ -172,7 +172,11 @@ public class InstructionsFeeder : IClearable {
     private CfgInstruction ReduceAgainstPrevious(CfgInstruction parsed, SegmentedAddress address) {
         HashSet<CfgInstruction>? previousSet = PreviousInstructions.GetAtAddress(address);
         if (previousSet != null) {
+            Signature parsedSignature = parsed.SignatureFinal;
             foreach (CfgInstruction existing in previousSet) {
+                if (!parsedSignature.Equals(existing.SignatureFinal)) {
+                    continue;
+                }
                 CfgInstruction? reduced = _signatureReducer.ReduceToOne(parsed, existing);
                 if (reduced != null) {
                     return reduced;

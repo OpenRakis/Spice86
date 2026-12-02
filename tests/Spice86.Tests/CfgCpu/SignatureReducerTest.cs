@@ -40,7 +40,9 @@ public class SignatureReducerTest {
             physicalAddress: physicalAddress,
             value: value,
             signatureValue: ImmutableList.Create<byte?>(null, null),
-            final: false);
+            final: false,
+            address: new SegmentedAddress(0x1000, 1),
+            physicallyContiguous: true);
     }
 
     private static CfgInstruction CreateInstruction(ushort value, uint physicalAddress) {
@@ -186,7 +188,9 @@ public class SignatureReducerTest {
             physicalAddress: 0x10000,
             value: opcode,
             signatureValue: ImmutableList.Create<byte?>((byte)opcode),
-            final: true);
+            final: true,
+            address: TestAddress,
+            physicallyContiguous: true);
     }
 
     private static CfgInstruction CreateInstructionWithOpcode(ushort opcode, ushort value, uint physicalAddress) {

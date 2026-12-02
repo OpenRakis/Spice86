@@ -164,15 +164,16 @@ public class BaseInstructionParser {
         CfgInstruction instr, DataType dataType, ValueNode portNode, ValueNode accumulator, bool isInput) {
         InstructionNode displayAst;
         IVisitableAstNode execAst;
+        MethodCallNode ensureIoPrivilege = new InstructionExecutionHelperCallNode(InstructionExecutionHelperOperation.EnsureIoPrivilege);
         if (isInput) {
             MethodCallValueNode ioRead = _astBuilder.Io.IoRead(dataType, portNode);
             displayAst = new InstructionNode(InstructionOperation.IN, accumulator, portNode);
             execAst = _astBuilder.WithIpAdvancement(instr,
-                _astBuilder.Assign(dataType, accumulator, ioRead));
+                ensureIoPrivilege, _astBuilder.Assign(dataType, accumulator, ioRead));
         } else {
             MethodCallNode ioWrite = _astBuilder.Io.IoWrite(dataType, portNode, accumulator);
             displayAst = new InstructionNode(InstructionOperation.OUT, portNode, accumulator);
-            execAst = _astBuilder.WithIpAdvancement(instr, ioWrite);
+            execAst = _astBuilder.WithIpAdvancement(instr, ensureIoPrivilege, ioWrite);
         }
         return (displayAst, execAst);
     }

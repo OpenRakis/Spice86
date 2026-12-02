@@ -13,8 +13,8 @@ using System.Linq;
 /// and stores nothing, so the call reads only its printed arguments (added by the caller, the
 /// way it does for every call) - a bound core returns every contract output, so no output reads
 /// its pre-call value. Only the result targets are must-written; may-write is what the service
-/// writes, and the call touches memory
-/// always and I/O ports when the service does. The call delivers no hardware interrupt: no
+/// writes, and the call touches memory and CPU control state, as well as I/O ports when the service
+/// does. The call delivers no hardware interrupt: no
 /// event delivery occurs inside the selected cores (delivery stays on the separate event-check
 /// statement). The call builds the interrupt frame the interpreted <c>int</c> pushes and pops it
 /// like <c>iret</c>, so it reads the frame's SS/SP/CS/FLAGS/DF in addition to the service inputs.
@@ -46,7 +46,10 @@ internal static class ServiceContractEffects {
                 IrTokens.All, IrTokens.All, false, false);
         }
         CpuValues mayWrite = node.Contract.Registers.Writes;
-        IrTokens tokens = node.Contract.Io ? IrTokens.All : IrTokens.Memory;
+        IrTokens tokens = IrTokens.Memory | IrTokens.CpuControl;
+        if (node.Contract.Io) {
+            tokens |= IrTokens.Io;
+        }
         return new IrEffects(reads, resultMask, mayWrite, tokens, tokens, false, false);
     }
 
@@ -72,10 +75,11 @@ internal static class ServiceContractEffects {
         IrEffects effects = Of(entry.Contract);
         CpuValues reads = effects.Reads | CpuValues.Ss | CpuValues.Sp
             | CpuValues.Cs | CpuValues.StatusFlags | CpuValues.Direction;
-        // The int writes the FLAGS/CS/IP frame and its iret reads it back, whatever the service
-        // itself does to memory.
+        // The int writes the FLAGS/CS/IP frame and its iret reads it back. It also clears and
+        // restores CPU control flags, whatever the service itself does to memory.
+        IrTokens frameTokens = IrTokens.Memory | IrTokens.CpuControl;
         return new IrEffects(reads, effects.MustWrite, effects.MayWrite,
-            effects.TokenReads | IrTokens.Memory, effects.TokenWrites | IrTokens.Memory,
+            effects.TokenReads | frameTokens, effects.TokenWrites | frameTokens,
             effects.MayFault, effects.DeliversInterrupts);
     }
 

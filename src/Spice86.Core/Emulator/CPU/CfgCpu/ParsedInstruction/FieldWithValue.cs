@@ -2,10 +2,21 @@ namespace Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 
 using System.Collections.Immutable;
 
+using Spice86.Shared.Emulator.Memory;
+
 public abstract class FieldWithValue : Signature {
-    public FieldWithValue(ImmutableList<byte?> signatureValue, bool final) : base(signatureValue) {
+    public FieldWithValue(ImmutableList<byte?> signatureValue, bool final, SegmentedAddress address,
+        bool physicallyContiguous) : base(signatureValue) {
         Final = final;
+        Address = address;
+        PhysicallyContiguous = physicallyContiguous;
     }
+
+    /// <summary>The segmented address at which the field was decoded.</summary>
+    public SegmentedAddress Address { get; }
+
+    /// <summary>Whether the field's decoded bytes occupy consecutive physical addresses.</summary>
+    public bool PhysicallyContiguous { get; }
 
     /// <summary>
     /// Physical address of the field in memory

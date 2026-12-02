@@ -139,7 +139,7 @@ public class Flags {
         if (value) {
             FlagRegister |= mask;
         } else {
-            FlagRegister &= (ushort)~mask;
+            FlagRegister &= ~(uint)mask;
         }
     }
 

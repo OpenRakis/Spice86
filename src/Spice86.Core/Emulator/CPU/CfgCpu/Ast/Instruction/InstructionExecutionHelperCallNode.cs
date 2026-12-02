@@ -7,7 +7,7 @@ public sealed record InstructionExecutionHelperCallNode : MethodCallNode {
     /// <param name="arguments">The helper arguments.</param>
     public InstructionExecutionHelperCallNode(InstructionExecutionHelperOperation operation,
         params IVisitableAstNode[] arguments)
-        : base(operation == InstructionExecutionHelperOperation.PopSegmentSelector ? "Stack" : null,
+        : base(operation is InstructionExecutionHelperOperation.PopSegmentRegister or InstructionExecutionHelperOperation.Enter ? "Stack" : null,
             operation.ToString(), arguments) {
         Operation = operation;
     }

@@ -125,6 +125,10 @@ internal sealed class EmulatorMcpTools {
             return Error(ex.Message);
         } catch (OverflowException ex) {
             return Error(ex.Message);
+        } catch (IOException ex) {
+            return Error(ex.Message);
+        } catch (UnauthorizedAccessException ex) {
+            return Error(ex.Message);
         } finally {
             if (shouldResumeOnCommandEnd) {
                 _services.PauseHandler.Resume();

@@ -416,6 +416,8 @@ internal static class MethodStructurizer {
         /// <summary>The number of <c>if</c> levels an arm may be nested into before a branch to a shared
         /// diverging block stays a flat guard.</summary>
         private const int MaxIfDepth = 4;
+        // Keep deeply nested control flow compilable by leaving further branches as gotos.
+        private const int MaxStructuredIfDepth = 64;
 
         private readonly IReadOnlyDictionary<TBlock, LoweredBlock<TBlock>> _memberByBlock = memberByBlock;
         private readonly IReadOnlyDictionary<TBlock, HashSet<string>> _declaredInDominatingBlocks = declaredInDominating;
@@ -711,6 +713,11 @@ internal static class MethodStructurizer {
             }
             GotoNode? trueGoto = OnlyGoto(branch.TrueCase);
             GotoNode? falseGoto = OnlyGoto(branch.FalseCase);
+            if (_ifDepth >= MaxStructuredIfDepth) {
+                Record(trueGoto, GotoKeepReason.NestingLimit);
+                Record(falseGoto, GotoKeepReason.NestingLimit);
+                yield break;
+            }
             if (!ConditionNestable(block, branch.Condition)) {
                 Record(trueGoto, GotoKeepReason.ConditionReadsLocals);
                 Record(falseGoto, GotoKeepReason.ConditionReadsLocals);

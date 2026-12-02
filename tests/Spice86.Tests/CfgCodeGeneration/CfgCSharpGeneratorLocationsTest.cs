@@ -170,6 +170,25 @@ public class CfgCSharpGeneratorLocationsTest {
     }
 
     [Fact]
+    public void KnownAndDynamicAccessesShareRegisterClassAndKeepLocationLabel() {
+        // Arrange
+        GeneratedCSharpProgram program = Generate(
+            (0x0000, [0x8B, 0x1E, 0x20, 0x00]),
+            (0x0004, [0xB8, 0x00, 0x20]),
+            (0x0007, [0x8E, 0xD8]),
+            (0x0009, [0x8B, 0x0E, 0x30, 0x00]),
+            (0x000D, [0xC3]));
+
+        // Assert
+        program.SourceText.Should().Contain("DsGlobals.Word0020");
+        program.SourceText.Should().Contain("DsGlobals.Word0030");
+        program.Files.Select(file => file.Name).Should().NotContain("Segment2000Globals.cs");
+        program.DataSymbolLabels.Should().Contain(label =>
+            label.Name == "Word0030" && label.Address.Equals(new SegmentedAddress(0x2000, 0x0030)));
+        AssertCompiles(program);
+    }
+
+    [Fact]
     public void SharedPointerInstanceUnderDifferentProofs_DemotesToTheOwnRegisterClass() {
         // Arrange: two word reads under DS=0x2000 then DS=0x2001; the second statement's pointer
         // node is replaced by the first statement's instance, as a shared subtree after a pass.
