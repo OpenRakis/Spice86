@@ -22,7 +22,6 @@ using Spice86.Core.Emulator.Devices.Sound.Midi;
 using Spice86.Core.Emulator.Devices.Timer;
 using Spice86.Core.Emulator.Devices.Video;
 using Spice86.Core.Emulator.InterruptHandlers.Bios.Structures;
-using Spice86.Core.Emulator.InterruptHandlers.Input.Keyboard;
 using Spice86.Core.Emulator.InterruptHandlers.VGA.Enums;
 using Spice86.Core.Emulator.InterruptHandlers.VGA.Records;
 using Spice86.Core.Emulator.InterruptHandlers.Dos.Ems;
@@ -571,64 +570,6 @@ internal sealed class EmulatorMcpTools {
                 return new EmulatorControlResponse {
                     Success = true,
                     Message = $"Keyboard event sent: {parsedKey} {action}"
-                };
-            }
-        });
-    }
-
-    [McpServerTool(Name = "press_key", UseStructuredContent = true), Description("Press a key by writing its BIOS key code directly into the BIOS keyboard buffer (BDA ring at 0040:001E). Parameters: ascii (0-255), scancode (0-255). For extended keys (arrows, function keys): ascii=0, scancode=0x48/0x50/0x4B/0x4D (up/down/left/right). The key code is (scancode<<8)|ascii, exactly what INT 09h stores and INT 16h dequeues, so it works headless with no GUI. No key-up event is generated (the BIOS buffer holds press codes only). Fails when the buffer is full (the game has not consumed pending keys). Prefer this over send_keyboard_key when you need exact scan codes or GUI-independent delivery.")]
-    public CallToolResult PressKey(int ascii, int scanCode) {
-        return ExecuteTool(() => {
-            lock (_services.ToolsLock) {
-                if (ascii is < 0 or > 255) {
-                    throw new ArgumentException("ascii must be 0-255");
-                }
-
-                if (scanCode is < 0 or > 255) {
-                    throw new ArgumentException("scancode must be 0-255");
-                }
-
-                BiosKeyboardBuffer? buffer = _services.BiosKeyboardBuffer;
-                if (buffer == null) {
-                    throw new InvalidOperationException("BiosKeyboardBuffer is not wired");
-                }
-
-                ushort keyCode = (ushort)((scanCode << 8) | ascii);
-                if (!buffer.EnqueueKeyCode(keyCode)) {
-                    throw new InvalidOperationException("BIOS keyboard buffer is full; the emulated program has not consumed pending keys.");
-                }
-
-                return new {
-                    KeyCode = $"0x{keyCode:X4}",
-                    Ascii = ascii,
-                    ScanCode = scanCode,
-                    Success = true
-                };
-            }
-        });
-    }
-
-    [McpServerTool(Name = "send_mouse_packet", UseStructuredContent = true), Description("Send raw PS/2 AUX bytes to the mouse controller as a hex string (1-8 bytes, no separators). For a standard 3-byte packet, use SSXXYY: SS=status byte, XX=X delta, YY=Y delta. Status byte bit layout: bit0=left button, bit1=right button, bit2=middle button, bit3=always 1 for a normal packet header, bit4=X sign, bit5=Y sign, bit6=X overflow, bit7=Y overflow. XX and YY are signed 8-bit deltas (two's complement). Examples: 080000 (no movement, no button), 090100 (left button + X=+1), 08FF00 (X=-1).")]
-    public CallToolResult SendMousePacket([StringSyntax("Hexadecimal")] string packetData) {
-        return ExecuteTool(() => {
-            lock (_services.ToolsLock) {
-                Intel8042Controller? controller = _services.Intel8042Controller;
-                if (controller == null) {
-                    throw new InvalidOperationException("PS/2 controller is not available");
-                }
-
-                byte[] bytes = ParseHexData(packetData);
-                if (bytes.Length > 8) {
-                    throw new ArgumentException("Mouse packet must be 1-8 bytes", nameof(packetData));
-                }
-
-                foreach (byte packetByte in bytes) {
-                    controller.AddAuxByte(packetByte);
-                }
-
-                return new EmulatorControlResponse {
-                    Success = true,
-                    Message = $"Mouse packet sent ({bytes.Length} byte(s))"
                 };
             }
         });

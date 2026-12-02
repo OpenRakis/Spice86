@@ -619,8 +619,6 @@ public class Spice86DependencyInjection : IDisposable {
         Intel8042Controller intel8042Controller = new(
             state, ioPortDispatcher, a20Gate, dualPic, emulationLoopScheduler,
             configuration.FailOnUnhandledPort, loggerService, inputEventHub);
-        emulatorMcpServices.Intel8042Controller = intel8042Controller;
-        emulatorMcpServices.BiosKeyboardBuffer = biosKeyboardBuffer;
         inputEventHub.KeyboardDevice = intel8042Controller.KeyboardDevice;
         BiosKeyboardInt9Handler biosKeyboardInt9Handler = new(memory, biosDataArea,
             stack, state, serviceCallEvents, cfgCpu, dualPic, systemBiosInt15Handler,
@@ -667,7 +665,6 @@ public class Spice86DependencyInjection : IDisposable {
             InstallDefaultInterruptHandlers(interruptInstaller, dualPic, biosDataArea, loggerService);
         }
 
-        emulatorMcpServices.Intel8042Controller = intel8042Controller;
         emulatorMcpServices.InputEventHub = inputEventHub;
         emulatorMcpServices.SoundBlaster = soundBlaster;
         emulatorMcpServices.Opl3Fm = opl;
@@ -830,6 +827,7 @@ public class Spice86DependencyInjection : IDisposable {
         ProgramExecutor = createdProgramExecutor;
         McpServices = emulatorMcpServices;
         _mcpHttpTransport = mcpHttpTransport;
+        pauseHandler.Pausing += () => inputEventHub.ReleaseAllKeys();
 
         if (mainWindowServices is not null) {
             _dumpProgressUiService = new DumpProgressUiService(
