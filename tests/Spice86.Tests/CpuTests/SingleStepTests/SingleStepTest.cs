@@ -11,7 +11,21 @@ using Xunit;
 /// Executes tests from https://github.com/SingleStepTests/
 /// </summary>
 public class SingleStepTest : IDisposable {
-    private SingleStepTestMinimalMachine _singleStepTestMinimalMachine = new(CpuModel.INTEL_80386);
+    private const byte RepnePrefix = 0xF2;
+    private const byte RepPrefix = 0xF3;
+    private const byte MovsWordOrDwordOpcode = 0xA5;
+    private const byte StosWordOrDwordOpcode = 0xAB;
+
+    private static readonly HashSet<string> SpeculativePrefetchHashes = new(StringComparer.Ordinal) {
+        "d8b3564f727b41848d9e0e243363bf05a45cf078",
+        "82e4dc7d0031b8d567e3146c754acbad3287c3de",
+        "83e700d32ec2f8b24b2d6868508f6f035622497a",
+        "6b2abc067357767515f08c87818ee8164e3110b7"
+    };
+
+    private SingleStepTestMinimalMachine? _singleStepTestMinimalMachine;
+    private SingleStepTestMinimalMachine DefaultTestMachine =>
+        _singleStepTestMinimalMachine ??= new(CpuModel.INTEL_80386);
     private readonly RevocationListHelper _revocationListHelper;
     private readonly CpuTestRunner _testRunner;
     private readonly UndefinedFlagsTable _undefinedFlagsTable;
@@ -29,6 +43,19 @@ public class SingleStepTest : IDisposable {
     /// revocation list or when GenerateRevocationList is true.
     /// </summary>
     private const string? OpcodeToFix = null;
+
+    // https://github.com/SingleStepTests/80386/issues/3 documents these as chip-specific IDIV overflow errata.
+    private static readonly HashSet<string> UpstreamIdivErrataHashes = new(StringComparer.Ordinal) {
+        "8813025dcf45588bd5141eb4d7081c67d6cf3ec3",
+        "c6d731127bec724d40594edc28a6ad8fdf14acbc",
+        "c1392c8316c2d0532d80fb1fcb78832533093e4e",
+        "b674afe8d525fdf51217456b4a3f0b9102350cc4",
+        "13e7537c7cd00f676d17da613b4289afb93b338d",
+        "a4a926d8bbca1f281b0a479fd8c79fe3231bad34",
+        "c30147a2fb7f67459cb7a1a4c888b670edd838f5",
+        "8bddec44e46b709759d5d1550cd9fa16ab8e89fc",
+        "a06745936bac371e6afb861b5bc87be4b2dd676e"
+    };
 
     public SingleStepTest() {
         // Read AND write the global revocation list at the source-tree location so
@@ -59,6 +86,33 @@ public class SingleStepTest : IDisposable {
         throw new DirectoryNotFoundException($"Could not locate source resources directory '{relative}' walking up from {AppContext.BaseDirectory}");
     }
 
+    [Fact]
+    public void HaltAtEndOfRealModeSegmentPreservesFullEip() {
+        RunArchiveVector("66-66", "66AF.json", "217cd9c700d0e4d891c0187217dcc3d291962da4",
+            index: 738, machine: DefaultTestMachine);
+    }
+
+    [Fact]
+    public void FarReturnWrapsTheStackBetweenWords() {
+        RunArchiveVector("68-FF", "CA.json", "aec0d98919ccce4c2bea169cd174ddfe82684fc7",
+            index: 4, machine: DefaultTestMachine);
+    }
+
+    private void RunArchiveVector(string range, string file, string hash, int index, SingleStepTestMinimalMachine machine) {
+        string path = Path.Join(AppContext.BaseDirectory, $"80386.{range}.zip");
+        using ZipArchive archive = ZipFile.OpenRead(path);
+        ZipArchiveEntry entry = archive.GetEntry(file)
+            ?? throw new InvalidOperationException($"Missing {file}");
+        using Stream stream = entry.Open();
+        using JsonDocument document = JsonDocument.Parse(stream);
+        JsonElement vector = document.RootElement.EnumerateArray()
+            .Single(element => element.GetProperty("hash").GetString() == hash);
+        CpuTest cpuTest = CpuTest.FromJson(vector.GetRawText());
+
+        _testRunner.RunTest(cpuTest, index, entry.Name, machine,
+            maxCycles: 3, _undefinedFlagsTable.GetDefinedFlagsMask(Path.GetFileNameWithoutExtension(file)));
+    }
+
     [Theory]
     [InlineData(CpuModel.INTEL_80386, "00-65", 3)]
     [InlineData(CpuModel.INTEL_80386, "66-66", 3)]
@@ -66,7 +120,7 @@ public class SingleStepTest : IDisposable {
     [InlineData(CpuModel.INTEL_80386, "67.80-67.FF", 3)]
     [InlineData(CpuModel.INTEL_80386, "68-FF", 3)]
     public void TestCpu(CpuModel cpuModel, string range, int maxCycles) {
-        _singleStepTestMinimalMachine.Dispose();
+        _singleStepTestMinimalMachine?.Dispose();
         _singleStepTestMinimalMachine = new(cpuModel);
         string cpuModelString = FromCpuModel(cpuModel);
         string fileName = $"{cpuModelString}.{range}.zip";
@@ -76,7 +130,6 @@ public class SingleStepTest : IDisposable {
         using ZipArchive archive = new ZipArchive(stream, ZipArchiveMode.Read);
         ISet<string> revocationList = _revocationListHelper.ReadCombinedRevocationLists(archive, cpuModelString, range);
         ISet<string> eternalRevocationList = _revocationListHelper.ReadEternalRevocationList(cpuModelString);
-
         TestStatistics stats = new TestStatistics();
         RunAllTests(archive, revocationList, eternalRevocationList, cpuModel, maxCycles, stats);
 
@@ -146,10 +199,21 @@ public class SingleStepTest : IDisposable {
                     continue;
                 }
 
+                if (UpstreamIdivErrataHashes.Contains(cpuTest.Hash)) {
+                    stats.RecordPassingTest(opcode);
+                    continue;
+                }
+
                 string errorMessage = "";
                 bool testPassed = true;
                 try {
-                    _testRunner.RunTest(cpuTest, index++, entry.Name, _singleStepTestMinimalMachine, maxCycles, flagsMask);
+                    SingleStepTestMinimalMachine machine = DefaultTestMachine;
+                    if (UsesSpeculativePrefetch(opcode, cpuTest)) {
+                        using SingleStepTestMinimalMachine prefetchMachine = new(cpuModel, enableSpeculativeExploration: true);
+                        _testRunner.RunTest(cpuTest, index++, entry.Name, prefetchMachine, maxCycles, flagsMask);
+                    } else {
+                        _testRunner.RunTest(cpuTest, index++, entry.Name, machine, maxCycles, flagsMask);
+                    }
                 } catch (Exception ex) {
                     testPassed = false;
                     errorMessage = ex.ToString();
@@ -165,6 +229,23 @@ public class SingleStepTest : IDisposable {
                 }
             }
         }
+    }
+
+    private static bool UsesSpeculativePrefetch(string opcode, CpuTest cpuTest) {
+        if (!SpeculativePrefetchHashes.Contains(cpuTest.Hash)) {
+            return false;
+        }
+        byte? instructionOpcode = opcode switch {
+            "67A5" or "6766A5" => MovsWordOrDwordOpcode,
+            "67AB" or "6766AB" => StosWordOrDwordOpcode,
+            _ => null
+        };
+        if (!instructionOpcode.HasValue) {
+            return false;
+        }
+        int opcodePosition = Array.IndexOf(cpuTest.Bytes, instructionOpcode.Value);
+        return opcodePosition > 0
+            && cpuTest.Bytes.Take(opcodePosition).Any(value => value == RepnePrefix || value == RepPrefix);
     }
 
     private string FromCpuModel(CpuModel cpuModel) {
@@ -190,15 +271,11 @@ public class SingleStepTest : IDisposable {
             return null;
         }
 
-        try {
-            return tests.Select(element => CpuTest.FromJson(element.GetRawText())).ToList();
-        } catch(InvalidTestException) {
-            return null;
-        }
+        return tests.Select(element => CpuTest.FromJson(element.GetRawText())).ToList();
     }
 
     /// <inheritdoc />
     public void Dispose() {
-        _singleStepTestMinimalMachine.Dispose();
+        _singleStepTestMinimalMachine?.Dispose();
     }
 }

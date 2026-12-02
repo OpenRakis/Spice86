@@ -9,6 +9,7 @@ using Spice86.Core.Emulator.InterruptHandlers.Common.Contracts;
 using Spice86.Core.Emulator.InterruptHandlers.Common.MemoryWriter;
 using Spice86.Core.Emulator.InterruptHandlers.Input.Keyboard;
 using Spice86.Core.Emulator.Memory;
+using Spice86.Core.Emulator.Memory.Mmu;
 using Spice86.Core.Emulator.OperatingSystem;
 using Spice86.Core.Emulator.OperatingSystem.Devices;
 using Spice86.Core.Emulator.OperatingSystem.Enums;
@@ -2391,8 +2392,10 @@ public class DosInt21Handler : InterruptHandler {
         if (pspSegment == 0) {
             return;
         }
+        Memory.UInt16[ss, (ushort)(callerSp - Stack.InterruptFrameSize - 4), SegmentAccessKind.Stack] = State.DS;
+        Memory.UInt16[ss, (ushort)(callerSp - Stack.InterruptFrameSize - 2), SegmentAccessKind.Stack] = State.ES;
         DosProgramSegmentPrefix psp = new(Memory, MemoryUtils.ToPhysicalAddress(pspSegment, 0));
-        psp.StackPointer = new SegmentedAddress(ss, (ushort)(callerSp - 6));
+        psp.StackPointer = new SegmentedAddress(ss, (ushort)(callerSp - Stack.InterruptFrameSize));
     }
 
     /// <summary>

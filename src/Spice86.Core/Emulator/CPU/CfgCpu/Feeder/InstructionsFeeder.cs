@@ -150,6 +150,14 @@ public class InstructionsFeeder : IClearable {
         }
         return _speculativeReconciler.Reconcile(speculativeGraphNode, liveInstruction, liveInstruction.Address);
     }
+
+    /// <summary>
+    /// Promotes a speculative instruction for one-time execution from the CPU prefetch path.
+    /// </summary>
+    /// <param name="speculativeInstruction">The decoded instruction to execute.</param>
+    public CfgInstruction? PromotePrefetched(CfgInstruction speculativeInstruction) =>
+        _speculativeReconciler?.PromotePrefetched(speculativeInstruction);
+
     internal CfgInstruction ParseAndSetAsCurrent(SegmentedAddress address) {
         CfgInstruction parsed = ParseEnsuringUnique(address);
         CommitObserved(parsed);

@@ -73,4 +73,16 @@ public class SpeculativeReconciler {
         }
         return null;
     }
+
+    /// <summary>
+    /// Promotes a decoded instruction for one-time execution from the prefetch path without caching
+    /// its stale bytes as the current contents of memory.
+    /// </summary>
+    /// <param name="speculativeNode">The decoded instruction to execute.</param>
+    public CfgInstruction? PromotePrefetched(CfgInstruction speculativeNode) {
+        if (!_nodeIndex.Contains(speculativeNode) || !speculativeNode.IsSpeculative) {
+            return null;
+        }
+        return _promoter.Promote(speculativeNode, addToInstructionCaches: false);
+    }
 }

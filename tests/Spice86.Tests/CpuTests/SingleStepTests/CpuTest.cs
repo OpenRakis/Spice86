@@ -75,7 +75,7 @@ public class CpuTest {
             ES = RequireUshortRegister(dto.ES, "es"),
             FS = RequireUshortRegister(dto.FS, "fs"),
             GS = RequireUshortRegister(dto.GS, "gs"),
-            EIP = RequireUshortRegister(dto.EIP, "eip"),
+            EIP = RequireRegister(dto.EIP, "eip"),
             EFlags = RequireRegister(dto.EFlags, "eflags")
         };
     }
@@ -96,7 +96,7 @@ public class CpuTest {
             ES = ValidateUshort(dto.ES ?? initialRegisters.ES, "es"),
             FS = ValidateUshort(dto.FS ?? initialRegisters.FS, "fs"),
             GS = ValidateUshort(dto.GS ?? initialRegisters.GS, "gs"),
-            EIP = ValidateUshort(dto.EIP ?? initialRegisters.EIP, "eip"),
+            EIP = dto.EIP ?? initialRegisters.EIP,
             EFlags = dto.EFlags ?? initialRegisters.EFlags
         };
     }
@@ -227,7 +227,7 @@ public class CpuRegisters {
     public uint EBP { get; set; }
     public uint ESI { get; set; }
     public uint EDI { get; set; }
-    public ushort EIP { get; set; }
+    public uint EIP { get; set; }
     public uint EFlags { get; set; }
 }
 

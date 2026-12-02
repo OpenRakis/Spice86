@@ -401,7 +401,11 @@ public class InstructionExecutionHelper {
     /// </summary>
     public void ExecuteHlt(CfgInstruction instruction) {
         PrivilegeChecks.EnsureCpl0(State, "HLT");
-        MoveIpToEndOfInstruction(instruction);
+        if (State.Flags.CpuModel == CpuModel.INTEL_80386) {
+            State.EIP = instruction.NextInMemoryAddress32.Offset;
+        } else {
+            MoveIpToEndOfInstruction(instruction);
+        }
         if (_hltStopsEmulation || !State.InterruptFlag) {
             State.IsRunning = false;
             return;

@@ -410,9 +410,10 @@ public class Stack {
     /// </summary>
     /// <returns>The value retrieved from the stack, therefore read from memory</returns>
     public SegmentedAddress PopSegmentedAddress() {
-        SegmentedAddress res = _memory.SegmentedAddress16[_state.SS, StackPointer, SegmentAccessKind.Stack];
+        ushort offset = Peek16(0);
+        ushort segment = Peek16(2);
         StackPointer = OffsetStackPointer(4);
-        return res;
+        return new SegmentedAddress(segment, offset);
     }
 
     /// <summary>

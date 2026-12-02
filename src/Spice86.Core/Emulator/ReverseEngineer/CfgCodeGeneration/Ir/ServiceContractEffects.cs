@@ -37,6 +37,9 @@ internal static class ServiceContractEffects {
         } else if (node.RunsEntryHook) {
             reads = CpuValues.Ss | CpuValues.Sp;
         }
+        if (node.Vector == 0x21 && InterruptHandlers.Dos.DosInt21Handler.SavesCallerStack((byte)node.SelectorValue)) {
+            reads |= CpuValues.Ss | CpuValues.Sp | CpuValues.Ds | CpuValues.Es;
+        }
         if (node.Contract.Transfer is ServiceTransferKind.RunsChild) {
             // An EXEC call loads and runs a whole child program: it can write anything, but it
             // reads only the contract's inputs and the frame at the site itself - the observed
@@ -75,6 +78,10 @@ internal static class ServiceContractEffects {
         IrEffects effects = Of(entry.Contract);
         CpuValues reads = effects.Reads | CpuValues.Ss | CpuValues.Sp
             | CpuValues.Cs | CpuValues.StatusFlags | CpuValues.Direction;
+        if (node.Service is { VectorNumber: 0x21 } && node.SelectorValue is { } operation
+            && InterruptHandlers.Dos.DosInt21Handler.SavesCallerStack((byte)operation)) {
+            reads |= CpuValues.Ds | CpuValues.Es;
+        }
         // The int writes the FLAGS/CS/IP frame and its iret reads it back. It also clears and
         // restores CPU control flags, whatever the service itself does to memory.
         IrTokens frameTokens = IrTokens.Memory | IrTokens.CpuControl;

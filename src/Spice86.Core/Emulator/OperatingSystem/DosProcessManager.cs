@@ -652,14 +652,12 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
     }
 
     private void SaveParentStack(ushort parentPspSegment, ushort parentSS, ushort parentReservedSP) {
-        if (parentPspSegment == CommandComSegment) {
-            parentReservedSP = (ushort)(parentReservedSP + IregsFrameSize);
-        } else {
+        if (parentPspSegment != CommandComSegment) {
             _stack.Poke16(-4, _state.DS);
             _stack.Poke16(-2, _state.ES);
         }
         DosProgramSegmentPrefix parentPsp = new(_memory, MemoryUtils.ToPhysicalAddress(parentPspSegment, 0));
-        parentPsp.StackPointer = new SegmentedAddress(parentSS, parentReservedSP);
+        parentPsp.StackPointer = new SegmentedAddress(parentSS, (ushort)(parentReservedSP + IregsFrameSize));
     }
 
     private static void FillEPBForLoadOnlyMode(DosExecParameterBlock paramBlock, DosExecLoadType loadType, DosExecResult execResult) {
@@ -783,8 +781,8 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
             _state.DS = parentPspSegment;
             _state.ES = parentPspSegment;
         } else {
-            _state.DS = _stack.Pop16();
-            _state.ES = _stack.Pop16();
+            _state.DS = _stack.Peek16(-4);
+            _state.ES = _stack.Peek16(-2);
         }
         // Patch the iregs frame with child's TerminateAddress (INT 22h vector).
         _stack.Poke16(0, terminateAddr.Offset);

@@ -74,11 +74,27 @@ public class CfgNodeFeeder {
         if (currentFromGraph == null) {
             return GetInstructionFromMemoryAtIp();
         }
+        if (currentFromGraph is CfgInstruction speculativeInstruction
+            && speculativeInstruction.IsSpeculative
+            && executionContext.LastExecuted is CfgInstruction previousInstruction
+            && IsRepStringWriteFallthrough(previousInstruction, speculativeInstruction)
+            && InstructionsFeeder.PromotePrefetched(speculativeInstruction) is { } prefetchedInstruction) {
+            return prefetchedInstruction;
+        }
         if (currentFromGraph.IsLive) {
             // Instruction is up to date. No need to do anything.
             return currentFromGraph;
         }
         return ReconcileGraphWithMemory(executionContext, currentFromGraph);
+    }
+
+    private static bool IsRepStringWriteFallthrough(CfgInstruction instruction, CfgInstruction nextInstruction) {
+        if (instruction.RepPrefix is null
+            || instruction.NextInMemoryAddress32.ToSegmentedAddress() != nextInstruction.Address) {
+            return false;
+        }
+        // REP string stores can overwrite fall-through bytes after exploration decoded them.
+        return instruction.OpcodeField.Value is 0xA4 or 0xA5 or 0xAA or 0xAB or 0x6C or 0x6D;
     }
 
     /// <summary>

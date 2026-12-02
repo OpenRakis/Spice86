@@ -25,7 +25,7 @@ using Spice86.Shared.Utils;
 public class SingleStepTestMinimalMachine : IDisposable {
     private readonly IList<uint> _modifiedAddresses = new List<uint>();
     private readonly CfgNodeExecutionCompiler _cfgNodeExecutionCompiler;
-    public SingleStepTestMinimalMachine(CpuModel cpuModel) {
+    public SingleStepTestMinimalMachine(CpuModel cpuModel, bool enableSpeculativeExploration = false) {
 
         State state = new State(cpuModel);
         State = state;
@@ -54,7 +54,8 @@ public class SingleStepTestMinimalMachine : IDisposable {
         CfgNodeExecutionCompiler executionCompiler = new CfgNodeExecutionCompiler(new CfgNodeExecutionCompilerMonitor(loggerService), loggerService, JitMode.InterpretedOnly, TestJitSettings.Rewriter, TestJitSettings.GeneratorIr);
         _cfgNodeExecutionCompiler = executionCompiler;
         Cpu = new CfgCpu(memory, state, ioPortDispatcher, callbackHandler, dualPic,
-            emulatorBreakpointsManager, pauseHandler, functionCatalogue, false, false, true, true, false, loggerService,
+            emulatorBreakpointsManager, pauseHandler, functionCatalogue, false, false, true, true,
+            enableSpeculativeExploration: enableSpeculativeExploration, loggerService,
             loggerState, executionCompiler, new SequentialIdAllocator());
     }
 
