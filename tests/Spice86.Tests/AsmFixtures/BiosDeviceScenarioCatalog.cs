@@ -10,6 +10,8 @@ using Spice86.Core.Emulator.Devices.Sound;
 using Spice86.Core.Emulator.Devices.Sound.Blaster;
 using Spice86.Core.Emulator.Memory;
 using Spice86.Core.Emulator.VM;
+using Spice86.Core.Emulator.VM.Breakpoint;
+using Spice86.Shared.Emulator.VM.Breakpoint;
 using Spice86.Tests.Utility;
 
 /// <summary>
@@ -54,17 +56,17 @@ internal static class BiosDeviceScenarioCatalog {
     public static IReadOnlyList<AsmScenario> VgaScenarios =>
         [VgaScrollClearsFullRow(), VgaGraphicsScrollMovesRows(), EgaRilWriteRegister()];
 
-    /// <summary>Sound programs: the two OPL timer/write-delay programs, the Sound Blaster DSP reset
-    /// delay, the MPU-401 command-port acknowledgement handshake, the Sound Blaster port probe and the
+    /// <summary>Sound programs: the two OPL timer/write-delay programs, Sound Blaster reset and IRQ
+    /// timing, the MPU-401 command-port acknowledgement handshake, the Sound Blaster port probe and the
     /// Sound Blaster playback, each run with its own sound model.</summary>
-    public static IReadOnlyList<AsmScenario> SoundScenarios => [.. OplScenarios, SoundBlasterResetDelay(),
+    public static IReadOnlyList<AsmScenario> SoundScenarios => [.. OplScenarios, .. SoundBlasterScenarios,
         MidiAcknowledge(), .. SoundBlasterProbeScenarios, .. SoundBlasterPlaybackScenarios];
 
     /// <summary>The OPL timer/write-delay programs, run with OPL3 synthesis.</summary>
     public static IReadOnlyList<AsmScenario> OplScenarios => [OplWriteDelay(), OplReadDelay()];
 
-    /// <summary>The Sound Blaster DSP reset-delay program, run with an SBPro2 model.</summary>
-    public static IReadOnlyList<AsmScenario> SoundBlasterScenarios => [SoundBlasterResetDelay()];
+    /// <summary>The Sound Blaster reset and DMA IRQ timing programs, run with an SBPro2 model.</summary>
+    public static IReadOnlyList<AsmScenario> SoundBlasterScenarios => [SoundBlasterResetDelay(), SoundBlasterIrqDetection()];
 
     /// <summary>The port probe, once for each Sound Blaster model. The oracle compares what it recorded with
     /// the recordings of the same binary in DOSBox-X and DOSBox Staging.</summary>
@@ -218,6 +220,48 @@ internal static class BiosDeviceScenarioCatalog {
         }).WithTimingDependentState("the DSP reset poll count depends on the host-simulated 20us hardware delay, which is timing-dependent")
             .WithUncomparedParts(FinalStateParts.Console | FinalStateParts.VideoMemory,
                 "the console and the screen print a poll count that depends on how many cycles pass per loop iteration, which differs between the two runs");
+    }
+
+    /// <summary>A DMA probe must deliver IRQ7 after the driver clears its detection byte,
+    /// even when decoding the return from the final DSP write takes longer than the transfer.</summary>
+    public static AsmScenario SoundBlasterIrqDetection() {
+        const string fileName = "sb_irq_detection.com";
+        const string identity = "sb_irq_detection";
+        const ushort coldReturnPointerOffset = 0x103;
+        const int coldDecodeDelayMs = 100;
+        const long maxCycles = 5000000;
+        return new AsmScenario(identity, scope => {
+            string directory = scope.CreateWorkingDirectory(identity);
+            string programPath = CopyResourceFile(SoundSubDirectory, fileName, directory);
+            AsmRunSettings settings = new() {
+                BinName = programPath,
+                ScenarioName = identity,
+                MaxCycles = maxCycles,
+                InstallInterruptVectors = true,
+                CDrive = directory,
+                SbType = SbType.SBPro2,
+                InstructionTimeScale = null,
+                ConfigureMachine = machine => {
+                    RegisterTestPortHandler(scope, machine);
+                    ushort coldReturn = machine.Memory.UInt16[machine.CpuState.CS, coldReturnPointerOffset];
+                    uint address = machine.Memory.Mmu.TranslateAddress(machine.CpuState.CS, coldReturn);
+                    machine.EmulatorBreakpointsManager.ToggleBreakPoint(new AddressBreakPoint(
+                        BreakPointType.MEMORY_READ, address,
+                        (_, _) => Thread.Sleep(TimeSpan.FromMilliseconds(coldDecodeDelayMs)),
+                        isRemovedOnTrigger: false), true);
+                }
+            };
+            return new AsmFixture(settings, [], result => {
+                TestIoPortHandler testHandler =
+                    result.Observations.Get<TestIoPortHandler>(TestPortResultsObservation);
+                testHandler.Details.Should().Equal([2, 7],
+                    "the warmup and cold-return probes must each deliver one IRQ7, after clearing their detection bytes");
+                testHandler.Results.Should().Equal([TestPortSuccess]);
+            });
+        }, [$"{SoundSubDirectory}/{fileName}"])
+            .WithTimingDependentState("host-time interrupt delivery changes the polling count and the saved interrupt frame")
+            .WithUncomparedParts(FinalStateParts.DeviceRegisters,
+                "host-time DMA and timer callback phases differ between interpreted and generated execution");
     }
 
     /// <summary>The MPU-401 handshake program: every byte written to the command port 0x331 (reset,

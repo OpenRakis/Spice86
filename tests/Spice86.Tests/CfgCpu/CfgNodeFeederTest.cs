@@ -26,6 +26,7 @@ using Spice86.Core.Emulator.CPU.CfgCpu.InstructionExecutor.Expressions;
 using Spice86.Core.Emulator.CPU.CfgCpu.Linker;
 using Spice86.Core.Emulator.Function;
 using Spice86.Core.Emulator.VM.Breakpoint;
+using Spice86.Core.Emulator.VM.Clock;
 
 public class CfgNodeFeederTest : IDisposable {
     private const ushort MovAxOpcode = 0xB8;
@@ -53,7 +54,7 @@ public class CfgNodeFeederTest : IDisposable {
         _compiler?.Dispose();
         _compiler = new CfgNodeExecutionCompiler(new CfgNodeExecutionCompilerMonitor(loggerService), loggerService, JitMode.InterpretedOnly, TestJitSettings.Rewriter, TestJitSettings.GeneratorIr);
         CfgNodeFeeder cfgNodeFeeder = new(_memory, _state, emulatorBreakpointsManager, replacerRegistry,
-            _compiler, new SequentialIdAllocator(), enableSpeculativeExploration: false);
+            _compiler, Substitute.For<IEmulatedClock>(), new SequentialIdAllocator(), enableSpeculativeExploration: false);
         ExecutionContextManager executionContextManager = new(_memory, _state, cfgNodeFeeder, replacerRegistry, new(), false, loggerService, loggerState, null);
         ExecutionContext executionContext = executionContextManager.CurrentExecutionContext;
         return (cfgNodeFeeder, executionContext);

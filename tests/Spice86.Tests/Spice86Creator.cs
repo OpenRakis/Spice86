@@ -15,6 +15,8 @@ using Xunit;
 using Spice86.Audio.Filters;
 
 public sealed class Spice86Creator : IDisposable {
+    internal const long DefaultInstructionTimeScale = 333333;
+
     /// <summary>Environment variable that asks every discovery run to copy its standard dump (the
     /// listing and the program files of the generated C#) into <c>&lt;value&gt;/&lt;golden key&gt;/</c>
     /// before the run's export folder is deleted. Used by the generated-code diff workflow.</summary>
@@ -49,7 +51,7 @@ public sealed class Spice86Creator : IDisposable {
         : this(binName, maxCycles,
             installInterruptVectors, failOnUnhandledPort, enableA20Gate, enableXms, enableEms,
             overrideSupplierClassName, cDrive, overrideSupplier, programEntryPointSegment, sbType, oplMode,
-            sbBase, sbIrq, sbDma, sbHdma, exeArgs, instructionTimeScale, jitMode, failOnInvalidOpcode,
+            sbBase, sbIrq, sbDma, sbHdma, exeArgs, instructionTimeScale ?? DefaultInstructionTimeScale, jitMode, failOnInvalidOpcode,
             recordedDataDirectory, reloadCfgGraph, RenderingMode.Async, 0xF000, null,
             enableSpeculativeCfgExploration, clockStartTime, checkBuild, timeMultiplier) {
     }
@@ -130,10 +132,8 @@ public sealed class Spice86Creator : IDisposable {
             SilencedLogs = true,
             HttpApiPort = 0,
             McpHttpPort = 0,
-            // Deterministic cycle-based clock (CyclesClock) to avoid
-            // wall-clock non-determinism in tests.
-            // 333333 is the value that allowed most wall clock based tests to pass without changing all the expected values.
-            InstructionTimeScale = instructionTimeScale ?? 333333,
+            // Fixtures use the instruction clock by default; null explicitly selects host time.
+            InstructionTimeScale = instructionTimeScale,
             JitMode = jitMode,
             JitGeneratorIr = TestJitSettings.GeneratorIr,
             FailOnInvalidOpcode = failOnInvalidOpcode,

@@ -16,6 +16,7 @@ using Spice86.Core.Emulator.Memory;
 using Spice86.Core.Emulator.Memory.Mmu;
 using Spice86.Core.Emulator.VM;
 using Spice86.Core.Emulator.VM.Breakpoint;
+using Spice86.Core.Emulator.VM.Clock;
 using Spice86.Shared.Emulator.Memory;
 using Spice86.Shared.Utils;
 
@@ -38,6 +39,7 @@ public abstract class SpeculativeTestBase : IDisposable {
     protected readonly SequentialIdAllocator IdAllocator;
     protected readonly CfgNodeExecutionCompiler Compiler;
     protected readonly ILogger LoggerService;
+    protected readonly IEmulatedClock Clock = Substitute.For<IEmulatedClock>();
 
     protected SpeculativeTestBase() {
         IdAllocator = new SequentialIdAllocator();
@@ -118,7 +120,7 @@ public abstract class SpeculativeTestBase : IDisposable {
         EmulatorBreakpointsManager breakpointsManager =
             new(new PauseHandler(LoggerService), State, Memory, MemoryBreakpoints, ioBreakpoints);
         InstructionsFeeder feeder = new(breakpointsManager, Memory, State, ReplacerRegistry,
-            Compiler, IdAllocator, nodeLinker: NodeLinker);
+            Compiler, Clock, IdAllocator, nodeLinker: NodeLinker);
         return feeder;
     }
 

@@ -366,7 +366,7 @@ public partial class SoundBlaster : DefaultIOPortHandler, IRequestInterrupt, IBl
                 if (_sb.Mode == DspMode.Dma) {
                     // Catch up to current time, but don't generate an IRQ!
                     // Fixes problems with later sci games.
-                    double t = _clock.ElapsedTimeMs - _lastDmaCallbackTime;
+                    double t = _scheduler.EventTimeMs - _lastDmaCallbackTime;
                     uint s = (uint)(_sb.Dma.Rate * t / 1000.0);
 
                     if (s > _sb.Dma.Min) {
@@ -398,14 +398,19 @@ public partial class SoundBlaster : DefaultIOPortHandler, IRequestInterrupt, IBl
 
             case DmaChannel.DmaEvent.IsUnmasked:
                 if (_sb.Mode == DspMode.DmaMasked && _sb.Dma.Mode != DmaMode.None) {
-                    DspChangeMode(DspMode.Dma);
-                    FlushRemainingDmaTransfer();
-                    MaybeWakeUp();
+                    _clock.BeginHostWork();
+                    try {
+                        DspChangeMode(DspMode.Dma);
+                        FlushRemainingDmaTransfer();
+                        MaybeWakeUp();
 
-                    if (channel.BaseCount <= MaxSingleFrameBaseCount) {
-                        SetCallbackPerFrame();
-                    } else {
-                        SetCallbackPerTick();
+                        if (channel.BaseCount <= MaxSingleFrameBaseCount) {
+                            SetCallbackPerFrame();
+                        } else {
+                            SetCallbackPerTick();
+                        }
+                    } finally {
+                        _clock.EndHostWork();
                     }
                 }
                 break;
@@ -617,7 +622,7 @@ public partial class SoundBlaster : DefaultIOPortHandler, IRequestInterrupt, IBl
         // Used to convert from samples to frames (which is what AddSamples unintuitively uses..)
         byte channels = _sb.Dma.Stereo ? (byte)2 : (byte)1;
 
-        _lastDmaCallbackTime = _clock.ElapsedTimeMs;
+        _lastDmaCallbackTime = _scheduler.EventTimeMs;
 
         // Read the actual data, process it and send it off to the mixer
         switch (_sb.Dma.Mode) {
@@ -1617,6 +1622,9 @@ public partial class SoundBlaster : DefaultIOPortHandler, IRequestInterrupt, IBl
     }
 
     private void SuppressDmaTransfer(uint bytesToRead) {
+        if (_sb.Dma.Left == 0) {
+            return;
+        }
         uint numBytes = bytesToRead;
         if (_sb.Dma.Left < numBytes) {
             numBytes = _sb.Dma.Left;
@@ -1709,6 +1717,7 @@ public partial class SoundBlaster : DefaultIOPortHandler, IRequestInterrupt, IBl
         _sb.Dma.Min = (_sb.Dma.Rate * 3) / 1000;
         SetChannelRateHz((int)freqHz);
         _scheduler.RemoveEvents(ProcessDmaTransferEvent);
+        _scheduler.RemoveEvents(SuppressDmaTransfer);
         _sb.Mode = DspMode.DmaMasked;
         _sb.Dma.Channel?.RegisterCallback(DspDmaCallback);
     }

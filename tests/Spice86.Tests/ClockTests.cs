@@ -14,6 +14,54 @@ using Xunit;
 /// Tests for clock synchronization architecture.
 /// </summary>
 public class ClockTests {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EmulatedClock_HostWorkKeepsNestedIntervalsFrozen(bool pausedDuringHostWork) {
+        // Arrange
+        using EmulatedClock clock = new(null, DateTimeOffset.UnixEpoch, NullLogger.Instance);
+        clock.BeginHostWork();
+        clock.BeginHostWork();
+        double frozen = clock.ElapsedTimeMs;
+
+        // Act
+        clock.EndHostWork();
+        clock.OnPause();
+        if (!pausedDuringHostWork) {
+            clock.OnResume();
+        }
+        Thread.Sleep(10);
+        double nested = clock.ElapsedTimeMs;
+        clock.EndHostWork();
+        Thread.Sleep(10);
+        double after = clock.ElapsedTimeMs;
+
+        // Assert
+        nested.Should().Be(frozen);
+        if (pausedDuringHostWork) {
+            after.Should().Be(frozen);
+        } else {
+            after.Should().BeGreaterThan(frozen);
+        }
+    }
+
+    [Fact]
+    public void EmulatedClock_EndingHostWorkAfterDisposeDoesNotRestartTime() {
+        // Arrange
+        using EmulatedClock clock = new(null, DateTimeOffset.UnixEpoch, NullLogger.Instance);
+        clock.BeginHostWork();
+        clock.Dispose();
+        double frozen = clock.ElapsedTimeMs;
+
+        // Act
+        clock.EndHostWork();
+        clock.OnResume();
+        Thread.Sleep(10);
+
+        // Assert
+        clock.ElapsedTimeMs.Should().Be(frozen);
+    }
+
     [Fact]
     public void EmulatedClock_ReadsCurrentTimeWithoutWaitingForMoreClockReads() {
         // Arrange

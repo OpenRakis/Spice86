@@ -93,8 +93,8 @@ internal sealed record AsmRunSettings {
     /// <summary>Command line arguments passed to the program, or null for none.</summary>
     public string? ExeArgs { get; init; }
 
-    /// <summary>Instruction time scale in instructions per second, or null for the deterministic default.</summary>
-    public long? InstructionTimeScale { get; init; }
+    /// <summary>Instruction time scale in instructions per second, or null for the host-time clock.</summary>
+    public long? InstructionTimeScale { get; init; } = Spice86Creator.DefaultInstructionTimeScale;
 
     /// <summary>Sound Blaster model the machine exposes.</summary>
     public SbType SbType { get; init; } = SbType.None;

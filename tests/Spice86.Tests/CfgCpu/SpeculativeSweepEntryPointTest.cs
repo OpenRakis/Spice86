@@ -39,7 +39,7 @@ public sealed class SpeculativeSweepEntryPointTest : SpeculativeTestBase {
         InstructionReplacerRegistry isolatedRegistry = new();
         EmulatorBreakpointsManager breakpointsManager = new(new PauseHandler(LoggerService), State, Memory,
             MemoryBreakpoints, new AddressReadWriteBreakpoints());
-        return new CfgNodeFeeder(Memory, State, breakpointsManager, isolatedRegistry, Compiler, IdAllocator,
+        return new CfgNodeFeeder(Memory, State, breakpointsManager, isolatedRegistry, Compiler, Clock, IdAllocator,
             enableSpeculativeExploration: false);
     }
 

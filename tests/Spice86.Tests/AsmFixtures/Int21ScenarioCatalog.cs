@@ -573,7 +573,7 @@ internal static class Int21ScenarioCatalog {
                 InstallInterruptVectors = true,
                 EnableA20Gate = true,
                 CDrive = directory,
-                InstructionTimeScale = setup.InstructionTimeScale,
+                InstructionTimeScale = setup.InstructionTimeScale ?? Spice86Creator.DefaultInstructionTimeScale,
                 EnableXms = setup.EnableXms,
                 EnableEms = setup.EnableEms,
                 EnableUmb = setup.EnableUmb,

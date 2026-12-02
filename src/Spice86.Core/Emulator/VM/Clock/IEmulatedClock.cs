@@ -67,4 +67,13 @@ public interface IEmulatedClock : IStatefulDevice<EmulatedClockState>, IDisposab
     /// Called when the emulator is resumed from pause.
     /// </summary>
     void OnResume();
+
+    /// <summary>
+    /// Excludes emulator bookkeeping from host-backed time without changing the user pause state.
+    /// Calls can nest and must be balanced with <see cref="EndHostWork"/>.
+    /// </summary>
+    void BeginHostWork();
+
+    /// <summary>Ends the matching bookkeeping interval, resuming host-backed time only when the emulator is running.</summary>
+    void EndHostWork();
 }

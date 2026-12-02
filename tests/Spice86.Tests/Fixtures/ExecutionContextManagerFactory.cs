@@ -14,6 +14,7 @@ using Spice86.Core.Emulator.Function;
 using Spice86.Core.Emulator.Memory;
 using Spice86.Core.Emulator.Memory.Mmu;
 using Spice86.Core.Emulator.VM.Breakpoint;
+using Spice86.Core.Emulator.VM.Clock;
 using Spice86.Shared.Interfaces;
 using Spice86.Shared.Utils;
 
@@ -41,7 +42,7 @@ internal sealed class ExecutionContextManagerFactory : IDisposable {
         Spice86.Core.Emulator.VM.PauseHandler pauseHandler = new(loggerService);
         CfgNodeFeeder feeder = new(Memory, State, new EmulatorBreakpointsManager(
             pauseHandler, State, Memory,
-            memoryBreakpoints, new AddressReadWriteBreakpoints()), replacerRegistry, _compiler, new SequentialIdAllocator(), enableSpeculativeExploration: false);
+            memoryBreakpoints, new AddressReadWriteBreakpoints()), replacerRegistry, _compiler, Substitute.For<IEmulatedClock>(), new SequentialIdAllocator(), enableSpeculativeExploration: false);
         ContextManager = new ExecutionContextManager(Memory, State, feeder, replacerRegistry,
             functionCatalogue, false, loggerService, loggerState, null);
     }

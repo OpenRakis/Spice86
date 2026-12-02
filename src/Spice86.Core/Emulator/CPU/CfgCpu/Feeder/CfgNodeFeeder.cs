@@ -7,6 +7,7 @@ using Spice86.Core.Emulator.CPU.CfgCpu.Linker;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 using Spice86.Core.Emulator.Memory;
 using Spice86.Core.Emulator.VM.Breakpoint;
+using Spice86.Core.Emulator.VM.Clock;
 
 using Spice86.Shared.Emulator.Memory;
 
@@ -23,13 +24,15 @@ using SequentialIdAllocator = Spice86.Shared.Utils.SequentialIdAllocator;
 public class CfgNodeFeeder {
     private readonly State _state;
     private readonly NodeLinker _nodeLinker;
+    private readonly IEmulatedClock _clock;
 
     public CfgNodeFeeder(IMemory memory, State state, EmulatorBreakpointsManager emulatorBreakpointsManager,
-        InstructionReplacerRegistry replacerRegistry, CfgNodeExecutionCompiler executionCompiler, SequentialIdAllocator idAllocator,
+        InstructionReplacerRegistry replacerRegistry, CfgNodeExecutionCompiler executionCompiler, IEmulatedClock clock, SequentialIdAllocator idAllocator,
         bool enableSpeculativeExploration) {
         _state = state;
+        _clock = clock;
         _nodeLinker = new(replacerRegistry, executionCompiler, idAllocator);
-        InstructionsFeeder = new(emulatorBreakpointsManager, memory, state, replacerRegistry, executionCompiler, idAllocator,
+        InstructionsFeeder = new(emulatorBreakpointsManager, memory, state, replacerRegistry, executionCompiler, clock, idAllocator,
             enableSpeculativeExploration ? _nodeLinker : null);
     }
 
@@ -66,7 +69,12 @@ public class CfgNodeFeeder {
         // Reset it
         executionContext.CpuFault = false;
 
-        return _nodeLinker.Link(type, lastExecuted, toExecute);
+        _clock.BeginHostWork();
+        try {
+            return _nodeLinker.Link(type, lastExecuted, toExecute);
+        } finally {
+            _clock.EndHostWork();
+        }
     }
 
     private ICfgNode DetermineToExecute(ExecutionContext executionContext) {

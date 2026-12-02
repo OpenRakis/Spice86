@@ -975,6 +975,8 @@ sameretloop.spec	program	0	0	0	0	2	3	3	0	0	0	0	0	20	0	-
 sameretloop.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	7	0	-
 save_restore_pairs.spec	program	0	0	0	0	21	10	10	29	29	61	0	0	157	11	-
 save_restore_pairs.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	8	0	-
+sb_irq_detection.ivt.sbpro2.spec	program	0	0	14	12	35	52	36	2	6	8	0	0	130	5	-
+sb_irq_detection.ivt.sbpro2.spec	support	0	0	0	0	5	4	0	4	8	4	0	0	119	1	-
 sb_play_2.ivt.sb16.spec	program	0	0	21	0	47	63	57	7	15	16	2	0	146	6	serviceCalls.Dos>=1
 sb_play_2.ivt.sb16.spec	support	0	0	0	0	9	3	3	5	10	6	0	0	149	1	serviceCalls.UserTimer>=1
 sb_play_3.ivt.sb16.spec	program	0	0	21	0	47	63	57	7	15	16	2	0	146	6	serviceCalls.Dos>=1

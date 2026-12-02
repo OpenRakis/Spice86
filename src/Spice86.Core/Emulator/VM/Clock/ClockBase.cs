@@ -10,6 +10,7 @@ public abstract class ClockBase : IEmulatedClock {
 
     private volatile bool _isPaused;
     private volatile bool _isDisposed;
+    private int _hostWorkDepth;
 
     /// <summary>
     /// The clock parameters, replaced as a whole on each change so that a reader on another thread never
@@ -116,22 +117,57 @@ public abstract class ClockBase : IEmulatedClock {
 
     /// <inheritdoc/>
     public void OnPause() {
-        _isPaused = true;
-        OnPauseCore();
+        lock (_stateLock) {
+            _isPaused = true;
+            OnPauseCore();
+        }
     }
 
     /// <inheritdoc/>
     public void OnResume() {
-        if (!_isDisposed) {
-            _isPaused = false;
-            OnResumeCore();
+        lock (_stateLock) {
+            if (!_isDisposed) {
+                _isPaused = false;
+                if (_hostWorkDepth == 0) {
+                    OnResumeCore();
+                }
+            }
+        }
+    }
+
+    /// <inheritdoc/>
+    public void BeginHostWork() {
+        if (!RawMsIsHostTime) {
+            return;
+        }
+        lock (_stateLock) {
+            if (_hostWorkDepth++ == 0) {
+                OnPauseCore();
+            }
+        }
+    }
+
+    /// <inheritdoc/>
+    public void EndHostWork() {
+        if (!RawMsIsHostTime) {
+            return;
+        }
+        lock (_stateLock) {
+            if (_hostWorkDepth == 0) {
+                throw new InvalidOperationException("No host bookkeeping interval is active.");
+            }
+            if (--_hostWorkDepth == 0 && !IsPaused) {
+                OnResumeCore();
+            }
         }
     }
 
     /// <inheritdoc/>
     public void Dispose() {
-        _isDisposed = true;
-        OnDisposeCore();
+        lock (_stateLock) {
+            _isDisposed = true;
+            OnDisposeCore();
+        }
         GC.SuppressFinalize(this);
     }
 

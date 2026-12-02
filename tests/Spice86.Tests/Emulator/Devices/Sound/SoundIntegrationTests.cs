@@ -6,22 +6,21 @@ using Spice86.Tests.AsmFixtures;
 using Xunit;
 
 /// <summary>
-/// Integration test for the Sound Blaster DSP reset: the reset must answer 0xAA after the 20us
-/// hardware delay, which the program proves by counting its poll iterations. Setup, the SBPro2
-/// model and the oracle live once in <see cref="BiosDeviceScenarioCatalog.SoundBlasterScenarios"/>,
-/// so the generated entry point checks the very same iteration count.
+/// Integration tests for Sound Blaster reset and DMA interrupt timing. Setup, the SBPro2
+/// model and each oracle live in <see cref="BiosDeviceScenarioCatalog.SoundBlasterScenarios"/>,
+/// shared with generated execution.
 /// </summary>
 [Trait("Category", "Sound")]
 public class SoundIntegrationTests {
-    /// <summary>Identities of the Sound Blaster reset scenarios.</summary>
+    /// <summary>Identities of the Sound Blaster timing scenarios.</summary>
     public static IEnumerable<object[]> SoundBlasterScenarioIds =>
         BiosDeviceScenarioCatalog.SoundBlasterScenarios.Select(scenario => new object[] { scenario.Identity });
 
-    /// <summary>Runs the DSP reset program and checks its timing oracle.</summary>
+    /// <summary>Runs a Sound Blaster program and checks its timing oracle.</summary>
     /// <param name="scenarioIdentity">Stable identity of the Sound Blaster scenario.</param>
     [Theory]
     [MemberData(nameof(SoundBlasterScenarioIds))]
-    public void SoundBlasterDspResetProducesAAAfterHardwareDelay(string scenarioIdentity) {
+    public void SoundBlasterProgramMeetsHardwareTimingContract(string scenarioIdentity) {
         // Arrange
         AsmScenario scenario = AsmScenarioCatalog.BiosDeviceScenario(scenarioIdentity);
 

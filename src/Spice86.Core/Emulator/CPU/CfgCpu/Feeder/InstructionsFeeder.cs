@@ -7,6 +7,7 @@ using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 using Spice86.Core.Emulator.CPU.CfgCpu.Parser;
 using Spice86.Core.Emulator.Memory;
 using Spice86.Core.Emulator.VM.Breakpoint;
+using Spice86.Core.Emulator.VM.Clock;
 using Spice86.Shared.Emulator.Memory;
 
 using System.Linq;
@@ -25,14 +26,16 @@ public class InstructionsFeeder : IClearable {
     private readonly InstructionParser _instructionParser;
     private readonly SignatureReducer _signatureReducer;
     private readonly CfgNodeExecutionCompiler _executionCompiler;
+    private readonly IEmulatedClock _clock;
     private readonly SpeculativeExplorer? _speculativeExplorer;
     private readonly SpeculativeReconciler? _speculativeReconciler;
 
     public InstructionsFeeder(EmulatorBreakpointsManager emulatorBreakpointsManager, IMemory memory, State cpuState,
-        InstructionReplacerRegistry replacerRegistry, CfgNodeExecutionCompiler executionCompiler, SequentialIdAllocator idAllocator,
+        InstructionReplacerRegistry replacerRegistry, CfgNodeExecutionCompiler executionCompiler, IEmulatedClock clock, SequentialIdAllocator idAllocator,
         NodeLinker? nodeLinker) {
         _instructionParser = new(memory, cpuState, idAllocator);
         _executionCompiler = executionCompiler;
+        _clock = clock;
         CurrentInstructions = new(memory, emulatorBreakpointsManager, replacerRegistry);
         PreviousInstructions = new(memory, replacerRegistry);
         _signatureReducer = new(replacerRegistry);
@@ -81,7 +84,12 @@ public class InstructionsFeeder : IClearable {
 
         // Instruction was not in cache.
         // Either it has never been parsed or it has been evicted from cache due to self modifying code.
-        return GetFromPreviousOrParse(address);
+        _clock.BeginHostWork();
+        try {
+            return GetFromPreviousOrParse(address);
+        } finally {
+            _clock.EndHostWork();
+        }
     }
 
     private CfgInstruction GetFromPreviousOrParse(SegmentedAddress address) {
