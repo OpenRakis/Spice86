@@ -8,11 +8,13 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
 using Spice86.Core.Emulator.CPU;
+using Spice86.Core.Emulator.Devices.Input.Mouse;
 using Spice86.Core.Emulator.Devices.Sound;
 using Spice86.Core.Emulator.Devices.Sound.Blaster;
 using Spice86.Core.Emulator.InterruptHandlers.VGA;
 using Spice86.Core.Emulator.VM;
 using Spice86.Core.Emulator.VM.Breakpoint;
+using Spice86.Core.Emulator.VM.Input.Recording;
 using Spice86.Shared.Emulator.VM.Breakpoint;
 using Spice86.Core.CLI;
 using Spice86.Shared.Emulator.Keyboard;
@@ -743,6 +745,120 @@ internal static class AsmFixtureCatalog {
             result.Memory.UInt8[0x504].Should().Be(0x2E,
                 "input_timer_keys: the program recorded the make code of the injected C key");
         });
+    }
+
+    /// <summary>Runs input_timer_keys with a mouse move, a left click and a release of all keys before key A,
+    /// injected keys A, B and C and a clock change to 2x in between, recording the applied input, so the
+    /// recording holds every input event kind. No key is down at the release, so it sends no break code, and
+    /// the machine has no mouse, so the mouse events change nothing in the program.
+    /// The oracle checks the result bytes and that the dumped recording holds the
+    /// same events as the committed resource; the exact recorded cycles and times are compared line for line by
+    /// the engine assertion, because generated code applies input enqueued by a cycle breakpoint at that
+    /// breakpoint's cycle while the interpreter applies it after the next instruction.</summary>
+    public static AsmFixture InputTimerKeysRecord(AsmRunScope scope) {
+        AsmRunSettings settings = InputTimerKeysRecordingSettings(scope, "record");
+        settings = settings with {
+            HeadlessKeyInjections = [
+                new HeadlessKeyInjection(5000, gui => gui.SimulateKeyPress(PhysicalKey.A)),
+                new HeadlessKeyInjection(30000, gui => gui.SimulateKeyPress(PhysicalKey.B)),
+                new HeadlessKeyInjection(150000, gui => gui.SimulateKeyPress(PhysicalKey.C))
+            ],
+            ConfigureMachine = machine => {
+                InputEventHub hub = machine.InputEventHub;
+                InjectAtCycle(machine, 2000, () => hub.PostMouseMoveEvent(new MouseMoveEventArgs(0.25, 0.75)));
+                InjectAtCycle(machine, 3000, () => hub.PostMouseButtonEvent(new MouseButtonEventArgs(MouseButton.Left, true)));
+                InjectAtCycle(machine, 3500, () => hub.PostMouseButtonEvent(new MouseButtonEventArgs(MouseButton.Left, false)));
+                InjectAtCycle(machine, 4000, hub.ReleaseAllKeys);
+                InjectAtCycle(machine, 20000, () => hub.SetTimeMultiplier(2));
+            }
+        };
+        return ResultFixture(settings, result => {
+            result.Memory.ReadRam(8, 0x500).Should().Equal(ExpectedRecordedResult,
+                "input_timer_keys record: the injected input produced the recorded scan codes and tick counts");
+            AssertRecordedEventsEqualResource(result, "record");
+        }).WithEngineAssertions((engineScope, _) =>
+            AssertRecordedFileEqualsResource(engineScope, "record"));
+    }
+
+    private static void InjectAtCycle(Machine machine, long cycle, Action inject) {
+        machine.EmulatorBreakpointsManager.ToggleBreakPoint(new AddressBreakPoint(BreakPointType.CPU_CYCLES, cycle,
+            (_, _) => inject(), isRemovedOnTrigger: true), true);
+    }
+
+    /// <summary>Runs input_timer_keys replaying the committed recording scheduled by <paramref name="key"/>
+    /// at <paramref name="cyclesPerSecond"/> cycles per second: the recorded key presses and clock change are
+    /// applied while the live X injection is discarded, so the result bytes are the recorded scan codes and
+    /// the timer ticks counted at each key. When <paramref name="verifyRecordingFile"/> is set the dumped
+    /// recording's events and (as an engine assertion) its exact cycles and times must match the committed
+    /// resource — see <see cref="InputTimerKeysRecord"/> for why the two checks differ.</summary>
+    public static AsmFixture InputTimerKeysReplay(AsmRunScope scope, string variantName, long cyclesPerSecond,
+        ReplayInputKey key, byte[] expectedResult, bool verifyRecordingFile = false) {
+        AsmRunSettings settings = InputTimerKeysRecordingSettings(scope, variantName, verifyRecordingFile);
+        settings = settings with {
+            ReproducibleRun = cyclesPerSecond,
+            InstructionTimeScale = cyclesPerSecond,
+            ReplayInput = "Resources/cpuTests/input_timer_keys.recording.jsonl",
+            ReplayInputBy = key,
+            HeadlessKeyInjections = [
+                new HeadlessKeyInjection(1000, gui => gui.SimulateKeyPress(PhysicalKey.X))
+            ]
+        };
+        AsmFixture fixture = ResultFixture(settings, result => {
+            result.Memory.ReadRam(8, 0x500).Should().Equal(expectedResult,
+                $"input_timer_keys {variantName}: the replayed input produced the recorded scan codes and tick counts");
+            if (verifyRecordingFile) {
+                AssertRecordedEventsEqualResource(result, variantName);
+            }
+        });
+        if (!verifyRecordingFile) {
+            return fixture;
+        }
+        return fixture.WithEngineAssertions((engineScope, _) => AssertRecordedFileEqualsResource(engineScope, variantName));
+    }
+
+    /// <summary>The result bytes at 0x500 of the recorded input_timer_keys run and of a replay at the
+    /// recorded speed: make A, two timer ticks, make B, make C and the recorded tick count.</summary>
+    private static readonly byte[] ExpectedRecordedResult = [0x1E, 0x06, 0x30, 0x36, 0x2E, 0x7C, 0x7C, 0x01];
+
+    private const string InputRecordingObservation = "inputRecording";
+    private const string InputRecordingResource = "Resources/cpuTests/input_timer_keys.recording.jsonl";
+
+    private static AsmRunSettings InputTimerKeysRecordingSettings(AsmRunScope scope, string variantName, bool observe = true) {
+        AsmRunSettings settings = new() {
+            BinName = "input_timer_keys",
+            VariantName = variantName,
+            MaxCycles = 400000,
+            ReproducibleRun = 100000,
+            InstructionTimeScale = 100000,
+            RenderingMode = RenderingMode.Sync,
+            // The program has no mouse interrupt handler: the recorded mouse events reach no device.
+            Mouse = MouseType.None
+        };
+        if (!observe) {
+            return settings;
+        }
+        string directory = scope.CreateWorkingDirectory($"input_timer_keys_{variantName}");
+        scope.AddObservationProvider(InputRecordingObservation,
+            _ => Directory.GetFiles(directory, "spice86dumpInputRecording.jsonl",
+                SearchOption.AllDirectories).Single());
+        return settings with { RecordedDataDirectory = directory };
+    }
+
+    /// <summary>Both modes apply the same recorded events: the engine differs only on the cycle and time
+    /// recorded for each of them, which the engine assertion compares instead.</summary>
+    private static void AssertRecordedEventsEqualResource(AsmFixtureResult result, string variantName) {
+        string dumpedPath = result.Observations.Get<string>(InputRecordingObservation);
+        InputRecordingReader.Read(dumpedPath).Select(e => e.Event).Should().Equal(
+            InputRecordingReader.Read(InputRecordingResource).Select(e => e.Event),
+            $"input_timer_keys {variantName}: the dumped recording holds the committed resource's events");
+    }
+
+    /// <summary>Emulated runs record the input at deterministic cycles and times, so the dumped file equals
+    /// the committed resource line for line.</summary>
+    private static void AssertRecordedFileEqualsResource(AsmRunScope scope, string variantName) {
+        File.ReadAllLines(scope.Observations.Get<string>(InputRecordingObservation)).Should().Equal(
+            File.ReadAllLines(InputRecordingResource),
+            $"input_timer_keys {variantName}: the dumped recording equals the committed resource line for line");
     }
 
     /// <summary>Runs speculative_branch on the observed or unobserved arm and checks the arm's result bytes.</summary>

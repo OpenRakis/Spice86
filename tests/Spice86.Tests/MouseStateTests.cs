@@ -14,6 +14,8 @@ using Spice86.Core.Emulator.IOPorts;
 using Spice86.Core.Emulator.VM;
 using Spice86.Core.Emulator.VM.Clock;
 using Spice86.Core.Emulator.VM.DeviceScheduler;
+using Spice86.Core.Emulator.VM.Input.Recording;
+
 using Spice86.Shared.Emulator.Mouse;
 
 using System.Text.Json;
@@ -36,8 +38,8 @@ public sealed class MouseStateTests {
     private readonly DualPic _pic;
 
     public MouseStateTests() {
-        _hub = new(_clock);
         State state = new(CpuModel.INTEL_80286);
+        _hub = new(_clock, state, new Spice86.Core.Emulator.VM.Input.Recording.InputRecording(isEnabled: false), new InputReplay([]));
         IOPortDispatcher ports = new(new(), state, NullLogger.Instance, false);
         _pic = new(ports, state, NullLogger.Instance, false);
         _scheduler = new(_clock, NullLogger.Instance, "Mouse state test");

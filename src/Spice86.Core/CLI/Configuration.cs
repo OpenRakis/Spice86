@@ -173,6 +173,19 @@ public sealed class Configuration : CommandSettings {
     public long? ReproducibleRun { get; set; }
 
     /// <summary>
+    /// Path to a recorded input JSON Lines file (<c>spice86dumpInputRecording.jsonl</c>) to replay.
+    /// </summary>
+    [CommandOption("--ReplayInput <REPLAYINPUT>")]
+    public string? ReplayInput { get; init; }
+
+    /// <summary>
+    /// Selects whether <see cref="ReplayInput"/> schedules events by CPU cycle or by emulated elapsed time.
+    /// </summary>
+    [CommandOption("--ReplayInputBy <REPLAYINPUTBY>")]
+    [DefaultValue(ReplayInputKey.Cycle)]
+    public ReplayInputKey ReplayInputBy { get; init; }
+
+    /// <summary>
     /// Optional fixed start date/time for the emulated clock. Accepts any value parseable by
     /// <see cref="DateTimeOffset.Parse(string)"/> (e.g. an ISO 8601 string like
     /// <c>1993-06-01T00:00:00Z</c>). When <c>null</c> (the default), the emulated clock starts

@@ -63,7 +63,10 @@ public enum DumpPhase {
     Symbols,
 
     /// <summary>Writing the breakpoints JSON dump.</summary>
-    Breakpoints
+    Breakpoints,
+
+    /// <summary>Writing the input recording of a reproducible run.</summary>
+    InputRecording
 }
 
 /// <summary>
@@ -91,7 +94,8 @@ public sealed class DumpProgressReporter {
             [DumpPhase.CodeSource] = "Generated C# source",
             [DumpPhase.CodeProject] = "Generated project",
             [DumpPhase.Symbols] = "Ghidra symbols",
-            [DumpPhase.Breakpoints] = "Breakpoints"
+            [DumpPhase.Breakpoints] = "Breakpoints",
+            [DumpPhase.InputRecording] = "Input recording"
         };
 
     private static readonly IReadOnlyDictionary<DumpPhase, string> StepLabels =

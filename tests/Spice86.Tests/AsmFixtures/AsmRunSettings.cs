@@ -2,6 +2,7 @@ namespace Spice86.Tests.AsmFixtures;
 
 using Spice86.Core.CLI;
 using Spice86.Core.Emulator.CPU;
+using Spice86.Core.Emulator.Devices.Input.Mouse;
 using Spice86.Core.Emulator.Devices.Sound;
 using Spice86.Core.Emulator.Devices.Sound.Blaster;
 using Spice86.Core.Emulator.Function;
@@ -98,6 +99,18 @@ internal sealed record AsmRunSettings {
 
     /// <summary>Seed of the deterministic clock jitter, or null for no jitter.</summary>
     public int? ClockJitterSeed { get; init; }
+
+    /// <summary>Reproducible run speed in cycles per second, or null to disable input recording.</summary>
+    public long? ReproducibleRun { get; init; }
+
+    /// <summary>Path to a recorded input file to replay, or null for live input.</summary>
+    public string? ReplayInput { get; init; }
+
+    /// <summary>Key used to schedule replayed input events.</summary>
+    public ReplayInputKey ReplayInputBy { get; init; } = ReplayInputKey.Cycle;
+
+    /// <summary>Mouse the machine exposes.</summary>
+    public MouseType Mouse { get; init; } = MouseType.Ps2;
 
     /// <summary>Sound Blaster model the machine exposes.</summary>
     public SbType SbType { get; init; } = SbType.None;

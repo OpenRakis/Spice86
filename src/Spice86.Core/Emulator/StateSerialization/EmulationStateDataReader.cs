@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 
 using Spice86.Core.Emulator.Function;
 using Spice86.Core.Emulator.StateSerialization.CfgReload;
+using Spice86.Core.Emulator.VM.Input.Recording;
 using Spice86.Shared.Emulator.VM.Breakpoint.Serializable;
 
 using System.Text.Json;
@@ -35,6 +36,11 @@ public class EmulationStateDataReader : EmulationStateDataIoHandler {
     /// <returns>A list of function information, read from the file or a new instance if the file does not exist.</returns>
     public IEnumerable<FunctionInformation> ReadGhidraSymbolsFromFileOrCreate() {
         return new GhidraSymbolsExporter(LoggerService).ReadFromFileOrCreate(SymbolsFile);
+    }
+
+    /// <summary>Reads the recorded input events to replay, or none when no replay file is given.</summary>
+    internal IReadOnlyList<RecordedInputEvent> ReadInputRecordingOrEmpty(string? path) {
+        return path is null ? [] : InputRecordingReader.Read(path);
     }
 
     public SerializableUserBreakpointCollection ReadBreakpointsFromFileOrCreate() {

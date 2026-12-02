@@ -13,6 +13,7 @@ using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration;
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Model;
 using Spice86.Core.Emulator.ReverseEngineer.ControlFlowGraph;
 using Spice86.Core.Emulator.StateSerialization.CfgReload;
+using Spice86.Core.Emulator.VM.Input.Recording;
 using Spice86.Shared.Emulator.Memory;
 using Spice86.Shared.Emulator.VM.Breakpoint.Serializable;
 using Spice86.Shared.Interfaces;
@@ -43,6 +44,7 @@ public class EmulationStateDataWriter : EmulationStateDataIoHandler {
     private readonly Configuration _configuration;
     private readonly CfgNodeIndex _nodeIndex;
     private readonly RecordedRunFacts _recordedRunFacts;
+    private readonly InputRecording _inputRecording;
     private readonly DumpProgressReporter _progress;
     private readonly Lock _writeLock = new();
 
@@ -64,6 +66,7 @@ public class EmulationStateDataWriter : EmulationStateDataIoHandler {
     /// <param name="configuration">The emulator configuration, used to derive the program checksum baked into the generated project.</param>
     /// <param name="nodeIndex">The persistent graph index whose poison set is serialized with the CFG reload dump.</param>
     /// <param name="recordedRunFacts">The recorded run facts serialized with the CFG reload dump.</param>
+    /// <param name="inputRecording">The host input events recorded during a reproducible run.</param>
     /// <param name="progress">Reports dump phases and steps to the log and to UI subscribers.</param>
     /// <param name="loggerService">The logger service implementation.</param>
     internal EmulationStateDataWriter(State state,
@@ -81,6 +84,7 @@ public class EmulationStateDataWriter : EmulationStateDataIoHandler {
         Configuration configuration,
         CfgNodeIndex nodeIndex,
         RecordedRunFacts recordedRunFacts,
+        InputRecording inputRecording,
         DumpProgressReporter progress,
         ILogger loggerService) : base(emulatorStateSerializationFolder, loggerService) {
         _executionAddressesExtractor = executionAddressesExtractor;
@@ -97,6 +101,7 @@ public class EmulationStateDataWriter : EmulationStateDataIoHandler {
         _configuration = configuration;
         _nodeIndex = nodeIndex;
         _recordedRunFacts = recordedRunFacts;
+        _inputRecording = inputRecording;
         _progress = progress;
     }
 
@@ -137,6 +142,10 @@ public class EmulationStateDataWriter : EmulationStateDataIoHandler {
                 }
                 WritePhase(DumpPhase.Symbols, SymbolsFile, () => new GhidraSymbolsExporter(LoggerService).Write(executionAddresses, _functionCatalogue, dataSymbolLabels, SymbolsFile));
                 WritePhase(DumpPhase.Breakpoints, BreakpointsFile, () => WriteBreakpoints(BreakpointsFile));
+                if (_inputRecording.IsEnabled) {
+                    WritePhase(DumpPhase.InputRecording, InputRecordingFile,
+                        () => InputRecordingWriter.Write(InputRecordingFile, _inputRecording.Snapshot()));
+                }
                 succeeded = true;
             } finally {
                 _progress.EndDump(succeeded);

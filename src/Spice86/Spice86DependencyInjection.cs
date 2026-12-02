@@ -70,6 +70,7 @@ using Spice86.Core.Emulator.VM.Breakpoint;
 using Spice86.Core.Emulator.VM.Clock;
 using Spice86.Core.Emulator.VM.CpuSpeedLimit;
 using Spice86.Core.Emulator.VM.DeviceScheduler;
+using Spice86.Core.Emulator.VM.Input.Recording;
 using Spice86.Shared.Diagnostics;
 using Spice86.Shared.Emulator.Memory;
 using Spice86.Shared.Emulator.VM.Breakpoint.Serializable;
@@ -513,9 +514,10 @@ public class Spice86DependencyInjection : IDisposable {
             maxLinesPerFile: CfgCSharpGenerator.MaxLinesPerFile), loggerService);
         DumpProgressReporter dumpProgressReporter = new(loggerService, new SystemTimeProvider());
         DumpProgressReporter = dumpProgressReporter;
+        InputRecording inputRecording = new(isEnabled: configuration.ReproducibleRun is not null);
         EmulationStateDataWriter emulationStateDataWriter = new(state, executionAddressesExtractor, memoryDataExporter,
             listingExporter, cfgCpuSnapshotBuilder, changedMemoryMap, cfgBlocksJsonExporter, cfgCSharpDumper, cfgCpu.ExecutionContextManager, functionCatalogue, emulatorStateSerializationFolder, emulatorBreakpointsManager,
-            configuration, cfgCpu.CfgNodeFeeder.NodeIndex, recordedRunFacts, dumpProgressReporter, loggerService);
+            configuration, cfgCpu.CfgNodeFeeder.NodeIndex, recordedRunFacts, inputRecording, dumpProgressReporter, loggerService);
         EmulatorStateSerializer emulatorStateSerializer = new(emulatorStateSerializationFolder,
             emulationStateDataReader, emulationStateDataWriter);
         EmulatorStateSerializer = emulatorStateSerializer;
@@ -569,6 +571,7 @@ public class Spice86DependencyInjection : IDisposable {
 
         ManualDumpRunner manualDumpRunner = new();
         MainWindowServices? mainWindowServices = null;
+        InputReplay inputReplay = new(emulationStateDataReader.ReadInputRecordingOrEmpty(configuration.ReplayInput));
         InputEventHub inputEventHub;
 
         if (mainWindow != null) {
@@ -589,7 +592,7 @@ public class Spice86DependencyInjection : IDisposable {
             EmulatorDisplayViewModel displayViewModel = new EmulatorDisplayViewModel(uiDispatcher, pauseHandler, sharedMouseData, loggerService);
             vgaFunctionality.VideoModeChanged += displayViewModel.OnVideoModeChanged;
 
-            inputEventHub = new(_emulatedClock, displayViewModel, displayViewModel);
+            inputEventHub = new(_emulatedClock, state, inputRecording, inputReplay, displayViewModel, displayViewModel);
 
             _gui = displayViewModel;
             mainWindowServices = new MainWindowServices(mainWindow, uiDispatcher, hostStorageProvider,
@@ -597,8 +600,12 @@ public class Spice86DependencyInjection : IDisposable {
         } else {
             HeadlessGui headlessGui = new HeadlessGui();
             _gui = headlessGui;
-            inputEventHub = new InputEventHub(_emulatedClock, headlessGui, headlessGui);
+            inputEventHub = new InputEventHub(_emulatedClock, state, inputRecording, inputReplay, headlessGui, headlessGui);
         }
+
+        InputReplayDriver inputReplayDriver = new(
+            inputReplay, configuration.ReplayInputBy, inputEventHub,
+            emulatorBreakpointsManager, emulationLoopScheduler);
 
         EmulationLoop emulationLoop = new(
             functionHandler, cfgCpu,
@@ -765,7 +772,7 @@ public class Spice86DependencyInjection : IDisposable {
             emulatorBreakpointsManager, emulationLoop, emulatorStateSerializer, loggerService);
         ProgramExecutor createdProgramExecutor = new(
             programBootstrapper, executionPolicy, emulationLoop,
-            emulatorStateSerializer, shutdownCoordinator, loggerService);
+            emulatorStateSerializer, shutdownCoordinator, inputReplayDriver, loggerService);
 
         if (loggerService.IsEnabled(LogLevel.Information)) {
             loggerService.LogInformation("Program executor created...");
