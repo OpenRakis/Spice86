@@ -23,7 +23,7 @@ public sealed class FloppyDiskTimingServiceTests {
         // Arrange
         ILogger logger = CreateLogger();
         State state = new(CpuModel.INTEL_8086);
-        CyclesClock clock = new(state, 1000, null, DateTimeOffset.UnixEpoch, NullLogger.Instance);
+        CyclesClock clock = new(state, 1000, DateTimeOffset.UnixEpoch, NullLogger.Instance);
         DeviceScheduler scheduler = new(clock, logger, "Floppy timing test");
         FloppyDiskTimingService timingService = new(state, clock, scheduler, FloppyDiskSpeed.Maximum);
         bool invoked = false;
@@ -43,7 +43,7 @@ public sealed class FloppyDiskTimingServiceTests {
         // Arrange
         ILogger logger = CreateLogger();
         State state = new(CpuModel.INTEL_8086);
-        CyclesClock clock = new(state, 1000, null, DateTimeOffset.UnixEpoch, NullLogger.Instance);
+        CyclesClock clock = new(state, 1000, DateTimeOffset.UnixEpoch, NullLogger.Instance);
         DeviceScheduler scheduler = new(clock, logger, "Floppy timing test");
         FloppyDiskTimingService timingService = new(state, clock, scheduler, FloppyDiskSpeed.Fast);
         bool invoked = false;

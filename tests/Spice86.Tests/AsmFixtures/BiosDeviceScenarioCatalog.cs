@@ -28,12 +28,10 @@ internal static class BiosDeviceScenarioCatalog {
     private const string TestPortResultsObservation = "testPortResults";
     private const string SoundBlasterPlaybackObservation = "soundBlasterPlayback";
     private const byte TestPortSuccess = 0x00;
-    private const byte TestPortLockHeld = 0x01;
     private const byte TestPortFailure = 0xFF;
     private const long RtcMaxCycles = 100000L;
     private const long RtcWaitMaxCycles = 500000L;
     private const long VgaMaxCycles = 300000L;
-    private const long VgaPhaseLockMaxCycles = 1000000L;
     private const long SoundMaxCycles = 500000L;
     private const long SoundProbeMaxCycles = 5000000L;
 
@@ -176,37 +174,6 @@ internal static class BiosDeviceScenarioCatalog {
         }, [$"{VgaSubDirectory}/{fileName}"]);
     }
 
-    /// <summary>The VGA phase-lock program: clock jitter must move one IRQ0 status sample into
-    /// vertical retrace, while a jitter-free clock must keep the lock until the program's IRQ limit.</summary>
-    /// <param name="clockJitterSeed">Seed of the deterministic clock jitter, or null for no jitter.</param>
-    /// <returns>The scenario for vga_phase_lock.com.</returns>
-    public static AsmScenario VgaPhaseLock(int? clockJitterSeed) {
-        const string fileName = "vga_phase_lock.com";
-        const string identity = "vga_phase_lock";
-        return new AsmScenario(identity, scope => {
-            string directory = scope.CreateWorkingDirectory(identity);
-            string programPath = CopyResourceFile(VgaSubDirectory, fileName, directory);
-            AsmRunSettings settings = new() {
-                BinName = programPath,
-                ScenarioName = identity,
-                MaxCycles = VgaPhaseLockMaxCycles,
-                InstallInterruptVectors = true,
-                CDrive = directory,
-                InstructionTimeScale = 1193182,
-                ClockJitterSeed = clockJitterSeed,
-                RenderingMode = RenderingMode.Sync,
-                ConfigureMachine = machine => RegisterTestPortHandler(scope, machine)
-            };
-            return new AsmFixture(settings, [], result => {
-                TestIoPortHandler testHandler =
-                    result.Observations.Get<TestIoPortHandler>(TestPortResultsObservation);
-                byte expectedResult = clockJitterSeed is null ? TestPortLockHeld : TestPortSuccess;
-                testHandler.Results.Should().Contain(expectedResult,
-                    $"the jitter seed decides whether an IRQ0 sample reaches vertical retrace; samples={testHandler.Details.Count}");
-            });
-        }, [$"{VgaSubDirectory}/{fileName}"]);
-    }
-
     /// <summary>The OPL write-delay program: the classic Adlib detection sequence must overflow Timer 1    /// before the first poll iteration completes, so the iteration count the program reports is exactly 1.</summary>
     /// <returns>The scenario for opl_write_delay.com.</returns>
     public static AsmScenario OplWriteDelay() {
@@ -248,7 +215,7 @@ internal static class BiosDeviceScenarioCatalog {
                 "the OPL mixer-time program should complete");
             testHandler.Results.Should().NotContain(TestPortFailure,
                 "the OPL status should be clear after the timer reset");
-        }, clockJitterSeed: 12345, renderingMode: RenderingMode.Sync)
+        }, renderingMode: RenderingMode.Sync)
             .WithTimingDependentState("the mixer-thread render timing depends on how many cycles pass per loop iteration, which differs between the two runs")
             .WithHostIndependenceCheck(sleepAtCycle: 20000);
     }
@@ -388,7 +355,7 @@ internal static class BiosDeviceScenarioCatalog {
     }
 
     private static AsmScenario SoundProgram(string identity, string fileName, SbType sbType, OplMode oplMode,
-        Action<TestIoPortHandler> assertTiming, int? clockJitterSeed = null,
+        Action<TestIoPortHandler> assertTiming,
         RenderingMode renderingMode = RenderingMode.Async) {
         return new AsmScenario(identity, scope => {
             string directory = scope.CreateWorkingDirectory(identity);
@@ -401,7 +368,6 @@ internal static class BiosDeviceScenarioCatalog {
                 EnableA20Gate = true,
                 SbType = sbType,
                 OplMode = oplMode,
-                ClockJitterSeed = clockJitterSeed,
                 RenderingMode = renderingMode,
                 ConfigureMachine = machine => RegisterTestPortHandler(scope, machine)
             };

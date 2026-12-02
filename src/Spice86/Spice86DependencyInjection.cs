@@ -258,8 +258,8 @@ public class Spice86DependencyInjection : IDisposable {
 
         DateTimeOffset clockStartTime = configuration.ClockStartTime ?? DateTimeOffset.UtcNow;
         IEmulatedClock emulatedClock = configuration.InstructionTimeScale != null
-            ? new CyclesClock(state, configuration.InstructionTimeScale.Value, configuration.ClockJitterSeed, clockStartTime, loggerService)
-            : new EmulatedClock(configuration.ClockJitterSeed, clockStartTime, loggerService);
+            ? new CyclesClock(state, configuration.InstructionTimeScale.Value, clockStartTime, loggerService)
+            : new EmulatedClock(clockStartTime, loggerService);
         emulatedClock.SetTimeMultiplier(configuration.TimeMultiplier);
         _emulatedClock = emulatedClock;
         // Register clock and limiter to pause/resume events. Capture the clock through a local rather than the

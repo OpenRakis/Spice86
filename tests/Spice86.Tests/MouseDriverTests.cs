@@ -50,7 +50,7 @@ public sealed class MouseDriverTests {
         Memory memory = new(new(), new Ram(A20Gate.EndOfHighMemoryArea), new A20Gate(false), new RealModeMmu386(), false);
         IOPortDispatcher ports = new(new(), _state, NullLogger.Instance, false);
         DualPic pic = new(ports, _state, NullLogger.Instance, false);
-        CyclesClock clock = new(_state, 1000, null, DateTimeOffset.UnixEpoch, NullLogger.Instance);
+        CyclesClock clock = new(_state, 1000, DateTimeOffset.UnixEpoch, NullLogger.Instance);
         DeviceScheduler scheduler = new(clock, NullLogger.Instance, "Mouse driver test");
         Mouse mouse = new(_state, _sharedMouseData, pic, MouseType.Ps2, NullLogger.Instance, false, clock, scheduler, _inputEventHub);
         IVgaFunctionality video = Substitute.For<IVgaFunctionality>();

@@ -268,7 +268,7 @@ public sealed class CgaIntegrationTests {
             Ports = new IOPortDispatcher(new(), cpuState, NullLogger.Instance, true);
             State = new VideoState();
             _ = new VgaIoPortHandler(cpuState, Ports, NullLogger.Instance, State,
-                new CyclesClock(cpuState, 1000, null, DateTimeOffset.UnixEpoch, NullLogger.Instance), true);
+                new CyclesClock(cpuState, 1000, DateTimeOffset.UnixEpoch, NullLogger.Instance), true);
             Renderer = new Renderer(Memory, State, new VgaBlinkState(), NullLogger.Instance, new VgaRenderer256ColorScalar());
             VgaRom rom = new(NullLogger.Instance);
             Memory.RegisterMapping(VgaRom.Segment << 4, rom.Size, rom);

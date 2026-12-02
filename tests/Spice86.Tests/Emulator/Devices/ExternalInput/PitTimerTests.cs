@@ -95,7 +95,7 @@ public sealed class PitTimerTests {
     }
 
     private sealed class PitFixture {
-        public PitFixture() : this(new EmulatedClock(null, DateTimeOffset.UnixEpoch, NullLogger.Instance)) {
+        public PitFixture() : this(new EmulatedClock(DateTimeOffset.UnixEpoch, NullLogger.Instance)) {
         }
 
         public PitFixture(IEmulatedClock clock) {

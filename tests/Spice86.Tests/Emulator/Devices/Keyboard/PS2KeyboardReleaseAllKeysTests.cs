@@ -40,7 +40,7 @@ public sealed class PS2KeyboardReleaseAllKeysTests {
         private readonly Stopwatch _stopwatch = new();
         private double _offsetMs;
 
-        public ControllableClock() : base(ClockJitter.Create(null), DateTimeOffset.UtcNow, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance) {
+        public ControllableClock() : base(DateTimeOffset.UtcNow, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance) {
             _stopwatch.Start();
         }
 

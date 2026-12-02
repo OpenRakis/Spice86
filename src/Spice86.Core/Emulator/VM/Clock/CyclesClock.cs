@@ -10,8 +10,8 @@ using Spice86.Core.Emulator.CPU;
 public class CyclesClock : ClockBase {
     private readonly State _cpuState;
 
-    public CyclesClock(State cpuState, long cyclesPerSecond, int? jitterSeed, DateTimeOffset startTime, ILogger logger)
-        : base(ClockJitter.Create(jitterSeed), startTime, logger) {
+    public CyclesClock(State cpuState, long cyclesPerSecond, DateTimeOffset startTime, ILogger logger)
+        : base(startTime, logger) {
         _cpuState = cpuState;
         CyclesPerSecond = cyclesPerSecond;
     }

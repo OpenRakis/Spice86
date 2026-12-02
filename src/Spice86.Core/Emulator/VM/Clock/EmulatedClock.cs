@@ -10,8 +10,8 @@ using System.Diagnostics;
 public class EmulatedClock : ClockBase {
     private readonly Stopwatch _stopwatch = new();
 
-    public EmulatedClock(int? jitterSeed, DateTimeOffset startTime, ILogger logger)
-        : base(ClockJitter.Create(jitterSeed), startTime, logger) {
+    public EmulatedClock(DateTimeOffset startTime, ILogger logger)
+        : base(startTime, logger) {
         _stopwatch.Start();
     }
 

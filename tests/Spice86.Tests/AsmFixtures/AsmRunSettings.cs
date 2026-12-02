@@ -96,9 +96,6 @@ internal sealed record AsmRunSettings {
     /// <summary>Instruction time scale in instructions per second, or null for the deterministic default.</summary>
     public long? InstructionTimeScale { get; init; }
 
-    /// <summary>Seed of the deterministic clock jitter, or null for no jitter.</summary>
-    public int? ClockJitterSeed { get; init; }
-
     /// <summary>Sound Blaster model the machine exposes.</summary>
     public SbType SbType { get; init; } = SbType.None;
 
