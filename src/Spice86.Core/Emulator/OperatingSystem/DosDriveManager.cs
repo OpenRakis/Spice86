@@ -707,8 +707,8 @@ public class DosDriveManager : IDictionary<char, DosDriveBase>, IReadOnlyDiction
         CdRomDrive drive = new CdRomDrive(image, _channelCreator, _activityNotifier, upper);
         byte driveIndex = GetDriveIndexOrDefault(upper);
         MscdexDriveEntry entry = new MscdexDriveEntry(upper, driveIndex, drive);
-        _mscdex.AddDrive(entry);
         RegisterCdRomDriveLetter(upper, hostPath, volumeLabel, drive);
+        _mscdex.AddDrive(entry);
         if (_loggerService.IsEnabled(LogLevel.Information)) {
             _loggerService.LogInformation("MOUNT: Drive {Drive}: is now backed by folder {Path}", upper, hostPath);
         }
@@ -756,9 +756,9 @@ public class DosDriveManager : IDictionary<char, DosDriveBase>, IReadOnlyDiction
         CdRomDrive drive = new CdRomDrive(image, _channelCreator, _activityNotifier, upper);
         byte driveIndex = GetDriveIndexOrDefault(upper);
         MscdexDriveEntry entry = new MscdexDriveEntry(upper, driveIndex, drive);
-        _mscdex.AddDrive(entry);
         string volumeLabel = image.PrimaryVolume.VolumeIdentifier ?? string.Empty;
         RegisterCdRomDriveLetter(upper, string.Empty, volumeLabel, drive);
+        _mscdex.AddDrive(entry);
         if (_loggerService.IsEnabled(LogLevel.Information)) {
             _loggerService.LogInformation("IMGMOUNT: Mounted image {Image} on drive {Drive}:", imagePath, upper);
         }
