@@ -9,11 +9,7 @@ namespace Spice86.Core.Emulator.VM.Clock;
 ///     at the set, which differs between the two runs and makes every captured date incomparable.
 /// </summary>
 /// <param name="AnchorDateTime">The configured start date, or the date the program last set.</param>
-/// <param name="ElapsedSinceAnchorMs">Emulated milliseconds from the anchor to the capture, without jitter.</param>
-/// <param name="JitterState">
-///     State of the clock's jitter generator, or <see langword="null" /> when the clock has no jitter.
-/// </param>
+/// <param name="ElapsedSinceAnchorMs">Emulated milliseconds from the anchor to the capture.</param>
 public readonly record struct EmulatedClockState(
     DateTimeOffset AnchorDateTime,
-    double ElapsedSinceAnchorMs,
-    ulong? JitterState);
+    double ElapsedSinceAnchorMs);

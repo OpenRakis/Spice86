@@ -419,7 +419,6 @@ public sealed class Machine : IDisposable {
         if ((devices & MachineDevices.Ems) != 0) {
             ems = Dos.Ems?.CaptureState();
         }
-        // Last, as the other captures read the clock and each read moves its jitter on.
         EmulatedClockState? clock = null;
         if ((devices & MachineDevices.Clock) != 0) {
             clock = RealTimeClock.Clock.CaptureState();
@@ -441,9 +440,9 @@ public sealed class Machine : IDisposable {
     /// <param name="state">State captured by <see cref="CaptureDeviceState"/>.</param>
     /// <exception cref="InvalidOperationException">
     /// The state holds an XMS or EMS driver state and this machine's DOS did not load that driver,
-    /// it holds the state of a clock with another speed or jitter setting, its DOS allocation strategy or code page
-    /// is refused, or its open files cannot be restored. No device is changed in these cases, but another problem in
-    /// a state that was changed after the capture can stop the restore partway.
+    /// its DOS allocation strategy or code page is refused, or its open files cannot be restored. No device is
+    /// changed in these cases, but another problem in a state that was changed after the capture can stop the
+    /// restore partway.
     /// </exception>
     /// <exception cref="KeyNotFoundException">
     /// A drive of the DOS state is not mounted. No device is changed.
@@ -487,7 +486,6 @@ public sealed class Machine : IDisposable {
         if (state.Ems is { } ems) {
             Dos.Ems?.RestoreState(ems);
         }
-        // Last, as the other restores read the clock and each read moves its jitter on.
         if (state.Clock is { } clock) {
             RealTimeClock.Clock.RestoreState(clock);
         }

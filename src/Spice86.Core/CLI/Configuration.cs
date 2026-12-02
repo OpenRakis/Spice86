@@ -156,9 +156,9 @@ public sealed class Configuration : CommandSettings {
     public long? InstructionTimeScale { get; set; }
 
     /// <summary>
-    /// Optional seed for deterministic clock jitter. When set, both the cycles-driven clock and the
-    /// real-time stopwatch clock add a small, reproducible signed offset (bounded to ±0.01 ms) to
-    /// <c>ElapsedTimeMs</c>. When <c>null</c> (the default), clocks behave exactly as before.
+    /// Optional seed for a deterministic clock jitter. When set, <c>ElapsedTimeMs</c> includes an offset in
+    /// [0, 0.01] ms that depends only on the emulated time and the seed, so phase locks between devices do not
+    /// hold forever. When <c>null</c> (the default), the clock has no jitter.
     /// </summary>
     [CommandOption("--ClockJitterSeed <CLOCKJITTERSEED>")]
     public int? ClockJitterSeed { get; init; }

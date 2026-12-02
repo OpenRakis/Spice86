@@ -7,12 +7,13 @@ using Spice86.Shared.Interfaces;
 /// Represents a source of time within the emulation, abstracting away the underlying mechanism.
 /// </summary>
 /// <remarks>
-/// Restoring a state puts back <see cref="CurrentDateTime"/> and the jitter generator. The clock stays paused or
-/// running as it was.
+/// Restoring a state puts back <see cref="CurrentDateTime"/>. The clock stays paused or running as it was.
 /// </remarks>
 public interface IEmulatedClock : IStatefulDevice<EmulatedClockState>, IDisposable, ITimeMultiplier {
     /// <summary>
     /// Gets the elapsed time in milliseconds since the clock started. Restoring a state does not change it.
+    /// With a jitter seed, it includes an offset in [0, 0.01] ms that depends only on the emulated time; a read
+    /// has no side effect.
     /// </summary>
     double ElapsedTimeMs { get; }
 
@@ -38,9 +39,6 @@ public interface IEmulatedClock : IStatefulDevice<EmulatedClockState>, IDisposab
     /// Checks that this clock can restore a state, and changes nothing.
     /// </summary>
     /// <param name="state">State to check.</param>
-    /// <exception cref="InvalidOperationException">
-    /// Only one of the state and this clock has clock jitter.
-    /// </exception>
     void EnsureCanRestore(EmulatedClockState state);
 
     /// <summary>
