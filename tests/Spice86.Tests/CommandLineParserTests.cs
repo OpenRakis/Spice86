@@ -219,6 +219,78 @@ public class CommandLineParserTests {
         }
     }
 
+    [Theory]
+    [InlineData("--ReproducibleRun")]
+    [InlineData("--Cycles", "--Debug")]
+    [InlineData("-c")]
+    [InlineData("--ReloadCfgGraph")]
+    [InlineData("-p", "zz")]
+    public void ParseCommandLine_ShouldReturnNullWhenOptionMissesItsValue(params string[] trailingArgs) {
+        // Arrange
+        string executablePath = CreateTemporaryExecutablePath();
+        try {
+            string[] args = ["-e", executablePath, .. trailingArgs];
+
+            // Act
+            Configuration? configuration = Parse(args);
+
+            // Assert
+            configuration.Should().BeNull();
+        } finally {
+            File.Delete(executablePath);
+        }
+    }
+
+    [Fact]
+    public void ParseCommandLine_ShouldReturnNullWhenExeOptionMissesItsValue() {
+        // Arrange
+        string[] args = ["--Exe"];
+
+        // Act
+        Configuration? configuration = Parse(args);
+
+        // Assert
+        configuration.Should().BeNull();
+    }
+
+    [Fact]
+    public void ParseCommandLine_ShouldParseNegativeNumberAsOptionValue() {
+        // Arrange
+        string executablePath = CreateTemporaryExecutablePath();
+        try {
+            string[] args = ["-e", executablePath, "--ClockJitterSeed", "-5"];
+
+            // Act
+            Configuration? configuration = Parse(args);
+
+            // Assert
+            configuration.Should().NotBeNull();
+            Configuration nonNullConfiguration = configuration ?? throw new InvalidOperationException("Configuration should not be null.");
+            nonNullConfiguration.ClockJitterSeed.Should().Be(-5);
+        } finally {
+            File.Delete(executablePath);
+        }
+    }
+
+    [Fact]
+    public void ParseCommandLine_ShouldUseDefaultProgramEntryPointSegment() {
+        // Arrange
+        string executablePath = CreateTemporaryExecutablePath();
+        try {
+            string[] args = ["-e", executablePath];
+
+            // Act
+            Configuration? configuration = Parse(args);
+
+            // Assert
+            configuration.Should().NotBeNull();
+            Configuration nonNullConfiguration = configuration ?? throw new InvalidOperationException("Configuration should not be null.");
+            nonNullConfiguration.ProgramEntryPointSegment.Should().Be(0x170);
+        } finally {
+            File.Delete(executablePath);
+        }
+    }
+
     private static Configuration? Parse(string[] args) {
         CommandLineParser parser = new();
         return parser.ParseCommandLine(args);

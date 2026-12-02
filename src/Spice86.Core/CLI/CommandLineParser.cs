@@ -1,5 +1,6 @@
 ﻿namespace Spice86.Core.CLI;
 
+using Spectre.Console;
 using Spectre.Console.Cli;
 
 using Spice86.Core.Emulator.Function;
@@ -7,6 +8,7 @@ using Spice86.Shared.Emulator.Errors;
 using Spice86.Shared.Utils;
 
 using System;
+using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Text.RegularExpressions;
@@ -17,6 +19,26 @@ using System.Text.RegularExpressions;
 public class CommandLineParser {
     private const string ExeArgsShortName = "-a";
     private const string ExeArgsLongName = "--ExeArgs";
+
+    // Options that must be followed by a value, mapped to the value name shown in error messages.
+    private static readonly Dictionary<string, string> OptionsRequiringValue = BuildOptionsRequiringValue();
+
+    private static Dictionary<string, string> BuildOptionsRequiringValue() {
+        Dictionary<string, string> options = new(StringComparer.Ordinal);
+        foreach (PropertyInfo property in typeof(Configuration).GetProperties()) {
+            CommandOptionAttribute? attribute = property.GetCustomAttribute<CommandOptionAttribute>();
+            if (attribute?.ValueName is null || attribute.ValueIsOptional) {
+                continue;
+            }
+            foreach (string longName in attribute.LongNames) {
+                options["--" + longName] = attribute.ValueName;
+            }
+            foreach (string shortName in attribute.ShortNames) {
+                options["-" + shortName] = attribute.ValueName;
+            }
+        }
+        return options;
+    }
 
     /// <summary>
     /// Default emulated clock start date and time used by <c>--ReproducibleRun</c> when <c>--ClockStartTime</c> is omitted.
@@ -31,6 +53,12 @@ public class CommandLineParser {
     /// option is unknown, a value is invalid or the executable is missing. Spectre.Console.Cli prints the error.</returns>
     public Configuration? ParseCommandLine(string[] args) {
         string[] reducedArgs = ProcessArgs(args, out string exeArgs);
+
+        // Work around spectreconsole/spectre.console.cli#82: an option missing its value is
+        // bound to __default_command under strict parsing instead of producing an error.
+        if (ReportMissingOptionValue(reducedArgs)) {
+            return null;
+        }
 
         SpectreConfigurationCommand.LastParsedConfiguration = null;
         CommandApp<SpectreConfigurationCommand> commandApp = new();
@@ -55,6 +83,24 @@ public class CommandLineParser {
             initialConfig.CpuHeavyLog = true;
         }
         return initialConfig;
+    }
+
+    private static bool ReportMissingOptionValue(string[] args) {
+        for (int i = 0; i < args.Length; i++) {
+            if (!OptionsRequiringValue.TryGetValue(args[i], out string? valueName)) {
+                continue;
+            }
+            if (i + 1 >= args.Length || IsOptionToken(args[i + 1])) {
+                AnsiConsole.MarkupLineInterpolated($"[red]Error:[/] Option '{args[i]}' requires a value <{valueName}>.");
+                return true;
+            }
+            i++;
+        }
+        return false;
+    }
+
+    private static bool IsOptionToken(string arg) {
+        return arg.StartsWith('-') && !double.TryParse(arg, NumberStyles.Float, CultureInfo.InvariantCulture, out _);
     }
 
     private static void ExpandReproducibleRun(Configuration configuration) {
