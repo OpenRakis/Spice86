@@ -55,6 +55,7 @@ dotnet run --project src/Spice86 -- -e program.exe --HttpApiPort 0 --McpHttpPort
 |--------|---------|---------|
 | `--TimeMultiplier` | 1.0 | Scales emulated time (>1 faster, <1 slower, 0 freezes emulated time) |
 | `--InstructionTimeScale` | (none) | PIT timer scale (alternative to TimeMultiplier) |
+| `--ReproducibleRun` | (none) | Deterministic preset: sets `--InstructionTimeScale`, `--RenderingMode Sync`, and default `--ClockStartTime` (1983-09-19T00:00:00Z) |
 | `--ClockStartTime` | UtcNow | Fixed emulated start date/time (ISO 8601) |
 
 ### Audio & Sound
@@ -126,7 +127,7 @@ Need to reverse engineer?
 
 Need performance tuning?
   ├─ Faster? → --TimeMultiplier >1.0 or --Cycles higher
-  ├─ Deterministic? → --InstructionTimeScale <n> + --RenderingMode Sync
+  ├─ Deterministic? → --ReproducibleRun <cyclesPerSecond>
   └─ Profile? → --CpuHeavyLog + --CpuHeavyLogExpressions "reg=AX"
 
 Need hardware compatibility?

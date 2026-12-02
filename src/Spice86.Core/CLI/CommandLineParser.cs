@@ -19,6 +19,11 @@ public class CommandLineParser {
     private const string ExeArgsLongName = "--ExeArgs";
 
     /// <summary>
+    /// Default emulated clock start date and time used by <c>--ReproducibleRun</c> when <c>--ClockStartTime</c> is omitted.
+    /// </summary>
+    public static readonly DateTimeOffset ReproducibleRunClockStartTime = new(1983, 9, 19, 0, 0, 0, TimeSpan.Zero);
+
+    /// <summary>
     /// Parses the command line into a <see cref="Configuration"/> object.
     /// </summary>
     /// <param name="args">The application command line arguments</param>
@@ -42,6 +47,7 @@ public class CommandLineParser {
         initialConfig.ExpectedChecksumValue = string.IsNullOrWhiteSpace(initialConfig.ExpectedChecksum) ? Array.Empty<byte>() : ConvertUtils.HexToByteArray(initialConfig.ExpectedChecksum);
         initialConfig.OverrideSupplier = ParseFunctionInformationSupplierClassName(initialConfig.OverrideSupplierClassName);
         initialConfig.ExeArgs = exeArgs;
+        ExpandReproducibleRun(initialConfig);
         if (initialConfig.Cycles != null) {
             initialConfig.InstructionTimeScale = null;
         }
@@ -49,6 +55,24 @@ public class CommandLineParser {
             initialConfig.CpuHeavyLog = true;
         }
         return initialConfig;
+    }
+
+    private static void ExpandReproducibleRun(Configuration configuration) {
+        if (configuration.ReproducibleRun is not { } cyclesPerSecond) {
+            return;
+        }
+        if (configuration.InstructionTimeScale is not null) {
+            throw new UnrecoverableException("--ReproducibleRun cannot be combined with --InstructionTimeScale: it sets the instruction time scale.");
+        }
+        if (configuration.Cycles is not null) {
+            throw new UnrecoverableException("--ReproducibleRun cannot be combined with --Cycles: it sets the emulated clock speed.");
+        }
+        if (configuration.RenderingMode == RenderingMode.Async) {
+            throw new UnrecoverableException("--ReproducibleRun cannot be combined with --RenderingMode Async: it needs synchronous rendering.");
+        }
+        configuration.InstructionTimeScale = cyclesPerSecond;
+        configuration.RenderingMode = RenderingMode.Sync;
+        configuration.ClockStartTime ??= ReproducibleRunClockStartTime;
     }
 
     private static string[] ProcessArgs(string[] args, out string exeArgs) {

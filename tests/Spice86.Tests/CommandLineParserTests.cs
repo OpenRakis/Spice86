@@ -3,6 +3,7 @@ namespace Spice86.Tests;
 using FluentAssertions;
 
 using Spice86.Core.CLI;
+using Spice86.Shared.Emulator.Errors;
 
 using System.IO;
 
@@ -169,6 +170,85 @@ public class CommandLineParserTests {
             nonNullConfiguration.ClockStartTime.Should().NotBeNull();
             DateTimeOffset clockStartTime = nonNullConfiguration.ClockStartTime ?? throw new InvalidOperationException("ClockStartTime should not be null.");
             clockStartTime.Should().Be(new DateTimeOffset(1993, 6, 1, 0, 0, 0, TimeSpan.Zero));
+        } finally {
+            File.Delete(executablePath);
+        }
+    }
+
+    [Fact]
+    public void ReproducibleRun_SetsTimeScaleSyncRenderingAndStartDate() {
+        // Arrange
+        string executablePath = CreateTemporaryExecutablePath();
+        try {
+            string[] args = ["-e", executablePath, "--ReproducibleRun", "100000"];
+
+            // Act
+            Configuration? configuration = Parse(args);
+
+            // Assert
+            configuration.Should().NotBeNull();
+            Configuration parsed = configuration ?? throw new InvalidOperationException("Configuration should not be null.");
+            parsed.InstructionTimeScale.Should().Be(100000);
+            parsed.RenderingMode.Should().Be(RenderingMode.Sync);
+            parsed.ClockStartTime.Should().Be(new DateTimeOffset(1983, 9, 19, 0, 0, 0, TimeSpan.Zero));
+        } finally {
+            File.Delete(executablePath);
+        }
+    }
+
+    [Fact]
+    public void ReproducibleRun_KeepsAnExplicitStartDate() {
+        // Arrange
+        string executablePath = CreateTemporaryExecutablePath();
+        try {
+            string[] args = ["-e", executablePath, "--ReproducibleRun", "100000", "--ClockStartTime", "1993-06-01T00:00:00Z"];
+
+            // Act
+            Configuration? configuration = Parse(args);
+
+            // Assert
+            configuration.Should().NotBeNull();
+            Configuration parsed = configuration ?? throw new InvalidOperationException("Configuration should not be null.");
+            parsed.ClockStartTime.Should().Be(new DateTimeOffset(1993, 6, 1, 0, 0, 0, TimeSpan.Zero));
+        } finally {
+            File.Delete(executablePath);
+        }
+    }
+
+    [Theory]
+    [InlineData("--InstructionTimeScale", "1000")]
+    [InlineData("--Cycles", "1000")]
+    [InlineData("--RenderingMode", "Async")]
+    public void ReproducibleRun_RefusesAConflictingOption(string optionName, string optionValue) {
+        // Arrange
+        string executablePath = CreateTemporaryExecutablePath();
+        try {
+            string[] args = ["-e", executablePath, "--ReproducibleRun", "100000", optionName, optionValue];
+
+            // Act
+            Action act = () => Parse(args);
+
+            // Assert
+            act.Should().Throw<UnrecoverableException>().WithMessage($"*{optionName}*");
+        } finally {
+            File.Delete(executablePath);
+        }
+    }
+
+    [Fact]
+    public void ReproducibleRun_AcceptsSyncRendering() {
+        // Arrange
+        string executablePath = CreateTemporaryExecutablePath();
+        try {
+            string[] args = ["-e", executablePath, "--ReproducibleRun", "100000", "--RenderingMode", "Sync"];
+
+            // Act
+            Configuration? configuration = Parse(args);
+
+            // Assert
+            configuration.Should().NotBeNull();
+            Configuration parsed = configuration ?? throw new InvalidOperationException("Configuration should not be null.");
+            parsed.RenderingMode.Should().Be(RenderingMode.Sync);
         } finally {
             File.Delete(executablePath);
         }

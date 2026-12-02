@@ -156,13 +156,22 @@ public sealed class Configuration : CommandSettings {
     public long? InstructionTimeScale { get; set; }
 
     /// <summary>
+    /// Preset for a deterministic run at the given CPU cycles per second. Sets
+    /// <see cref="InstructionTimeScale"/> to the argument, <see cref="RenderingMode"/> to
+    /// <see cref="CLI.RenderingMode.Sync"/>, and <see cref="ClockStartTime"/> to
+    /// <see cref="CommandLineParser.ReproducibleRunClockStartTime"/> when not set.
+    /// </summary>
+    [CommandOption("--ReproducibleRun <CYCLESPERSECOND>")]
+    public long? ReproducibleRun { get; set; }
+
+    /// <summary>
     /// Optional fixed start date/time for the emulated clock. Accepts any value parseable by
     /// <see cref="DateTimeOffset.Parse(string)"/> (e.g. an ISO 8601 string like
     /// <c>1993-06-01T00:00:00Z</c>). When <c>null</c> (the default), the emulated clock starts
     /// from <see cref="DateTimeOffset.UtcNow"/> at launch time.
     /// </summary>
     [CommandOption("--ClockStartTime <CLOCKSTARTTIME>")]
-    public DateTimeOffset? ClockStartTime { get; init; }
+    public DateTimeOffset? ClockStartTime { get; set; }
 
     /// <summary>
     /// Scales emulated time: 1 is normal speed, 2 makes emulated time pass twice as fast, 0 stops
@@ -354,11 +363,10 @@ public sealed class Configuration : CommandSettings {
 
     /// <summary>
     /// Selects the VGA rendering mode. Sync fires VGA events on the emulation thread for determinism;
-    /// Async fires them on the UI thread for better performance.
+    /// Async fires them on the UI thread for better performance. Null means Async.
     /// </summary>
     [CommandOption("--RenderingMode <RENDERINGMODE>")]
-    [DefaultValue(RenderingMode.Async)]
-    public RenderingMode RenderingMode { get; init; }
+    public RenderingMode? RenderingMode { get; set; }
 
     /// <summary>
     /// Controls how the JIT compiler handles instruction execution delegates.
