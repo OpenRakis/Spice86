@@ -183,11 +183,10 @@ public class CommandLineParserTests {
             string[] args = ["-e", executablePath, "--ReproducibleRun", "100000"];
 
             // Act
-            Configuration? configuration = Parse(args);
+            Configuration parsed = Parse(args)
+                ?? throw new InvalidOperationException("Configuration should not be null.");
 
             // Assert
-            configuration.Should().NotBeNull();
-            Configuration parsed = configuration ?? throw new InvalidOperationException("Configuration should not be null.");
             parsed.InstructionTimeScale.Should().Be(100000);
             parsed.RenderingMode.Should().Be(RenderingMode.Sync);
             parsed.ClockStartTime.Should().Be(new DateTimeOffset(1983, 9, 19, 0, 0, 0, TimeSpan.Zero));
@@ -204,11 +203,10 @@ public class CommandLineParserTests {
             string[] args = ["-e", executablePath, "--ReproducibleRun", "100000", "--ClockStartTime", "1993-06-01T00:00:00Z"];
 
             // Act
-            Configuration? configuration = Parse(args);
+            Configuration parsed = Parse(args)
+                ?? throw new InvalidOperationException("Configuration should not be null.");
 
             // Assert
-            configuration.Should().NotBeNull();
-            Configuration parsed = configuration ?? throw new InvalidOperationException("Configuration should not be null.");
             parsed.ClockStartTime.Should().Be(new DateTimeOffset(1993, 6, 1, 0, 0, 0, TimeSpan.Zero));
         } finally {
             File.Delete(executablePath);
@@ -243,11 +241,10 @@ public class CommandLineParserTests {
             string[] args = ["-e", executablePath, "--ReproducibleRun", "100000", "--RenderingMode", "Sync"];
 
             // Act
-            Configuration? configuration = Parse(args);
+            Configuration parsed = Parse(args)
+                ?? throw new InvalidOperationException("Configuration should not be null.");
 
             // Assert
-            configuration.Should().NotBeNull();
-            Configuration parsed = configuration ?? throw new InvalidOperationException("Configuration should not be null.");
             parsed.RenderingMode.Should().Be(RenderingMode.Sync);
         } finally {
             File.Delete(executablePath);
