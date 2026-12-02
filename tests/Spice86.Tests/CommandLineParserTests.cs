@@ -3,7 +3,9 @@ namespace Spice86.Tests;
 using FluentAssertions;
 
 using Spice86.Core.CLI;
+using Spice86.Shared.Emulator.Errors;
 
+using System.Globalization;
 using System.IO;
 
 using Xunit;
@@ -169,6 +171,49 @@ public class CommandLineParserTests {
             nonNullConfiguration.ClockStartTime.Should().NotBeNull();
             DateTimeOffset clockStartTime = nonNullConfiguration.ClockStartTime ?? throw new InvalidOperationException("ClockStartTime should not be null.");
             clockStartTime.Should().Be(new DateTimeOffset(1993, 6, 1, 0, 0, 0, TimeSpan.Zero));
+        } finally {
+            File.Delete(executablePath);
+        }
+    }
+
+    [Theory]
+    [InlineData(new string[0], "1993-06-01T00:00:00Z")]
+    [InlineData(new[] { "--RenderingMode", "Sync" }, "1993-06-01T00:00:00Z")]
+    [InlineData(new[] { "--ClockStartTime", "1990-01-01T00:00:00Z" }, "1990-01-01T00:00:00Z")]
+    public void ReproducibleRun_SetsTimeScaleSyncRenderingAndStartDate(string[] extraArgs, string expectedStartTime) {
+        // Arrange
+        string executablePath = CreateTemporaryExecutablePath();
+        try {
+            string[] args = ["-e", executablePath, "--ReproducibleRun", "100000", .. extraArgs];
+
+            // Act
+            Configuration parsed = Parse(args)
+                ?? throw new InvalidOperationException("Configuration should not be null.");
+
+            // Assert
+            parsed.InstructionTimeScale.Should().Be(100000);
+            parsed.RenderingMode.Should().Be(RenderingMode.Sync);
+            parsed.ClockStartTime.Should().Be(DateTimeOffset.Parse(expectedStartTime, CultureInfo.InvariantCulture));
+        } finally {
+            File.Delete(executablePath);
+        }
+    }
+
+    [Theory]
+    [InlineData("--InstructionTimeScale", "1000")]
+    [InlineData("--Cycles", "1000")]
+    [InlineData("--RenderingMode", "Async")]
+    public void ReproducibleRun_RefusesAConflictingOption(string optionName, string optionValue) {
+        // Arrange
+        string executablePath = CreateTemporaryExecutablePath();
+        try {
+            string[] args = ["-e", executablePath, "--ReproducibleRun", "100000", optionName, optionValue];
+
+            // Act
+            Action act = () => Parse(args);
+
+            // Assert
+            act.Should().Throw<UnrecoverableException>().WithMessage($"*{optionName}*");
         } finally {
             File.Delete(executablePath);
         }
