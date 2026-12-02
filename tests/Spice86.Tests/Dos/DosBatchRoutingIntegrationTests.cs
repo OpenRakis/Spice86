@@ -106,4 +106,21 @@ public class DosBatchRoutingIntegrationTests {
         spice86.Machine.Memory.UInt8[0x7C00 + 0x43].Should().Be(0xEF, "the mounted boot image must be the one loaded at 0000:7C00");
     }
 
+    [Fact]
+    public void CallAfterChangingDirectory_PrefersCurrentDirectory() {
+        using TempFile tempFile = new("dos_batch_call_current_directory");
+        string childDirectory = tempFile.CreateDirectory("CHILD");
+        File.WriteAllText(Path.Join(tempFile.Path, "TARGET.BAT"), "echo ROOT > C:\\OUT.TXT\r\n");
+        File.WriteAllText(Path.Join(childDirectory, "TARGET.BAT"), "echo CHILD > C:\\OUT.TXT\r\n");
+        string startBatchPath = Path.Join(tempFile.Path, "START.BAT");
+        File.WriteAllText(startBatchPath, "cd \\CHILD\r\ncall TARGET\r\n");
+
+        using Spice86Creator creator = new(binName: startBatchPath, maxCycles: 1000L,
+            installInterruptVectors: true, cDrive: tempFile.Path);
+        using Spice86DependencyInjection spice86 = creator.Create();
+        spice86.ProgramExecutor.Run();
+
+        File.ReadAllText(Path.Join(tempFile.Path, "OUT.TXT")).Trim().Should().Be("CHILD");
+    }
+
 }

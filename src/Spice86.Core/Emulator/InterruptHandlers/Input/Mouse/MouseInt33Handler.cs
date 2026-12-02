@@ -16,6 +16,7 @@ using Spice86.Shared.Interfaces;
 /// </summary>
 public class MouseInt33Handler : InterruptHandler {
     private readonly IMouseDriver _mouseDriver;
+    private readonly MouseDriverStateStorage _driverStateStorage;
 
     /// <summary>Returns the pointer position in CX/DX and the button status in BX.
     /// </summary>
@@ -38,11 +39,13 @@ public class MouseInt33Handler : InterruptHandler {
     /// <param name="serviceCallEvents">The service call events the handler reports its service calls to.</param>
     /// <param name="loggerService">The logger</param>
     /// <param name="mouseDriver">The mouse driver to handle the actual functionality.</param>
+    /// <param name="mouseDevice">The mouse device holding pointer and motion state.</param>
     public MouseInt33Handler(IMemory memory,
         IFunctionHandlerProvider functionHandlerProvider, Stack stack, State state, ServiceCallEvents serviceCallEvents,
-        ILogger loggerService, IMouseDriver mouseDriver)
+        ILogger loggerService, IMouseDriver mouseDriver, IMouseDevice mouseDevice)
         : base(memory, functionHandlerProvider, stack, state, serviceCallEvents, loggerService, ServiceSelector.Ax) {
         _mouseDriver = mouseDriver;
+        _driverStateStorage = new(mouseDriver, mouseDevice);
     }
 
     /// <inheritdoc />
@@ -511,6 +514,28 @@ public class MouseInt33Handler : InterruptHandler {
     [InterruptService(0x13, Reads = CpuValues.Ax | CpuValues.Dx)]
     public void SetMouseDoubleSpeedThreshold() {
         SetMouseDoubleSpeedThreshold(State.DX);
+    }
+
+    [InterruptService(0x15, Reads = CpuValues.Ax, Writes = CpuValues.Bx)]
+    private void GetDriverStateBufferSize() {
+        State.BX = MouseDriverStateStorage.Size;
+    }
+
+    [InterruptService(0x16, Reads = CpuValues.Ax | CpuValues.Es | CpuValues.Dx, Memory = ServiceMemoryEffect.Write)]
+    private void SaveDriverState() {
+        byte[] buffer = _driverStateStorage.Capture();
+        for (int i = 0; i < buffer.Length; i++) {
+            Memory.UInt8[State.ES, (uint)State.DX + (uint)i] = buffer[i];
+        }
+    }
+
+    [InterruptService(0x17, Reads = CpuValues.Ax | CpuValues.Es | CpuValues.Dx, Memory = ServiceMemoryEffect.Read)]
+    private void RestoreDriverState() {
+        byte[] buffer = new byte[MouseDriverStateStorage.Size];
+        for (int i = 0; i < buffer.Length; i++) {
+            buffer[i] = Memory.UInt8[State.ES, (uint)State.DX + (uint)i];
+        }
+        _driverStateStorage.Restore(buffer);
     }
 
     /// <summary>Sets the interrupt rate of an InPort mouse.</summary>

@@ -60,6 +60,60 @@ public sealed class MouseDriverStateTests : IDisposable {
     }
 
     [Fact]
+    public void Int33RestoresStateFromCopiedGuestBuffer() {
+        // Arrange
+        ConfigureThroughInt33h();
+        CallInt33h(0x0015, 0, 0, 0);
+        ushort size = _state.BX;
+        size.Should().BeGreaterThan(0);
+        _machine.Memory.UInt8[0x3000, 0xFF] = 0xA5;
+        _machine.Memory.UInt8[0x3000, 0x100 + size] = 0x5A;
+        _state.ES = 0x3000;
+        CallInt33h(0x0016, 0, 0, 0x100);
+        _machine.Memory.UInt8[0x3000, 0xFF].Should().Be(0xA5);
+        _machine.Memory.UInt8[0x3000, 0x100 + size].Should().Be(0x5A);
+        for (int i = 0; i < size; i++) {
+            _machine.Memory.UInt8[0x4000, 0x100 + i] = _machine.Memory.UInt8[0x3000, 0x100 + i];
+            _machine.Memory.UInt8[0x3000, 0x100 + i] = 0;
+        }
+        MachineDeviceState captured = _machine.CaptureDeviceState(MachineDevices.Mouse);
+        Int33hReport expected = ReadThroughInt33h();
+        _machine.RestoreDeviceState(captured);
+        MoveMouse(0.1, 0.9);
+        CallInt33h(0x0007, 0, 0, 100);
+        CallInt33h(0x0008, 0, 0, 50);
+        CallInt33h(0x000F, 0, 64, 64);
+        CallInt33h(0x0013, 0, 0, 128);
+        _state.ES = 0x5000;
+        CallInt33h(0x000C, 0, (ushort)MouseEventMask.Movement, 0x0040);
+
+        // Act
+        _state.ES = 0x4000;
+        CallInt33h(0x0017, 0, 0, 0x100);
+        Int33hReport restored = ReadThroughInt33h();
+
+        // Assert
+        restored.Should().Be(expected);
+    }
+
+    [Fact]
+    public void Int33RestoreDoesNotRewindPhysicalButtons() {
+        // Arrange
+        PressLeftButton(true);
+        _state.ES = 0x3000;
+        CallInt33h(0x0016, 0, 0, 0x100);
+        PressLeftButton(false);
+
+        // Act
+        _state.ES = 0x3000;
+        CallInt33h(0x0017, 0, 0, 0x100);
+        CallInt33h(0x0003, 0, 0, 0);
+
+        // Assert
+        (_state.BX & 1).Should().Be(0);
+    }
+
+    [Fact]
     public void RestoreAfterChangesThroughInt33hGivesBackWhatInt33hReportedAtCapture() {
         // Arrange
         ConfigureThroughInt33h();
