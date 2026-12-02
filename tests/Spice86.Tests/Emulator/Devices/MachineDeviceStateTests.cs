@@ -223,7 +223,7 @@ public sealed class MachineDeviceStateTests {
     }
 
     [Fact]
-    public void RestoreOfAStateFromAClockWithJitterMismatchLeavesTheOpenFilesAsTheyAre() {
+    public void RestoreOfAnInvalidDosStateLeavesTheOpenFilesAsTheyAre() {
         // Arrange
         using TempFile directory = new("MachineOpenFilesClock");
         directory.CreateTextFile("FILE.DAT", "0123456789");
@@ -232,15 +232,15 @@ public sealed class MachineDeviceStateTests {
         Machine machine = dependencyInjection.Machine;
         DosFileManager files = machine.Dos.FileManager;
         ushort slot = (ushort)(files.OpenFileOrDevice("FILE.DAT", FileAccessMode.ReadOnly).Value ?? 0);
-        MachineDeviceState captured = machine.CaptureDeviceState(MachineDevices.Clock | MachineDevices.DosOpenFiles);
-        EmulatedClockState clock = captured.Clock ?? throw new InvalidOperationException("No clock state.");
-        MachineDeviceState otherSpeed = captured with {
-            Clock = clock with { JitterState = 1 }
+        MachineDeviceState captured = machine.CaptureDeviceState(MachineDevices.Clock | MachineDevices.Dos | MachineDevices.DosOpenFiles);
+        DosState dos = captured.Dos ?? throw new InvalidOperationException("No DOS state.");
+        MachineDeviceState invalidDos = captured with {
+            Dos = dos with { AllocationStrategy = 0x3F }
         };
         files.MoveFilePointerUsingHandle(SeekOrigin.Begin, slot, 5);
 
         // Act
-        Action restore = () => machine.RestoreDeviceState(otherSpeed);
+        Action restore = () => machine.RestoreDeviceState(invalidDos);
 
         // Assert
         restore.Should().Throw<InvalidOperationException>();
@@ -249,21 +249,21 @@ public sealed class MachineDeviceStateTests {
     }
 
     [Fact]
-    public void RestoreOfAStateFromAClockWithJitterMismatchThrowsAndChangesNoDevice() {
+    public void RestoreOfAnInvalidDosStateThrowsAndChangesNoDevice() {
         // Arrange
         using Spice86Creator creator = new("externalint");
         using Spice86DependencyInjection dependencyInjection = creator.Create();
         Machine machine = dependencyInjection.Machine;
         bool a20AtCapture = IsA20Enabled(machine);
         MachineDeviceState captured = machine.CaptureDeviceState();
-        EmulatedClockState clock = captured.Clock ?? throw new InvalidOperationException("No clock state.");
-        MachineDeviceState otherSpeed = captured with {
-            Clock = clock with { JitterState = 1 }
+        DosState dos = captured.Dos ?? throw new InvalidOperationException("No DOS state.");
+        MachineDeviceState invalidDos = captured with {
+            Dos = dos with { AllocationStrategy = 0x3F }
         };
         machine.IoPortDispatcher.WriteByte(KeyboardControllerCommandPort, a20AtCapture ? DisableA20 : EnableA20);
 
         // Act
-        Action restore = () => machine.RestoreDeviceState(otherSpeed);
+        Action restore = () => machine.RestoreDeviceState(invalidDos);
 
         // Assert
         restore.Should().Throw<InvalidOperationException>();

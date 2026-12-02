@@ -238,11 +238,8 @@ internal static class GeneratedCodeDifferentialReport {
             if (registers != "none") {
                 deviceDifferences.Add(registers);
             }
-            // A timing-dependent scenario's clock jitter state cannot be compared: the jitter draws
-            // follow the iteration counts the timing reason already covers, like the RAM does. Strict
-            // comparisons keep it, so two deterministic runs still have their jitter consumption checked.
             string states = DescribeDeviceStates(
-                WithoutJitterState(emulated, comparison), WithoutJitterState(generated, comparison),
+                emulated, generated,
                 comparison.UncomparedParts.HasFlag(FinalStateParts.VideoMemory));
             if (states != "none") {
                 deviceDifferences.Add(states);
@@ -365,13 +362,6 @@ internal static class GeneratedCodeDifferentialReport {
         ("clock", state => state.Clock),
         ("dos-open-files", state => state.DosOpenFiles)
     ];
-
-    private static AsmFinalState WithoutJitterState(AsmFinalState state, FinalStateComparison comparison) {
-        if (comparison.TimingDependentReason is null || state.DeviceState?.Clock is not { } clock) {
-            return state;
-        }
-        return state with { DeviceState = state.DeviceState with { Clock = clock with { JitterState = null } } };
-    }
 
     private static string DescribeDeviceStates(AsmFinalState emulated, AsmFinalState generated, bool skipVideoMemory) {
         List<string> differences = [];

@@ -161,6 +161,31 @@ public class ClockTests {
         time1.Should().Be(time2);
     }
 
+    [Fact]
+    public void CyclesClock_WithSeed_TwoReadsAtTheSameCycleGiveTheSameTime() {
+        State state = new State(CpuModel.INTEL_80286) { Cycles = 1234 };
+        using CyclesClock clock = new CyclesClock(state, 1000, 42, DateTimeOffset.UnixEpoch, NullLogger.Instance);
+
+        double first = clock.ElapsedTimeMs;
+        double second = clock.ElapsedTimeMs;
+
+        second.Should().Be(first);
+    }
+
+    [Fact]
+    public void CyclesClock_WithSeed_ElapsedTimeNeverDecreases() {
+        State state = new State(CpuModel.INTEL_80286);
+        using CyclesClock clock = new CyclesClock(state, 1000000, 42, DateTimeOffset.UnixEpoch, NullLogger.Instance);
+        double previous = clock.ElapsedTimeMs;
+
+        for (int i = 0; i < 100000; i++) {
+            state.IncCycles();
+            double current = clock.ElapsedTimeMs;
+            current.Should().BeGreaterThanOrEqualTo(previous, $"cycle {state.Cycles}");
+            previous = current;
+        }
+    }
+
     /// <summary>
     /// Tests that CyclesClock instances with different seeds stay within the expected jitter bounds.
     /// </summary>
