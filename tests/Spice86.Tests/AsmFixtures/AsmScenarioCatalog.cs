@@ -92,10 +92,12 @@ internal static class AsmScenarioCatalog {
         TsrBatchContinues()
     ];
 
-    /// <summary>EXEC scenarios: the master program with its overlay and the FCB parent with its child.</summary>
+    /// <summary>EXEC scenarios: the master program with its overlay, the FCB parent with its child and
+    /// the environment isolation parent with its child.</summary>
     public static IReadOnlyList<AsmScenario> ExecScenarios => [
         ExecModesAndOverlays().WithGeneratedCodeChecks(GeneratedCodeFeatureChecks.DosExecModesAndOverlays),
-        FcbChild().WithGeneratedCodeChecks(GeneratedCodeFeatureChecks.DosFcbChild)
+        FcbChild().WithGeneratedCodeChecks(GeneratedCodeFeatureChecks.DosFcbChild),
+        ExecEnvironmentIsolation()
     ];
 
     /// <summary>DOS reallocation programs, one per padding size, each checking the carry flag of AH=4Ah.</summary>
@@ -285,6 +287,24 @@ internal static class AsmScenarioCatalog {
             "DosFcbTests/fcb_process_isolation.com",
             "DosFcbTests/fcbchild.com"
         ]).WithTimingDependentState("FCB writes stamp the cycle-based emulated clock, and generated execution consumes different cycles than the interpreter, so the DOS timestamps in memory differ");
+    }
+
+    /// <summary>The parent supplies its own environment block through the EXEC parameter block; the child
+    /// mutates the supplied value in its child-owned copy and the parent verifies the supplied block
+    /// survives the child termination untouched.</summary>
+    /// <returns>The scenario, with exec_env_child.com as a resource dependency.</returns>
+    public static AsmScenario ExecEnvironmentIsolation() {
+        return new AsmScenario("dos_exec_env_isolation", scope => {
+            string directory = scope.CreateWorkingDirectory("dos_exec_env_isolation");
+            CopyResourceFile("DosExecTests", "exec_env_parent.com", directory);
+            CopyResourceFile("DosExecTests", "exec_env_child.com", directory);
+            AsmRunSettings settings = ExecSettings("dos_exec_env_isolation", directory, "exec_env_parent.com");
+            return new AsmFixture(settings, [], result =>
+                VideoMemoryReader.ReadCells(result.Memory, 80 * 25).Should().Contain("EJCI"));
+        }, [
+            "DosExecTests/exec_env_parent.com",
+            "DosExecTests/exec_env_child.com"
+        ]);
     }
 
     private static AsmRunSettings ExecSettings(string scenarioName, string cDrive, string programName) {

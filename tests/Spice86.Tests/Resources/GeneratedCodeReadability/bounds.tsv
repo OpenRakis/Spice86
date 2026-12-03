@@ -689,6 +689,8 @@ divfaultloop.spec	program	0	0	0	0	8	7	5	3	4	4	0	0	34	3	-
 divfaultloop.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
 dos_entry_hook_function.a20.ivt.spec	program	2	0	0	0	2	8	5	2	3	3	1	0	30	2	serviceCalls.Dos>=3
 dos_entry_hook_function.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	145	1	-
+dos_exec_env_isolation.ivt.xms.ems.spec	program	0	0	0	0	63	60	45	4	10	10	2	0	172	5	serviceCalls.Dos>=4 serviceCalls.Video>=2
+dos_exec_env_isolation.ivt.xms.ems.spec	support	0	0	0	0	13	0	0	5	10	6	0	0	161	2	-
 dos_exec_modes_and_overlays.ivt.xms.ems.spec	program	2	0	0	0	81	94	67	5	12	10	2	0	269	5	serviceCalls.Dos>=10 serviceCalls.Video>=3
 dos_exec_modes_and_overlays.ivt.xms.ems.spec	support	0	0	0	0	13	0	0	5	10	6	0	0	177	3	-
 dos_fcb_child.ivt.xms.ems.spec	program	0	0	0	1	44	60	51	0	0	0	0	0	101	3	serviceCalls.Dos>=12 serviceCalls.Video>=2
