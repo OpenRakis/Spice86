@@ -86,6 +86,11 @@ internal sealed partial class DosBatchExecutionEngine {
             return commandToken;
         }
 
+        string? resolvedInCurrentDirectory = ResolveExecutablePath(commandToken);
+        if (resolvedInCurrentDirectory != null) {
+            return _driveManager.GetFullDosPathIncludingRoot(resolvedInCurrentDirectory) ?? resolvedInCurrentDirectory;
+        }
+
         if (_batchFileContexts.Count > 0) {
             BatchFileContext context = _batchFileContexts.Peek();
             string? directoryPath = context.GetContainingDirectory();
