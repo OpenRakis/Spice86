@@ -12,7 +12,7 @@ org 100h
     mov ah, 40h
     mov bx, 1
     mov cx, 1
-    mov dx, offset count
+    mov dx, count
     int 21h
     mov ax, 4C00h
     int 21h

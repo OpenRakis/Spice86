@@ -162,6 +162,9 @@ public sealed class Mscdex {
             MscdexDriveEntry drive = _drives[i];
             _drives.RemoveAt(i);
             _audioStates.Remove(upper);
+            // Stop audio before disposing the image so the mixer callback
+            // can no longer call Read on a disposed image.
+            drive.Drive.StopAudio();
             drive.Drive.Image.Dispose();
             if (_loggerService.IsEnabled(LogLevel.Information)) {
                 _loggerService.LogInformation("MSCDEX: Removed drive {Drive}:", upper);
