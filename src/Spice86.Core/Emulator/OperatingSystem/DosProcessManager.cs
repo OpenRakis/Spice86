@@ -711,12 +711,13 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
     /// <param name="relocationFactor">Relocation adjustment applied to each relocation entry.</param>
     /// <returns>A result indicating success or the DOS error encountered.</returns>
     public DosExecResult LoadOverlay(string programName, ushort loadSegment, ushort relocationFactor) {
-        string? hostPath = _fileManager.GetFullHostExecutablePathFromDos(programName) ?? programName;
-        if (string.IsNullOrWhiteSpace(hostPath) || !File.Exists(hostPath)) {
+        string programPath = _fileManager.GetFullHostExecutablePathFromDos(programName) ?? programName;
+        byte[] fileBytes;
+        if (File.Exists(programPath)) {
+            fileBytes = File.ReadAllBytes(programPath);
+        } else if (!TryReadProgramFile(programName, out fileBytes, out programPath)) {
             return DosExecResult.Fail(DosErrorCode.FileNotFound);
         }
-
-        byte[] fileBytes = File.ReadAllBytes(hostPath);
 
         if (fileBytes.Length < DosExeFile.MinExeSize) {
             return DosExecResult.Fail(DosErrorCode.FormatInvalid);
@@ -731,7 +732,7 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
         // This matches FreeDOS behavior
         LoadExeFileInMemoryAndApplyRelocations(exeFile, loadSegment, relocationFactor);
 
-        _loadedImageRegistry.Register(new LoadedImage(LoadedImageKind.DosOverlay, hostPath,
+        _loadedImageRegistry.Register(new LoadedImage(LoadedImageKind.DosOverlay, programPath,
             loadSegment, MemoryUtils.ToPhysicalAddress(loadSegment, 0), exeFile.ProgramSize));
 
         // For overlays, DOS doesn't return anything in the parameter block
