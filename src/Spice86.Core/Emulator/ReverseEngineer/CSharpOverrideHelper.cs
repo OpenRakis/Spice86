@@ -637,6 +637,9 @@ public class CSharpOverrideHelper {
     /// <summary>The installed INT 24h critical error handler.</summary>
     public DosInt24Handler CriticalError => GetInterruptHandler<DosInt24Handler>();
 
+    /// <summary>The installed INT 27h terminate-and-stay-resident handler.</summary>
+    public DosInt27Handler DosInt27 => GetInterruptHandler<DosInt27Handler>();
+
     /// <summary>The installed INT 28h DOS idle handler.</summary>
     public DosInt28Handler DosIdle => GetInterruptHandler<DosInt28Handler>();
 

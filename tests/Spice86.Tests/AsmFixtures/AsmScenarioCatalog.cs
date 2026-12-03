@@ -11,7 +11,9 @@ using Spice86.Core.Emulator.OperatingSystem.Structures;
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration;
 using Spice86.Core.Emulator.VM;
 using Spice86.Core.Emulator.VM.Breakpoint;
+using Spice86.Shared.Emulator.Memory;
 using Spice86.Shared.Emulator.VM.Breakpoint;
+using Spice86.Shared.Utils;
 
 using Spice86.Tests.Dos;
 using Spice86.Tests.Utility;
@@ -87,6 +89,10 @@ internal static class AsmScenarioCatalog {
         TsrExitCode("tsr_return_code.com", 66),
         TsrExitCode("tsr_large_paragraphs.com", 0),
         TsrExitCode("tsr_interrupt_vector.com", 0),
+        TsrInt27("tsr_int27_minimum", "0", 6),
+        TsrInt27("tsr_int27_aligned", "1", 0x20),
+        TsrInt27("tsr_int27_rounded", "2", 0x21),
+        TsrInt27("tsr_int27_maximum", "3", 0x1000),
         TsrParentPspAllocation(),
         TsrBatchContinues()
     ];
@@ -182,6 +188,30 @@ internal static class AsmScenarioCatalog {
                     $"{programName} leaves its exit code in DOS's SDA");
             });
         }, [$"DosTsrTests/{programName}"]);
+    }
+
+    private static AsmScenario TsrInt27(string identity, string argument, ushort expectedParagraphs) {
+        return new AsmScenario(identity, scope => {
+            string directory = scope.CreateWorkingDirectory(identity);
+            string target = CopyResourceFile("DosTsrTests", "tsr_int27.com", directory);
+            AsmRunSettings settings = new() {
+                BinName = target,
+                ScenarioName = identity,
+                ExeArgs = argument,
+                MaxCycles = 200000L,
+                InstallInterruptVectors = true,
+                EnableA20Gate = true
+            };
+            return new AsmFixture(settings, [], result => {
+                SegmentedAddress entry = result.Observations.Get<SegmentedAddress>(AsmRunScope.EntryPointObservation);
+                ushort psp = entry.Segment;
+                DosMemoryControlBlock block = new(result.Memory, MemoryUtils.ToPhysicalAddress((ushort)(psp - 1), 0));
+                block.Size.Should().Be(expectedParagraphs);
+                block.PspSegment.Should().Be(psp);
+                result.Memory.UInt16[DosSwappableDataArea.BaseSegment, DosSwappableDataArea.ReturnCodeOffset]
+                    .Should().Be(0x0300);
+            });
+        }, ["DosTsrTests/tsr_int27.com"]) { PrimaryResourceFileName = "tsr_int27.com" };
     }
 
     /// <summary>
