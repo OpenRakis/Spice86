@@ -33,7 +33,7 @@ jobs:
           pr="$(cat pr-number.txt)"
           [[ "$pr" =~ ^[0-9]+$ ]] || { echo "invalid PR number"; exit 1; }
           pr_head_sha="$(gh api "repos/$REPO/pulls/$pr" --jq .head.sha)"
-          [ "$pr_head_sha" = "$RUN_HEAD_SHA" ] || { echo "PR $pr does not belong to this run"; exit 1; }
+          [ "$pr_head_sha" = "$RUN_HEAD_SHA" ] || { echo "PR $pr head moved past this run; skipping"; exit 0; }
           # The artifact came from a job that ran PR code: the marker is added here so the
           # comment is found and updated on reruns instead of duplicated.
           {
