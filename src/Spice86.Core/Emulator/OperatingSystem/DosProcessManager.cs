@@ -516,8 +516,7 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
         DosProgramSegmentPrefix exePsp = new(_memory, MemoryUtils.ToPhysicalAddress(block.DataBlockSegment, 0));
         // FreeDOS: parent PSP's ps_stack field stores the parent's current iregs frame (only for LoadAndExecute).
         if (loadType == DosExecLoadType.LoadAndExecute) {
-            DosProgramSegmentPrefix parentPsp = new(_memory, MemoryUtils.ToPhysicalAddress(parentPspSegment, 0));
-            parentPsp.StackPointer = new SegmentedAddress(parentSS, parentReservedSP);
+            SaveParentStack(parentPspSegment, parentSS, parentReservedSP);
         }
         CopyFcbFromPointer(paramBlock.FirstFcbPointer, exePsp.FirstFileControlBlock);
         CopyFcbFromPointer(paramBlock.SecondFcbPointer, exePsp.SecondFileControlBlock);
@@ -582,8 +581,7 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
         DosProgramSegmentPrefix comPsp = new(_memory, MemoryUtils.ToPhysicalAddress(comBlock.DataBlockSegment, 0));
         // FreeDOS: parent PSP's ps_stack field stores the parent's current iregs frame (only for LoadAndExecute).
         if (loadType == DosExecLoadType.LoadAndExecute) {
-            DosProgramSegmentPrefix parentPspForCom = new(_memory, MemoryUtils.ToPhysicalAddress(parentPspSegment, 0));
-            parentPspForCom.StackPointer = new SegmentedAddress(parentSS, parentReservedSP);
+            SaveParentStack(parentPspSegment, parentSS, parentReservedSP);
         }
         CopyFcbFromPointer(paramBlock.FirstFcbPointer, comPsp.FirstFileControlBlock);
         CopyFcbFromPointer(paramBlock.SecondFcbPointer, comPsp.SecondFileControlBlock);
@@ -656,6 +654,15 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
             DosProgramSegmentPrefix parentPsp = GetCurrentPsp();
             _currentProgramName = GetProgramNameFromEnvironment(parentPspSegment, parentPsp.EnvironmentTableSegment);
         }
+    }
+
+    private void SaveParentStack(ushort parentPspSegment, ushort parentSS, ushort parentReservedSP) {
+        if (parentPspSegment != CommandComSegment) {
+            _stack.Poke16(-4, _state.DS);
+            _stack.Poke16(-2, _state.ES);
+        }
+        DosProgramSegmentPrefix parentPsp = new(_memory, MemoryUtils.ToPhysicalAddress(parentPspSegment, 0));
+        parentPsp.StackPointer = new SegmentedAddress(parentSS, parentReservedSP);
     }
 
     private static void FillEPBForLoadOnlyMode(DosExecParameterBlock paramBlock, DosExecLoadType loadType, DosExecResult execResult) {
@@ -774,6 +781,13 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
         SegmentedAddress parentStackPtr = parentPsp.StackPointer;
         _state.SS = parentStackPtr.Segment;
         _state.SP = parentStackPtr.Offset;
+        if (parentIsRootCommandCom) {
+            _state.DS = parentPspSegment;
+            _state.ES = parentPspSegment;
+        } else {
+            _state.DS = _stack.Peek16(-4);
+            _state.ES = _stack.Peek16(-2);
+        }
         // Patch the iregs frame with child's TerminateAddress (INT 22h vector).
         _stack.Poke16(0, terminateAddr.Offset);
         _stack.Poke16(2, terminateAddr.Segment);
@@ -782,9 +796,6 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
             _loggerService.LogInformation("TERMINATE: restored parent context SS:SP={0:X4}:{1:X4}, return CS:IP={2}",
                 _state.SS, _state.SP, _stack.PeekInterruptFrameReturnAddress());
         }
-
-        _state.DS = parentPspSegment;
-        _state.ES = parentPspSegment;
 
         if (parentIsRootCommandCom) {
             _batchExecutionEngine.RestoreStandardHandlesAfterLaunch();
