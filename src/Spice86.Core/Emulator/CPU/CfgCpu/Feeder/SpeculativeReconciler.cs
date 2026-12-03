@@ -80,7 +80,7 @@ public class SpeculativeReconciler {
     /// </summary>
     /// <param name="speculativeNode">The decoded instruction to execute.</param>
     public CfgInstruction? PromotePrefetched(CfgInstruction speculativeNode) {
-        if (!_nodeIndex.Contains(speculativeNode) || !speculativeNode.IsSpeculative) {
+        if (!_nodeIndex.Contains(speculativeNode)) {
             return null;
         }
         return _promoter.Promote(speculativeNode, addToInstructionCaches: false);

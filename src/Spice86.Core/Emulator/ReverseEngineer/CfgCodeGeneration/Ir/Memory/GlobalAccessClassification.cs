@@ -154,7 +154,7 @@ internal sealed class GlobalAccessClassification {
     /// <see cref="IrValueRanges"/> per method.</summary>
     public static GlobalAccessClassification Build(
         IEnumerable<(IrMethod Method, IrSegmentValues Values, IrSsa Ssa)> methods,
-        ProgramImages images) {
+        ProgramImages images, bool unifyRegisterAccesses = false) {
         GlobalAccessClassification classification = new(images);
         List<(IrMethod Method, IrSegmentValues Values, IrSsa Ssa)> prepared = [.. methods];
         foreach ((IrMethod method, _, _) in prepared) {
@@ -187,7 +187,9 @@ internal sealed class GlobalAccessClassification {
                 }
             }
         }
-        classification.UnifyRegisterAccesses();
+        if (unifyRegisterAccesses) {
+            classification.UnifyRegisterAccesses();
+        }
         classification.OrderClasses();
         return classification;
     }

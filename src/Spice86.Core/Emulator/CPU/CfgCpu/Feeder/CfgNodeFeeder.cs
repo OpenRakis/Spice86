@@ -75,7 +75,7 @@ public class CfgNodeFeeder {
             return GetInstructionFromMemoryAtIp();
         }
         if (currentFromGraph is CfgInstruction speculativeInstruction
-            && speculativeInstruction.IsSpeculative
+            && !speculativeInstruction.IsLive
             && executionContext.LastExecuted is CfgInstruction previousInstruction
             && IsRepStringWriteFallthrough(previousInstruction, speculativeInstruction)
             && InstructionsFeeder.PromotePrefetched(speculativeInstruction) is { } prefetchedInstruction) {

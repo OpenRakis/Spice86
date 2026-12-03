@@ -917,7 +917,7 @@ public sealed class GeneratedCodeMachineTest {
 
     [Fact]
     public void Test386ProtectedModeGeneratedOverrideCompilesAndReachesPostFinished() {
-        new GeneratedCodeMachineTestRunner().TestGeneratedCode(AsmFixtureCatalog.Test386ProtectedMode());
+        new GeneratedCodeMachineTestRunner().TestGeneratedCode(AsmScenarioCatalog.Test386ProtectedMode());
     }
 
     [Fact]

@@ -148,6 +148,15 @@ internal static class AsmScenarioCatalog {
             ?? throw new InvalidOperationException($"No DOS scenario with identity '{identity}'.");
     }
 
+    /// <summary>The protected-mode test386 ROM scenario. The page-table entries of its code pages are not compared
+    /// between the interpreted and generated runs.</summary>
+    /// <returns>The test386 protected-mode scenario.</returns>
+    public static AsmScenario Test386ProtectedMode() {
+        return AsmScenario.FromFixture("test386_pmode", AsmFixtureCatalog.Test386ProtectedMode)
+            .WithUncomparedRam(0x023C8, 0x28,
+                "page table 0 entries of the ROM code pages: the interpreter sets their Accessed bit on instruction fetch, generated code does not fetch");
+    }
+
     /// <summary>A simple CPU fixture: the bin run and its recorded memory dump checked as the oracle.</summary>
     /// <param name="binName">Bin name under Resources/cpuTests.</param>
     /// <returns>The scenario for that bin.</returns>
@@ -692,7 +701,7 @@ internal static class AsmScenarioCatalog {
             AsmScenario.FromFixture("protectedmode_taskswitch", AsmFixtureCatalog.ProtectedModeTaskSwitch),
             AsmScenario.FromFixture("protectedmode_v86", AsmFixtureCatalog.ProtectedModeV86),
             AsmScenario.FromFixture("protectedmode_taskgate", AsmFixtureCatalog.ProtectedModeTaskGate),
-            AsmScenario.FromFixture("test386_pmode", AsmFixtureCatalog.Test386ProtectedMode),
+            Test386ProtectedMode(),
             // jump1 contains conditional jumps that were always taken during discovery (e.g. `clc; ja j01`),
             // so their fallthrough (next-in-memory) edge was never observed. With speculation off, each such
             // jump must lower to an `if` that guards the unobserved fallthrough with FailAsUntested, not
