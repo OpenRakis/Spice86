@@ -275,6 +275,7 @@ internal static class DosBatchScenarioCatalog {
         VerPrintsVersion(),
         VolPrintsVolumeLabel(),
         VolOnMountedCdDrivePrintsMediaLabel(),
+        MountRemountPreservesMscdexRegistration(),
         DateHelpSwitchPrintsUsage(),
         TimeHelpSwitchPrintsUsage(),
         DirAdListsDirectoriesOnly(),
@@ -1912,6 +1913,28 @@ internal static class DosBatchScenarioCatalog {
                         "VOL on a mounted CD drive should print the mounted media label, not the default drive placeholder label");
                 });
         });
+    }
+
+    /// <summary>MOUNT of the same drive letter remounts the drive: the MSCDEX registration of the
+    /// first mount survives, so a DOS program querying the MSCDEX drive count still sees the CD drive
+    /// after the remount.</summary>
+    /// <returns>The scenario.</returns>
+    private static AsmScenario MountRemountPreservesMscdexRegistration() {
+        return Scenario("batch_mount_remount_preserves_mscdex_drive", run => run
+            .ResourceCopy(ProgramDirectory, "mscdex_drive_count.com", "PROBE.COM")
+            .Folder("DISC1")
+            .Folder("DISC2")
+            .StartBatch(
+                $"MOUNT D \"{run.PathOf("DISC1")}\" -t cdrom\r\n" +
+                "PROBE.COM > FIRST.BIN\r\n" +
+                $"MOUNT D \"{run.PathOf("DISC2")}\" -t cdrom\r\n" +
+                "PROBE.COM > SECOND.BIN\r\n",
+                _ => {
+                    File.ReadAllBytes(run.PathOf("FIRST.BIN"))[0].Should().Be(1,
+                        "after the first MOUNT, MSCDEX reports one CD drive");
+                    File.ReadAllBytes(run.PathOf("SECOND.BIN"))[0].Should().Be(1,
+                        "remounting the same drive letter must keep the MSCDEX registration");
+                }));
     }
 
     /// <summary>DATE /? prints its usage text.</summary>
