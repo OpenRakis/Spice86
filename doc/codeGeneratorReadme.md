@@ -172,7 +172,7 @@ stages run:
 
 | Predicate | Off under `Exact` |
 |---|---|
-| `CombinesInstructions` | the IR passes after SSA build 1 (unreachable blocks are removed before it instead), stack runs, frame slots, direction-step folding, proved segment values in global names |
+| `CombinesInstructions` | the IR passes after SSA build 1 except `IrSpeculativeGuardMerge`, which changes only where a changed code byte is found (unreachable blocks are removed before SSA build 1 instead), stack runs, frame slots, direction-step folding, proved segment values in global names |
 | `UsesConventions` | the second preparation round, typed signatures, stack arguments |
 | `RemovesSavePairs` | push / pop save pair removal |
 | `PromotesRegisterLocals` | register locals |
@@ -213,8 +213,10 @@ doc: the condition and what goes wrong without it.
 - **Interpreted-vs-generated differential**: the generated program is compiled and run against the
   same oracle, and its final machine state is compared with the interpreted run's. A difference in
   a byte either run could have written fails the gate.
-- **AsmExact lockstep**: `AsmScenarioTest.AsmExactCatalogueCase` generates every catalogue case at
-  the `Exact` level with instruction probes. The interpreted run records the registers, flags and a
+- **AsmExact lockstep**: with `SPICE86_ASM_EXACT=1`, each `AsmScenarioTest.CatalogueCase` also
+  generates the program its discovery recorded at the `Exact` level with instruction probes. The
+  `asm-exact.yml` workflow runs it on pull requests that touch the generator, the CPU or the
+  fixtures, and on every push to master. The interpreted run records the registers, flags and a
   RAM hash before every printed instruction; the generated run compares them at every probe. Both
   stop comparing at their first hardware interrupt, which generated code takes at an event check.
   The final-state gate at this level also compares the final registers and flags (not IP) and

@@ -116,8 +116,11 @@ internal sealed class GeneratedCodeMachineTestRunner {
             executionEntries.Add(new GeneratedExecution(() => execution.Prepare(baselineKey),
                 FinalStateComparison.Of(execution), prepareEmulationDelayed));
         }
+        Action<CfgPartitionedProgram>? exactLockstep = AsmExactRun
+            ? program => AssertExactLockstep(program, discoverySettings, executions)
+            : null;
         return TestGeneratedCodeCore(discoveryScope, executionEntries, interpretedStates,
-            discovery.GeneratedCodeChecks);
+            discovery.GeneratedCodeChecks, exactLockstep);
     }
 
     /// <summary>Whether an execution scenario is another run of the same scenario variant as the
@@ -164,23 +167,28 @@ internal sealed class GeneratedCodeMachineTestRunner {
                 new GeneratedExecution(() => scope, FinalStateComparison.Strict)).ToList(), interpretedStates, []);
     }
 
+    /// <param name="afterChecks">Runs last, on the program discovery recorded: the catalogue path
+    /// uses it for the opt-in AsmExact lockstep.</param>
     private GeneratedCSharpProgram TestGeneratedCodeCore(AsmRunScope discovery,
         IReadOnlyList<GeneratedExecution> executions,
         IReadOnlyList<(AsmRunSettings Settings, AsmFinalState State)> interpretedStates,
-        IReadOnlyList<GeneratedCodeCheck> checks) {
+        IReadOnlyList<GeneratedCodeCheck> checks, Action<CfgPartitionedProgram>? afterChecks = null) {
         string goldenKey = GoldenKey(discovery.Fixture.Settings);
-        GeneratedCSharpProgram generatedProgram = GenerateCompileAndRun(discovery, executions, interpretedStates);
+        (GeneratedCSharpProgram generatedProgram, CfgPartitionedProgram program) =
+            GenerateCompileAndRun(discovery, executions, interpretedStates);
         GeneratedCodeChecks.Assert(goldenKey, generatedProgram, checks);
+        afterChecks?.Invoke(program);
         return generatedProgram;
     }
 
-    private GeneratedCSharpProgram GenerateCompileAndRun(AsmRunScope discovery,
+    private (GeneratedCSharpProgram GeneratedProgram, CfgPartitionedProgram Program) GenerateCompileAndRun(
+        AsmRunScope discovery,
         IReadOnlyList<GeneratedExecution> executions,
         IReadOnlyList<(AsmRunSettings Settings, AsmFinalState State)> interpretedStates) {
         AsmRunSettings discoverySettings = discovery.Fixture.Settings;
         string goldenKey = GoldenKey(discoverySettings);
 
-        (GeneratedCSharpProgram generatedProgram, AsmFinalState discoveryFinalState) =
+        (GeneratedCSharpProgram generatedProgram, AsmFinalState discoveryFinalState, CfgPartitionedProgram program) =
             GenerateSourceAndFinalState(discovery);
         using CompiledGeneratedOverride compiledOverride = CompileGeneratedProgram(discoverySettings, generatedProgram);
         string? probeReportPath = GeneratedCodeProbes.ReportPath;
@@ -190,7 +198,7 @@ internal sealed class GeneratedCodeMachineTestRunner {
                 new HashSet<SegmentedAddress>(generatedProgram.FramelessServiceCallSites),
                 generatedProgram.StackSpaceCallSites,
                 generatedProgram.DroppedStackSlotSites);
-            return generatedProgram;
+            return (generatedProgram, program);
         }
 
         InstrumentedGeneratedSource instrumented = GeneratedCodeProbes.Instrument(generatedProgram);
@@ -202,7 +210,7 @@ internal sealed class GeneratedCodeMachineTestRunner {
             generatedProgram.DroppedStackSlotSites);
         GeneratedCodeProbes.Append(probeReportPath, goldenKey, instrumented,
             GeneratedCodeProbes.ReadHits(probedOverride.Supplier.GetType().Assembly));
-        return generatedProgram;
+        return (generatedProgram, program);
     }
 
     /// <summary>Runs every execution with <paramref name="supplier"/> - oracle, engine assertions
@@ -266,32 +274,38 @@ internal sealed class GeneratedCodeMachineTestRunner {
         "opl_write_delay.a20.ivt.opl3.spec"
     };
 
+    /// <summary>Environment variable that turns <see cref="AsmExactRun"/> on when set to <c>1</c>.</summary>
+    public const string AsmExactRunVariable = "SPICE86_ASM_EXACT";
+
+    /// <summary>True when <see cref="AsmExactRunVariable"/> is <c>1</c>: every catalogue case then also
+    /// runs <see cref="AssertExactLockstep"/> on the program its discovery recorded.</summary>
+    public static bool AsmExactRun => Environment.GetEnvironmentVariable(AsmExactRunVariable) == "1";
+
     /// <summary>
-    /// The whole-catalogue AsmExact step of a case: the lockstep check under the case's relaxations
-    /// and <see cref="AsmFidelity.Exact"/>, which also checks both oracles and the stronger final-state
-    /// gate. A timing-dependent execution takes its hardware interrupts at different points in the two
-    /// runs, so only its lockstep result is not asserted. A case under
+    /// The whole-catalogue AsmExact step of a case: the lockstep check of <paramref name="program"/>
+    /// under the case's relaxations and <see cref="AsmFidelity.Exact"/>, which also checks both oracles
+    /// and the stronger final-state gate. A timing-dependent execution takes its hardware interrupts at
+    /// different points in the two runs, so only its lockstep result is not asserted. A case under
     /// <see cref="GenerationRelaxation.AbandonedStackSlotsUnobserved"/> is skipped: that relaxation
     /// leaves stack bytes unwritten, which the level does not allow. A case already registered at
     /// <see cref="AsmFidelity.Exact"/> is skipped too: the case of the same fixture without it runs
     /// the same check under the same key.
     /// </summary>
-    public static void AssertExactLockstep(GeneratedScenarioCase scenarioCase) {
-        bool readsTimeDependentStatus = TimeDependentStatusReads.Contains(scenarioCase.GeneratedSourceKey);
-        using AsmRunScope discovery = scenarioCase.DiscoveryScenario.Prepare();
-        GenerationPolicy casePolicy = discovery.Fixture.Settings.GenerationPolicy;
+    private static void AssertExactLockstep(CfgPartitionedProgram program, AsmRunSettings discoverySettings,
+        IReadOnlyList<AsmScenario> executions) {
+        GenerationPolicy casePolicy = discoverySettings.GenerationPolicy;
         if (casePolicy.AssumeAbandonedStackSlotsUnobserved || casePolicy.Fidelity == AsmFidelity.Exact) {
             return;
         }
-        (CfgPartitionedProgram program, _) = GenerateProgram(discovery);
+        string key = GoldenKey(discoverySettings);
+        bool readsTimeDependentStatus = TimeDependentStatusReads.Contains(key);
         IReadOnlyList<(string Variant, string? Failure, int Compared)> results = RunLockstep(program,
-            discovery.Fixture.Settings, scenarioCase.ExecutionScenarios,
-            casePolicy with { Fidelity = AsmFidelity.Exact });
+            discoverySettings, executions, casePolicy with { Fidelity = AsmFidelity.Exact });
         for (int i = 0; i < results.Count; i++) {
-            if (scenarioCase.ExecutionScenarios[i].TimingDependentReason is null && !readsTimeDependentStatus) {
+            if (executions[i].TimingDependentReason is null && !readsTimeDependentStatus) {
                 results[i].Failure.Should().BeNull(
                     "AsmExact code must leave the interpreter's state before every instruction of {0} {1}",
-                    scenarioCase.GeneratedSourceKey, results[i].Variant);
+                    key, results[i].Variant);
             }
         }
     }
@@ -472,7 +486,7 @@ internal sealed class GeneratedCodeMachineTestRunner {
     }
 
     public GeneratedCSharpProgram GenerateProgramAndSource(AsmRunScope scope) {
-        (GeneratedCSharpProgram generatedProgram, _) = GenerateSourceAndFinalState(scope);
+        (GeneratedCSharpProgram generatedProgram, _, _) = GenerateSourceAndFinalState(scope);
         return generatedProgram;
     }
 
@@ -597,7 +611,8 @@ internal sealed class GeneratedCodeMachineTestRunner {
         }
     }
 
-    private (GeneratedCSharpProgram GeneratedProgram, AsmFinalState FinalState) GenerateSourceAndFinalState(AsmRunScope scope) {
+    private (GeneratedCSharpProgram GeneratedProgram, AsmFinalState FinalState, CfgPartitionedProgram Program)
+        GenerateSourceAndFinalState(AsmRunScope scope) {
         (CfgPartitionedProgram program, AsmFinalState finalState) = GenerateProgram(scope);
         GeneratedCSharpProgram generatedProgram =
             new CfgCSharpGenerator(collectCensuses: true, verify: true, printAsmComments: false,
@@ -607,7 +622,7 @@ internal sealed class GeneratedCodeMachineTestRunner {
             GoldenKey(scope.Fixture.Settings), program, generatedProgram);
         IrLiftCheck.Check(program, GoldenKey(scope.Fixture.Settings));
         WriteGeneratedSource(GoldenKey(scope.Fixture.Settings), generatedProgram);
-        return (generatedProgram, finalState);
+        return (generatedProgram, finalState, program);
     }
 
     /// <summary>The address map covers every instruction of every printed method: each instruction

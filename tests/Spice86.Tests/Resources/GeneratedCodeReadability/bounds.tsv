@@ -1071,6 +1071,8 @@ speculative_mixed_block.spec	program	0	0	0	0	0	0	0	1	1	1	0	0	13	1	-
 speculative_mixed_block.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
 speculative_run_same_offset.spec	program	0	0	0	0	4	7	7	0	0	0	0	0	40	1	-
 speculative_run_same_offset.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
+speculative_run_same_offset.spec.asmexact	program	0	0	0	0	6	7	7	0	0	0	0	0	32	1	-
+speculative_run_same_offset.spec.asmexact	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
 speculative_smc_guard.spec	program	0	0	0	0	0	0	0	1	1	1	0	0	17	1	-
 speculative_smc_guard.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	6	0	-
 speculative_smc_lowram.spec	program	0	0	0	0	0	4	4	1	1	1	0	0	20	0	-

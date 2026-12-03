@@ -83,6 +83,12 @@ internal static class GeneratedCodeFeatureChecks {
         new(DoesNotContain, "result = NearCall32(")
     ];
 
+    /// <summary>AsmExact merges the speculative guards of a straight-line run into one guard: the
+    /// merge decides only when changed code bytes are found, not the machine state.</summary>
+    public static readonly GeneratedCodeCheck[] SpeculativeRunAsmExact = [
+        new(Contains, "VerifySpeculativeRunOrFail(")
+    ];
+
     public static readonly GeneratedCodeCheck[] IdiomContracts = [
         new(Contains, "/// <summary>Inputs: none. Outputs: AL. Changes: AL, flags, DF.</summary>"),
         new(Contains, "InterruptCall(biosSegment, 0x001D, 0x80,")
