@@ -67,8 +67,8 @@ internal static class GeneratedCodeDifferentialReport {
         Check(goldenKey, GenerationPolicy.Strict, emulated, generated);
 
     /// <summary>Appends the comparison of <paramref name="emulated"/> and <paramref name="generated"/>
-    /// to the report and fails when their compared final states differ. Final registers are not
-    /// compared: a program-ending <c>hlt</c> observes memory only.</summary>
+    /// to the report and fails when their compared final states differ. Final registers are compared
+    /// only under an ASM-faithful level: a program-ending <c>hlt</c> observes memory only.</summary>
     /// <param name="goldenKey">Key of the fixture that produced both states.</param>
     /// <param name="policy">The generation policy the comparison ran under.</param>
     /// <param name="emulated">Final state of the interpreted run.</param>
@@ -248,6 +248,10 @@ internal static class GeneratedCodeDifferentialReport {
                 differences.Add($"devices: {string.Join("; ", deviceDifferences)}");
             }
         }
+        if (policy.Fidelity != AsmFidelity.Optimized) {
+            differences.AddRange(FaithfulDifferences(emulated, generated, framelessServiceCallSites,
+                stackSpaceCallSites, droppedStackSlotSites, comparison));
+        }
         string uncompared = comparison.UncomparedParts == FinalStateParts.None
             ? string.Empty
             : $" | uncompared: {DescribeUncomparedParts(comparison.UncomparedParts)} ({comparison.UncomparedPartsReason})";
@@ -264,6 +268,33 @@ internal static class GeneratedCodeDifferentialReport {
         }
         string line = $"{goldenKey} | {policyField}{uncompared} | {result}";
         return (differences, line);
+    }
+
+    /// <summary>What an ASM-faithful level adds to the gate: the final registers and flags, except
+    /// IP (generated code does not keep it per instruction) and except in a timing-dependent run, and
+    /// no site that skips stack writes the ASM does.</summary>
+    private static List<string> FaithfulDifferences(AsmFinalState emulated, AsmFinalState generated,
+        IReadOnlySet<SegmentedAddress> framelessServiceCallSites,
+        IReadOnlyList<(SegmentedAddress Address, int ArgumentBytes)> stackSpaceCallSites,
+        IReadOnlyList<(SegmentedAddress Address, int Bytes)> droppedStackSlotSites,
+        FinalStateComparison comparison) {
+        List<string> differences = [];
+        if (comparison.TimingDependentReason is null) {
+            List<string> registers = emulated.Cpu.RegisterDifferencesFrom(generated.Cpu);
+            if (registers.Count > 0) {
+                differences.Add($"registers: {string.Join(", ", registers)}");
+            }
+        }
+        if (framelessServiceCallSites.Count > 0) {
+            differences.Add($"frameless service call sites: {string.Join(", ", framelessServiceCallSites)}");
+        }
+        if (stackSpaceCallSites.Count > 0) {
+            differences.Add($"stack-space call sites: {string.Join(", ", stackSpaceCallSites.Select(site => site.Address))}");
+        }
+        if (droppedStackSlotSites.Count > 0) {
+            differences.Add($"dropped stack slot sites: {string.Join(", ", droppedStackSlotSites.Select(site => site.Address))}");
+        }
+        return differences;
     }
 
     private static string DescribeUncomparedParts(FinalStateParts parts) {

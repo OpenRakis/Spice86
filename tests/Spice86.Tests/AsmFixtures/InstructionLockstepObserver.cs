@@ -67,7 +67,11 @@ internal sealed class InstructionLockstepObserver : IInstructionProbeObserver {
             return;
         }
         InstructionSnapshot recorded = _trace.Snapshots[_index];
-        List<string> differences = recorded.DifferencesFrom(InstructionSnapshot.Capture(machine.CpuState, address));
+        List<string> differences = [];
+        if (!recorded.Address.Equals(address)) {
+            differences.Add($"address i={recorded.Address} g={address}");
+        }
+        differences.AddRange(recorded.RegisterDifferencesFrom(InstructionSnapshot.Capture(machine.CpuState, address)));
         if (_trace.RamHashes.TryGetValue(_index, out ulong ramHash)
             && InstructionTrace.HashRam(machine, _uncomparedRam) != ramHash) {
             differences.Add("RAM");

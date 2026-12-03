@@ -16,6 +16,9 @@ internal sealed record InstructionSnapshot(SegmentedAddress Address, uint[] Regi
 
     private static readonly int[] FlagBits = [0, 2, 4, 6, 7, 8, 9, 10, 11];
 
+    /// <summary>Every register and flag zero, for a final state built without a machine.</summary>
+    public static readonly InstructionSnapshot Zero = new(default, new uint[RegisterNames.Length]);
+
     /// <summary>Takes the snapshot of <paramref name="state"/> before the instruction at
     /// <paramref name="address"/>.</summary>
     public static InstructionSnapshot Capture(State state, SegmentedAddress address) {
@@ -28,13 +31,11 @@ internal sealed record InstructionSnapshot(SegmentedAddress Address, uint[] Regi
         return new InstructionSnapshot(address, registers);
     }
 
-    /// <summary>The differences from <paramref name="generated"/>, one <c>NAME i=.. g=..</c> part each,
-    /// or an empty list when both snapshots are equal.</summary>
-    public List<string> DifferencesFrom(InstructionSnapshot generated) {
+    /// <summary>The register and flag differences from <paramref name="generated"/>, one
+    /// <c>NAME i=.. g=..</c> part each, or an empty list when they are equal. The address is not
+    /// compared.</summary>
+    public List<string> RegisterDifferencesFrom(InstructionSnapshot generated) {
         List<string> differences = [];
-        if (!Address.Equals(generated.Address)) {
-            differences.Add($"address i={Address} g={generated.Address}");
-        }
         for (int i = 0; i < Registers.Length; i++) {
             if (Registers[i] != generated.Registers[i]) {
                 differences.Add($"{RegisterNames[i]} i=0x{Registers[i]:X} g=0x{generated.Registers[i]:X}");
