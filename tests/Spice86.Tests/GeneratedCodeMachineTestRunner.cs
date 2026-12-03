@@ -272,13 +272,15 @@ internal sealed class GeneratedCodeMachineTestRunner {
     /// gate. A timing-dependent execution takes its hardware interrupts at different points in the two
     /// runs, so only its lockstep result is not asserted. A case under
     /// <see cref="GenerationRelaxation.AbandonedStackSlotsUnobserved"/> is skipped: that relaxation
-    /// leaves stack bytes unwritten, which the level does not allow.
+    /// leaves stack bytes unwritten, which the level does not allow. A case already registered at
+    /// <see cref="AsmFidelity.Exact"/> is skipped too: the case of the same fixture without it runs
+    /// the same check under the same key.
     /// </summary>
     public static void AssertExactLockstep(GeneratedScenarioCase scenarioCase) {
         bool readsTimeDependentStatus = TimeDependentStatusReads.Contains(scenarioCase.GeneratedSourceKey);
         using AsmRunScope discovery = scenarioCase.DiscoveryScenario.Prepare();
         GenerationPolicy casePolicy = discovery.Fixture.Settings.GenerationPolicy;
-        if (casePolicy.AssumeAbandonedStackSlotsUnobserved) {
+        if (casePolicy.AssumeAbandonedStackSlotsUnobserved || casePolicy.Fidelity == AsmFidelity.Exact) {
             return;
         }
         (CfgPartitionedProgram program, _) = GenerateProgram(discovery);
@@ -325,7 +327,7 @@ internal sealed class GeneratedCodeMachineTestRunner {
                 trace.Uninstall();
                 interpreted = AsmFinalState.Capture(run, scope.Fixture.Settings);
                 runKey = scope.RunKey;
-                variant = scope.Fixture.Settings.VariantName ?? "";
+                variant = scope.Fixture.Settings.VariantName;
             }
             InstructionLockstepObserver observer = new(trace, comparison.UncomparedRamRanges);
             using (AsmRunScope scope = WithMachineSetup(execution, observer.Install).Prepare(runKey)) {
