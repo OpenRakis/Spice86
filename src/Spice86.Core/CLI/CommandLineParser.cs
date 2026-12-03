@@ -62,7 +62,10 @@ public class CommandLineParser {
 
         SpectreConfigurationCommand.LastParsedConfiguration = null;
         CommandApp<SpectreConfigurationCommand> commandApp = new();
-        commandApp.Configure(config => config.UseStrictParsing());
+        commandApp.Configure(config => {
+            config.UseStrictParsing();
+            config.ConfigureConsole(AnsiConsole.Console);
+        });
 
         int exitCode = commandApp.Run(reducedArgs);
         Configuration? initialConfig = SpectreConfigurationCommand.LastParsedConfiguration;
