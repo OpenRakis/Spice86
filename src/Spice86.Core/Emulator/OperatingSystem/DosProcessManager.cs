@@ -452,7 +452,7 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
 
         // Allocate environment block FIRST before allocating program memory, as we might decide to take ALL the remaining free memory
         DosMemoryControlBlock? envBlock = null;
-        if (environmentSegment == 0 && !TryAllocateEnvironmentBlock(parentPspSegment, programPath, out envBlock)) {
+        if (!TryAllocateEnvironmentBlock(parentPspSegment, environmentSegment, programPath, out envBlock)) {
             return DosExecResult.Fail(DosErrorCode.InsufficientMemory);
         }
 
@@ -608,9 +608,9 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
         return comResult;
     }
 
-    private bool TryAllocateEnvironmentBlock(ushort parentPspSegment, string hostPath, out DosMemoryControlBlock? envBlock) {
+    private bool TryAllocateEnvironmentBlock(ushort parentPspSegment, ushort environmentSegment, string hostPath, out DosMemoryControlBlock? envBlock) {
         DosProgramSegmentPrefix parentPsp = new(_memory, MemoryUtils.ToPhysicalAddress(parentPspSegment, 0));
-        ushort sourceEnvironmentSegment = parentPsp.EnvironmentTableSegment;
+        ushort sourceEnvironmentSegment = environmentSegment != 0 ? environmentSegment : parentPsp.EnvironmentTableSegment;
 
         byte[] environmentBlock;
         if (sourceEnvironmentSegment != 0) {
