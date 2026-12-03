@@ -1,7 +1,9 @@
 ﻿namespace Spice86.Core.Emulator.VM;
 
+using Spice86.Core.Emulator.CPU;
 using Spice86.Core.Emulator.VM.Clock;
 using Spice86.Core.Emulator.VM.Input.Events;
+using Spice86.Core.Emulator.VM.Input.Recording;
 using Spice86.Shared.Emulator.Keyboard;
 using Spice86.Shared.Emulator.Mouse;
 using Spice86.Shared.Interfaces;
@@ -21,6 +23,9 @@ public class InputEventHub : IKeyboardInputEvents, IGuiMouseEvents, ITimeMultipl
     // A thread-safe queue shared by UI producers and the emulation thread.
     private readonly ConcurrentQueue<IInputEvent> _eventQueue = new();
     private readonly IEmulatedClock _clock;
+    private readonly State _state;
+    private readonly InputRecording _recording;
+    private readonly InputReplay _replay;
     private readonly IGuiMouseEvents? _mouseEvents;
     private readonly IGuiKeyboardEvents? _keyboardEvents;
 
@@ -45,9 +50,12 @@ public class InputEventHub : IKeyboardInputEvents, IGuiMouseEvents, ITimeMultipl
     /// <summary>
     /// Initializes a new instance of the <see cref="InputEventHub"/> class.
     /// </summary>
-    public InputEventHub(IEmulatedClock clock, IGuiKeyboardEvents? keyboardEvents = null,
-        IGuiMouseEvents? mouseEvents = null) {
+    public InputEventHub(IEmulatedClock clock, State state, InputRecording recording, InputReplay replay,
+        IGuiKeyboardEvents? keyboardEvents = null, IGuiMouseEvents? mouseEvents = null) {
         _clock = clock;
+        _state = state;
+        _recording = recording;
+        _replay = replay;
         if (keyboardEvents is not null) {
             _keyboardEvents = keyboardEvents;
             _keyboardEvents.KeyDown += OnKeyDown;
@@ -62,7 +70,9 @@ public class InputEventHub : IKeyboardInputEvents, IGuiMouseEvents, ITimeMultipl
     }
 
     private void Enqueue(IInputEvent inputEvent) {
-        _eventQueue.Enqueue(inputEvent);
+        if (!_replay.IsReplaying) {
+            _eventQueue.Enqueue(inputEvent);
+        }
     }
 
     /// <summary>
@@ -108,8 +118,15 @@ public class InputEventHub : IKeyboardInputEvents, IGuiMouseEvents, ITimeMultipl
 
     internal void ProcessAllPendingInputEvents() {
         while (_eventQueue.TryDequeue(out IInputEvent? inputEvent)) {
-            Apply(inputEvent);
+            ApplyAndRecord(inputEvent);
         }
+    }
+
+    internal void ApplyAndRecord(IInputEvent inputEvent) {
+        long cycle = _state.Cycles;
+        double timeMs = _clock.ElapsedTimeMs;
+        Apply(inputEvent);
+        _recording.Add(new RecordedInputEvent(cycle, timeMs, inputEvent));
     }
 
     private void Apply(IInputEvent inputEvent) {

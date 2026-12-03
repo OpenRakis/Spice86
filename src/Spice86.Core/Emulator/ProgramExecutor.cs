@@ -4,6 +4,7 @@ namespace Spice86.Core.Emulator;
 
 using Spice86.Core.Emulator.StateSerialization;
 using Spice86.Core.Emulator.VM;
+using Spice86.Core.Emulator.VM.Input.Recording;
 using Spice86.Shared.Interfaces;
 
 /// <summary>
@@ -19,6 +20,7 @@ public sealed class ProgramExecutor : IDisposable {
     private readonly EmulatorStateSerializer _emulatorStateSerializer;
     private readonly IShutdownCoordinator _shutdownCoordinator;
     private readonly ExecutionPolicy _executionPolicy;
+    private readonly InputReplayDriver _inputReplayDriver;
 
     /// <summary>
     /// Initializes a new instance of <see cref="ProgramExecutor"/>. The initial program is loaded eagerly
@@ -29,6 +31,7 @@ public sealed class ProgramExecutor : IDisposable {
     /// <param name="emulationLoop">The core emulation loop driver.</param>
     /// <param name="emulatorStateSerializer">Writes the recorded emulation state on normal exit.</param>
     /// <param name="shutdownCoordinator">Coordinates idempotent post-run teardown.</param>
+    /// <param name="inputReplayDriver">Arms the recorded input replay when the run starts.</param>
     /// <param name="loggerService">The logging service to use.</param>
     internal ProgramExecutor(
         ProgramBootstrapper programBootstrapper,
@@ -36,11 +39,13 @@ public sealed class ProgramExecutor : IDisposable {
         EmulationLoop emulationLoop,
         EmulatorStateSerializer emulatorStateSerializer,
         IShutdownCoordinator shutdownCoordinator,
+        InputReplayDriver inputReplayDriver,
         ILogger loggerService) {
         _emulationLoop = emulationLoop;
         _emulatorStateSerializer = emulatorStateSerializer;
         _shutdownCoordinator = shutdownCoordinator;
         _executionPolicy = executionPolicy;
+        _inputReplayDriver = inputReplayDriver;
         _loggerService = loggerService;
         programBootstrapper.LoadInitialProgram();
     }
@@ -57,6 +62,7 @@ public sealed class ProgramExecutor : IDisposable {
             _executionPolicy.ApplyStartupBreakpoints();
             _executionPolicy.StartGdbServer();
             _executionPolicy.RegisterStopAfterCyclesBreakpoint();
+            _inputReplayDriver.Start();
 
             _emulationLoop.Run();
 

@@ -25,6 +25,8 @@ using Spice86.Core.Emulator.ReverseEngineer;
 using Spice86.Core.Emulator.VM;
 using Spice86.Core.Emulator.VM.Clock;
 using Spice86.Core.Emulator.VM.DeviceScheduler;
+using Spice86.Core.Emulator.VM.Input.Recording;
+
 using Spice86.Shared.Emulator.Memory;
 using Spice86.Shared.Emulator.Mouse;
 
@@ -51,7 +53,7 @@ public sealed class MouseDriverTests {
         IOPortDispatcher ports = new(new(), _state, NullLogger.Instance, false);
         DualPic pic = new(ports, _state, NullLogger.Instance, false);
         CyclesClock clock = new(_state, 1000, null, DateTimeOffset.UnixEpoch, NullLogger.Instance);
-        _inputEventHub = new(clock);
+        _inputEventHub = new(clock, _state, new Spice86.Core.Emulator.VM.Input.Recording.InputRecording(isEnabled: false), new InputReplay([]));
         DeviceScheduler scheduler = new(clock, NullLogger.Instance, "Mouse driver test");
         Mouse mouse = new(_state, _sharedMouseData, pic, MouseType.Ps2, NullLogger.Instance, false, clock, scheduler, _inputEventHub);
         IVgaFunctionality video = Substitute.For<IVgaFunctionality>();

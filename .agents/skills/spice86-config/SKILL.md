@@ -56,7 +56,9 @@ dotnet run --project src/Spice86 -- -e program.exe --HttpApiPort 0 --McpHttpPort
 | `--TimeMultiplier` | 1.0 | Scales emulated time (>1 faster, <1 slower, 0 freezes emulated time) |
 | `--InstructionTimeScale` | (none) | PIT timer scale (alternative to TimeMultiplier) |
 | `--ClockJitterSeed` | (none) | Deterministic clock jitter offset (0 to 0.01 ms) |
-| `--ReproducibleRun` | (none) | Deterministic preset: sets `--InstructionTimeScale`, `--RenderingMode Sync`, and default `--ClockStartTime` (1993-06-01T00:00:00Z) |
+| `--ReproducibleRun` | (none) | Deterministic preset: sets `--InstructionTimeScale`, `--RenderingMode Sync`, default `--ClockStartTime` (1993-06-01T00:00:00Z), and writes applied host input events to `spice86dumpInputRecording.jsonl` with the other dump files (CD audio is out of scope) |
+| `--ReplayInput` | (none) | Path to a `spice86dumpInputRecording.jsonl` file to replay (ignores live input until finished) |
+| `--ReplayInputBy` | Cycle | Replay scheduling key: `Cycle` (exact at same speed/mode) or `Time` (best effort by emulated time) |
 | `--ClockStartTime` | UtcNow | Fixed emulated start date/time (ISO 8601) |
 
 ### Audio & Sound

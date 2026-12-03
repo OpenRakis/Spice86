@@ -1,0 +1,8 @@
+{"cycle":2001,"timeMs":20.01,"event":{"kind":"mouseMove","x":0.25,"y":0.75}}
+{"cycle":3001,"timeMs":30.01,"event":{"kind":"mouseButton","buttonDown":true,"button":"Left"}}
+{"cycle":3501,"timeMs":35.01,"event":{"kind":"mouseButton","buttonDown":false,"button":"Left"}}
+{"cycle":4001,"timeMs":40.01,"event":{"kind":"releaseAllKeys"}}
+{"cycle":5001,"timeMs":50.01,"event":{"kind":"key","key":"A","isPressed":true}}
+{"cycle":20002,"timeMs":200.02,"event":{"kind":"timeMultiplier","multiplier":2}}
+{"cycle":30002,"timeMs":400.02,"event":{"kind":"key","key":"B","isPressed":true}}
+{"cycle":150001,"timeMs":2800,"event":{"kind":"key","key":"C","isPressed":true}}

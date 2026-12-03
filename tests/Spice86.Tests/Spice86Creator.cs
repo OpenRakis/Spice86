@@ -63,7 +63,9 @@ public sealed class Spice86Creator : IDisposable {
             settings.RecordedDataDirectory, settings.ReloadCfgGraph,
             settings.RenderingMode, settings.AsmHandlersSegment, settings.CpuModel,
             settings.EnableSpeculativeCfgExploration, TestClockStartTime,
-            settings.CheckBuild, clockJitterSeed: settings.ClockJitterSeed) {
+            settings.CheckBuild, clockJitterSeed: settings.ClockJitterSeed,
+            reproducibleRun: settings.ReproducibleRun,
+            replayInput: settings.ReplayInput, replayInputBy: settings.ReplayInputBy, mouse: settings.Mouse) {
         EnableUmb = settings.EnableUmb;
         HltStopsEmulation = settings.HltStopsEmulation;
         _settings = settings;
@@ -81,7 +83,9 @@ public sealed class Spice86Creator : IDisposable {
         bool failOnInvalidOpcode, string? recordedDataDirectory, bool reloadCfgGraph,
         RenderingMode renderingMode, ushort asmHandlersSegment, CpuModel? cpuModel,
         bool enableSpeculativeCfgExploration, DateTimeOffset? clockStartTime,
-        bool checkBuild, double timeMultiplier = 1, int? clockJitterSeed = null) {
+        bool checkBuild, double timeMultiplier = 1, int? clockJitterSeed = null,
+        long? reproducibleRun = null, string? replayInput = null,
+        ReplayInputKey replayInputBy = ReplayInputKey.Cycle, MouseType mouse = MouseType.Ps2) {
         string executablePath = Path.IsPathRooted(binName) ? binName : $"Resources/cpuTests/{binName}.bin";
         if (overrideSupplierClassName != null && overrideSupplier != null) {
             throw new ArgumentException("Provide either an override supplier instance or an override supplier class name, not both.");
@@ -111,7 +115,7 @@ public sealed class Spice86Creator : IDisposable {
             TimeMultiplier = timeMultiplier,
             //Don"t need nor want to instantiate the UI in emulator unit tests
             HeadlessMode = HeadlessType.Minimal,
-            Mouse = MouseType.Ps2,
+            Mouse = mouse,
             AudioEngine = AudioEngine.Dummy,
             SbType = sbType,
             SbBase = sbBase,
@@ -134,6 +138,9 @@ public sealed class Spice86Creator : IDisposable {
             // wall-clock non-determinism in tests.
             // 333333 is the value that allowed most wall clock based tests to pass without changing all the expected values.
             InstructionTimeScale = instructionTimeScale ?? 333333,
+            ReproducibleRun = reproducibleRun,
+            ReplayInput = replayInput,
+            ReplayInputBy = replayInputBy,
             JitMode = jitMode,
             JitGeneratorIr = TestJitSettings.GeneratorIr,
             FailOnInvalidOpcode = failOnInvalidOpcode,

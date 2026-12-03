@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 
 using NSubstitute;
 
+using Spice86.Core.CLI;
 using Spice86.Core.Emulator.CPU;
 using Spice86.Core.Emulator.OperatingSystem.Structures;
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration;
@@ -845,6 +846,25 @@ internal static class AsmScenarioCatalog {
                 .WithTimingDependentState("the IRQ1 frame lands at a run-dependent instruction boundary, so the stale pushed frame bytes differ between modes"),
             AsmScenario.FromFixture("input_timer_keys", AsmFixtureCatalog.InputTimerKeysReleaseAll)
                 .WithTimingDependentState("the injected-key and timer interrupts land at run-dependent instruction boundaries between modes, so the stale frame bytes left on the stack differ"),
+            new AsmScenario("input_timer_keys",
+                scope => AsmFixtureCatalog.InputTimerKeysRecord(scope),
+                ["cpuTests/input_timer_keys.recording.jsonl"])
+                .WithTimingDependentState("the injected-key and timer interrupts land at run-dependent instruction boundaries between modes, so the stale frame bytes left on the stack differ"),
+            new AsmScenario("input_timer_keys",
+                scope => AsmFixtureCatalog.InputTimerKeysReplay(scope, "replay-cycle", 100000, ReplayInputKey.Cycle,
+                    [0x1E, 0x06, 0x30, 0x36, 0x2E, 0x7C, 0x7C, 0x01], verifyRecordingFile: true),
+                ["cpuTests/input_timer_keys.recording.jsonl"])
+                .WithTimingDependentState("the replayed key and timer interrupts land at run-dependent instruction boundaries between modes, so the stale frame bytes left on the stack differ"),
+            new AsmScenario("input_timer_keys",
+                scope => AsmFixtureCatalog.InputTimerKeysReplay(scope, "replay-time-50000", 50000, ReplayInputKey.Time,
+                    [0x1E, 0x06, 0x30, 0x36, 0x2E, 0x7C, 0x7C, 0x01]),
+                ["cpuTests/input_timer_keys.recording.jsonl"])
+                .WithTimingDependentState("the replayed key and timer interrupts land at run-dependent instruction boundaries between modes, so the stale frame bytes left on the stack differ"),
+            new AsmScenario("input_timer_keys",
+                scope => AsmFixtureCatalog.InputTimerKeysReplay(scope, "replay-cycle-50000", 50000, ReplayInputKey.Cycle,
+                    [0x1E, 0x0D, 0x30, 0x6C, 0x2E, 0xF8, 0xF8, 0x02]),
+                ["cpuTests/input_timer_keys.recording.jsonl"])
+                .WithTimingDependentState("the replayed key and timer interrupts land at run-dependent instruction boundaries between modes, so the stale frame bytes left on the stack differ"),
             PartitionScenario("data_global_offset_fault"),
             PartitionScenario("data_jump_tables_segments"),
             AsmScenario.FromFixture("data_jump_tables", AsmFixtureCatalog.DataJumpTablesPatched),
