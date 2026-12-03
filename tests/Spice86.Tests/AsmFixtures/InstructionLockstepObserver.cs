@@ -41,22 +41,27 @@ internal sealed class InstructionLockstepObserver : IInstructionProbeObserver {
         machine.CfgCpu.InterruptGate.InterruptDelivered += OnDelivered;
     }
 
-    /// <summary>Stops observing, and records a failure when the generated run started fewer
-    /// instructions than the interpreted run while the interpreted run took no hardware interrupt.
-    /// An interrupt the generated run alone took does not excuse the shorter run: the instructions
-    /// the interpreter recorded after that point were never compared.</summary>
+    /// <summary>Stops observing, and records a failure when the generated run compared fewer
+    /// instructions than the interpreted run recorded, unless both runs stopped at a hardware
+    /// interrupt (the two take it at different points). An interrupt only one run took does not
+    /// excuse the shorter run: the generated run must reach every instruction the interpreter
+    /// recorded before its own interrupt, and an interrupt the generated run alone took leaves the
+    /// rest of the interpreted trace uncompared.</summary>
     public void Finish() {
         if (_machine is { } machine) {
             machine.InstructionProbeObserver = null;
             machine.CfgCpu.InterruptGate.InterruptDelivered -= OnDelivered;
             _machine = null;
         }
-        if (Failure is not null || _trace.EndedByHardwareInterrupt || _index == _trace.Snapshots.Count) {
+        int recorded = _trace.Snapshots.Count;
+        if (Failure is not null || _index == recorded || (_deliveredInterrupt && _trace.EndedByHardwareInterrupt)) {
             return;
         }
         Failure = _deliveredInterrupt
-            ? $"the generated run took a hardware interrupt after {_index} instructions, the interpreted run started {_trace.Snapshots.Count} without one"
-            : $"the generated run started {_index} instructions, the interpreted run {_trace.Snapshots.Count}";
+            ? $"the generated run took a hardware interrupt after {_index} instructions, the interpreted run started {recorded} without one"
+            : _trace.EndedByHardwareInterrupt
+                ? $"the generated run started {_index} instructions, the interpreted run {recorded} before its first hardware interrupt"
+                : $"the generated run started {_index} instructions, the interpreted run {recorded}";
     }
 
     /// <inheritdoc />

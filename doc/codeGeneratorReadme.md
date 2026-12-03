@@ -216,9 +216,15 @@ doc: the condition and what goes wrong without it.
 - **AsmExact lockstep**: with `SPICE86_ASM_EXACT=1`, each `AsmScenarioTest.CatalogueCase` also
   generates the program its discovery recorded at the `Exact` level with instruction probes. The
   `asm-exact.yml` workflow runs it on pull requests that touch the generator, the CPU or the
-  fixtures, and on every push to master. The interpreted run records the registers, flags and a
-  RAM hash before every printed instruction; the generated run compares them at every probe. Both
-  stop comparing at their first hardware interrupt, which generated code takes at an event check.
+  fixtures, and on every push to master. The interpreted run records the registers and flags
+  before every printed instruction, and a RAM hash before a sample of them: every instruction up
+  to the 256th, then a stride that doubles whenever more than 256 hashes are kept, so a long run
+  keeps 128 to 256 hashes spread over its whole length. The generated run compares the registers
+  and flags at every probe and RAM at the sampled ones, so a RAM difference that comes and goes
+  between two samples is not seen. Both stop comparing at their first hardware interrupt, which
+  generated code takes at an event check. The generated run must compare every instruction the
+  interpreted run recorded unless both took an interrupt. An execution that never reaches a printed
+  instruction in either run (the batch file scenarios) compares none and passes.
   The final-state gate at this level also compares the final registers and flags (not IP) and
   fails on any site that skips stack writes. Cases under `AbandonedStackSlotsUnobserved` are
   skipped, and timing-dependent executions and two cases that read a time-dependent device status
