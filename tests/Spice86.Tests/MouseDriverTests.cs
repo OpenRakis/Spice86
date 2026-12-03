@@ -63,7 +63,7 @@ public sealed class MouseDriverTests {
         _driver.WriteAssemblyInRam(new MemoryAsmWriter(memory, new(DriverStubSegment, 0),
             new CallbackHandler(_state, NullLogger.Instance)));
         _handler = new MouseInt33Handler(memory, Substitute.For<IFunctionHandlerProvider>(),
-            new Stack(memory, _state), _state, new ServiceCallEvents(new HashSet<byte>()), NullLogger.Instance, _driver);
+            new Stack(memory, _state), _state, new ServiceCallEvents(new HashSet<byte>()), NullLogger.Instance, _driver, mouse);
     }
 
     [Theory]
@@ -144,7 +144,7 @@ public sealed class MouseDriverTests {
         MouseDriver driver = new(_state, _sharedMouseData, memory, mouse, video, NullLogger.Instance,
             ICallTargetRegistry.None, _recordedRunFacts);
         MouseInt33Handler handler = new(memory, Substitute.For<IFunctionHandlerProvider>(),
-            new Stack(memory, _state), _state, new ServiceCallEvents(new HashSet<byte>()), NullLogger.Instance, driver);
+            new Stack(memory, _state), _state, new ServiceCallEvents(new HashSet<byte>()), NullLogger.Instance, driver, mouse);
         MemoryAsmWriter asmWriter = new(memory, new SegmentedAddress(0xC000, 0),
             new CallbackHandler(_state, NullLogger.Instance));
         SegmentedAddress driverAddress = driver.WriteAssemblyInRam(asmWriter);
