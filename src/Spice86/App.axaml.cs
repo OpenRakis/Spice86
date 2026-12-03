@@ -51,7 +51,7 @@ internal partial class App : Application {
         IClassicDesktopStyleApplicationLifetime desktop, SplashWindow splashWindow) {
         MainWindow mainWindow = new();
         LoadAppResources();
-        Configuration configuration = new CommandLineParser().ParseCommandLine(
+        Configuration configuration = new CommandLineParser(Console.Out, Console.Error).ParseCommandLine(
                 desktop.Args!)!;
         Spice86DependencyInjection dependencyInjection = new(configuration, mainWindow);
         if (mainWindow.DataContext is MainWindowViewModel mainVm) {

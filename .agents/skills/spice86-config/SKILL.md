@@ -169,8 +169,8 @@ dotnet run --project src/Spice86 -- -e program.exe -o MyOverrides -u true --CpuH
 ## Verification Checklist
 
 When adding or modifying a Configuration option:
-1. [ ] Add `[CommandOption]` attribute with both long and short forms where applicable
-2. [ ] Add `[DefaultValue]` if not null/zero/empty
+1. [ ] Add an `Option<T>` field to `CommandLineParser` with both long and short forms where applicable, and map it in the `Configuration` initializer
+2. [ ] Add a `DefaultValueFactory` if not null/zero/empty
 3. [ ] Update this table with the new option
 4. [ ] Check `Spice86DependencyInjection.cs` wires the option to a component
 5. [ ] Verify no sync-over-async patterns in the wiring path

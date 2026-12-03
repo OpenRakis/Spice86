@@ -32,7 +32,7 @@ public class Program {
     /// <param name="args">The command-line arguments.</param>
     [STAThread]
     public static void Main(string[] args) {
-        Configuration? configuration = new CommandLineParser().ParseCommandLine(args);
+        Configuration? configuration = new CommandLineParser(Console.Out, Console.Error).ParseCommandLine(args);
         if (configuration == null) {
             return;
         }

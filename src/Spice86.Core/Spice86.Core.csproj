@@ -20,7 +20,7 @@
         <PackageReference Include="JetBrains.Annotations" />
         <PackageReference Include="Serilog" />
         <PackageReference Include="Serilog.Sinks.File" />
-        <PackageReference Include="Spectre.Console.Cli" />
+        <PackageReference Include="System.CommandLine" />
         <PackageReference Include="FastExpressionCompiler" />
         <PackageReference Include="MeltySynth" />
         <PackageReference Include="Microsoft.AspNetCore.OpenApi" />

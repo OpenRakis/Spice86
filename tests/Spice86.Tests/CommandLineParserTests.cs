@@ -3,6 +3,7 @@ namespace Spice86.Tests;
 using FluentAssertions;
 
 using Spice86.Core.CLI;
+using Spice86.Core.Emulator.CPU;
 using Spice86.Shared.Emulator.Errors;
 
 using System.Globalization;
@@ -10,9 +11,6 @@ using System.IO;
 
 using Xunit;
 
-// Parses through Spectre.Console.Cli's CommandApp, whose AnsiConsole is a process-wide static
-// shared by every parse in this class (including deliberate error paths), so the class stays serial.
-[TestClass(DisableParallelization = true)]
 public class CommandLineParserTests {
 
     [Fact]
@@ -219,9 +217,211 @@ public class CommandLineParserTests {
         }
     }
 
+    [Theory]
+    [InlineData(new[] { "--ReproducibleRun" }, "Error: Required argument missing for option: '--ReproducibleRun'.")]
+    [InlineData(new[] { "--Cycles", "--Debug" }, "Error: Required argument missing for option: '--Cycles'.")]
+    [InlineData(new[] { "-c", "--Debug" }, "Error: Required argument missing for option: '-c'.")]
+    [InlineData(new[] { "-c" }, "Error: Required argument missing for option: '-c'.")]
+    [InlineData(new[] { "-p" }, "Error: Required argument missing for option: '-p'.")]
+    public void ParseCommandLine_MissingOptionValues_ProduceErrors(string[] args, string expectedError) {
+        // Arrange
+        string executablePath = CreateTemporaryExecutablePath();
+        try {
+            // Act
+            string error = ParseExpectingError(["-e", executablePath, .. args]);
+
+            // Assert
+            error.Should().Be(expectedError);
+        } finally {
+            File.Delete(executablePath);
+        }
+    }
+
+    [Theory]
+    [InlineData(new[] { "-p", "zz" }, "Error: Cannot parse argument 'zz' for option '-p' as expected type 'System.UInt16'.")]
+    [InlineData(new[] { "--mcp-http-port", "18081" }, "Error: Unrecognized command or argument '--mcp-http-port'.\nError: Unrecognized command or argument '18081'.")]
+    [InlineData(new[] { "--GeneratedCode", "bogus" }, "Error: Invalid --GeneratedCode entry 'bogus'. Valid names: AsmComments, CheckBuild, BranchProbes, ServiceCallNotifications, DeviceOperations, AssumeUnknownMemoryIsRam, AssumeAccessesStayInSegment, AssumeAbandonedStackSlotsUnobserved, AssumeSavedSlotsWrittenOnlyByPops. Prefix with + or - to enable or disable, no sign enables.")]
+    public void ParseCommandLine_InvalidOptionValues_ProduceErrors(string[] args, string expectedError) {
+        // Arrange
+        string executablePath = CreateTemporaryExecutablePath();
+        try {
+            // Act
+            string error = ParseExpectingError(["-e", executablePath, .. args]);
+
+            // Assert
+            error.Should().Be(expectedError.Replace("\n", Environment.NewLine));
+        } finally {
+            File.Delete(executablePath);
+        }
+    }
+
+    [Fact]
+    public void ParseCommandLine_ExeWithoutValue_ProducesMissingValueError() {
+        // Arrange
+        string[] args = ["--Exe"];
+
+        // Act
+        string error = ParseExpectingError(args);
+
+        // Assert
+        error.Should().Be("Error: Required argument missing for option: '--Exe'.");
+    }
+
+    [Fact]
+    public void ParseCommandLine_NoExe_ProducesRequiredOptionError() {
+        // Arrange
+        string[] args = ["--Debug"];
+
+        // Act
+        string error = ParseExpectingError(args);
+
+        // Assert
+        error.Should().Be("Error: Option '--Exe' is required.");
+    }
+
+    [Fact]
+    public void ParseCommandLine_HelpPrintsToOutput() {
+        // Arrange
+        StringWriter output = new();
+        CommandLineParser parser = new(output, TextWriter.Null);
+
+        // Act
+        Configuration? configuration = parser.ParseCommandLine(["--help"]);
+
+        // Assert
+        configuration.Should().BeNull();
+        output.ToString().Should().Contain("--Exe");
+    }
+
+    [Fact]
+    public void ParseCommandLine_AppliesOptionDefaultsAndValues() {
+        // Arrange
+        string executablePath = CreateTemporaryExecutablePath();
+        try {
+            // Act
+            Configuration configuration = Parse(["-e", executablePath])
+                ?? throw new InvalidOperationException("Configuration should not be null.");
+
+            // Assert
+            configuration.ProgramEntryPointSegment.Should().Be(0x170);
+            configuration.CpuModel.Should().Be(CpuModel.INTEL_80286);
+            configuration.GdbPort.Should().Be(10000);
+            configuration.McpHttpPort.Should().Be(8081);
+            configuration.ReloadCfgGraph.Should().BeTrue();
+            configuration.FailOnInvalidOpcode.Should().BeTrue();
+            configuration.SbIrq.Should().Be(7);
+            configuration.TimeMultiplier.Should().Be(1.0);
+        } finally {
+            File.Delete(executablePath);
+        }
+    }
+
+    [Fact]
+    public void ParseCommandLine_NegativeNumberIsAValueNotAnOption() {
+        // Arrange
+        string executablePath = CreateTemporaryExecutablePath();
+        try {
+            // Act
+            Configuration configuration = Parse(["-e", executablePath, "--ClockJitterSeed", "-5"])
+                ?? throw new InvalidOperationException("Configuration should not be null.");
+
+            // Assert
+            configuration.ClockJitterSeed.Should().Be(-5);
+        } finally {
+            File.Delete(executablePath);
+        }
+    }
+
+    [Fact]
+    public void ParseCommandLine_BareBoolOptionMeansTrue() {
+        // Arrange
+        string executablePath = CreateTemporaryExecutablePath();
+        try {
+            // Act
+            Configuration bareReload = Parse(["-e", executablePath, "--ReloadCfgGraph"])
+                ?? throw new InvalidOperationException("Configuration should not be null.");
+            Configuration falseReload = Parse(["-e", executablePath, "--ReloadCfgGraph", "false"])
+                ?? throw new InvalidOperationException("Configuration should not be null.");
+            Configuration bareUseOverride = Parse(["-e", executablePath, "-u"])
+                ?? throw new InvalidOperationException("Configuration should not be null.");
+
+            // Assert
+            bareReload.ReloadCfgGraph.Should().BeTrue();
+            falseReload.ReloadCfgGraph.Should().BeFalse();
+            bareUseOverride.UseCodeOverride.Should().BeTrue();
+        } finally {
+            File.Delete(executablePath);
+        }
+    }
+
+    [Fact]
+    public void ParseCommandLine_CpuHeavyLogExpressionsTakesMultipleTokens() {
+        // Arrange
+        string executablePath = CreateTemporaryExecutablePath();
+        try {
+            // Act
+            Configuration multipleTokens = Parse(["-e", executablePath,
+                    "--CpuHeavyLogExpressions", "a=AX", "b=BX"])
+                ?? throw new InvalidOperationException("Configuration should not be null.");
+            Configuration repeated = Parse(["-e", executablePath,
+                    "--CpuHeavyLogExpressions", "a=AX", "--CpuHeavyLogExpressions", "b=BX"])
+                ?? throw new InvalidOperationException("Configuration should not be null.");
+
+            // Assert
+            multipleTokens.CpuHeavyLogExpressions.Should().Equal("a=AX", "b=BX");
+            repeated.CpuHeavyLogExpressions.Should().Equal("a=AX", "b=BX");
+        } finally {
+            File.Delete(executablePath);
+        }
+    }
+
+    [Fact]
+    public void ParseCommandLine_ExpectedChecksumEqualsForm() {
+        // Arrange
+        string executablePath = CreateTemporaryExecutablePath();
+        try {
+            // Act
+            Configuration configuration = Parse(["-e", executablePath, "--ExpectedChecksum=ABCD"])
+                ?? throw new InvalidOperationException("Configuration should not be null.");
+
+            // Assert
+            configuration.ExpectedChecksum.Should().Be("ABCD");
+            configuration.ExpectedChecksumValue.Should().Equal(0xAB, 0xCD);
+        } finally {
+            File.Delete(executablePath);
+        }
+    }
+
+    [Fact]
+    public void ParseCommandLine_TimeMultiplierIsCultureInvariant() {
+        // Arrange
+        CultureInfo originalCulture = CultureInfo.CurrentCulture;
+        string executablePath = CreateTemporaryExecutablePath();
+        try {
+            CultureInfo.CurrentCulture = new CultureInfo("fr-FR");
+
+            // Act
+            Configuration configuration = Parse(["-e", executablePath, "-t", "1.5"])
+                ?? throw new InvalidOperationException("Configuration should not be null.");
+
+            // Assert
+            configuration.TimeMultiplier.Should().Be(1.5);
+        } finally {
+            CultureInfo.CurrentCulture = originalCulture;
+            File.Delete(executablePath);
+        }
+    }
+
     private static Configuration? Parse(string[] args) {
-        CommandLineParser parser = new();
+        CommandLineParser parser = new(TextWriter.Null, TextWriter.Null);
         return parser.ParseCommandLine(args);
+    }
+
+    private static string ParseExpectingError(string[] args) {
+        StringWriter errorOutput = new();
+        CommandLineParser parser = new(TextWriter.Null, errorOutput);
+        parser.ParseCommandLine(args).Should().BeNull();
+        return errorOutput.ToString().Trim();
     }
 
     private static string CreateTemporaryExecutablePath() {
@@ -229,3 +429,4 @@ public class CommandLineParserTests {
         return filePath;
     }
 }
+
