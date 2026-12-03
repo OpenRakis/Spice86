@@ -43,7 +43,8 @@ internal sealed class IrMethodEmitter(
     bool serviceCallNotifications,
     bool printAsmComments,
     BranchProbeSites? branchProbes = null,
-    bool deviceOperations = true) {
+    bool deviceOperations = true,
+    bool instructionProbes = false) {
 
     private readonly IrLifter _lifter = new(context, lowerer, assemblyRenderer);
     private readonly bool _printAsmComments = printAsmComments;
@@ -118,7 +119,8 @@ internal sealed class IrMethodEmitter(
                     .Select(entry => (IGotoTarget)entry.Block).ToHashSet();
                 (BlockNode lowered, GotoCensus gotos, GotoTargets gotoTargets) = MethodBodyEmitter.Structure(
                     dispatch, loweredBlocks, loops, irMethod.Name, entryTargets, block => block.Origins,
-                    allowLocalsDeclaredInBlock: true, localsDeclaredInDominatingBlocks: true);
+                    allowLocalsDeclaredInBlock: true, localsDeclaredInDominatingBlocks: true,
+                    instructionProbes);
                 return (dispatch, lowered, gotos, gotoTargets);
             });
         FrameSlotPlan? framePlan = timer.Measure("frame slots", () => BuildFramePlan(irMethod, pipeline.Ssa, method));
@@ -345,7 +347,7 @@ internal sealed class IrMethodEmitter(
             CSharpExpressionPrinter expressions = new(context.SegmentVariables,
                 context.Program.Inputs.IoPorts, analyzed, analysis);
             return (new CSharpStatementPrinter(target, expressions, LabelOf, _printAsmComments,
-                serviceCallNotifications), expressions);
+                serviceCallNotifications, instructionProbes), expressions);
         }
         void PrintAfterCopyIns(CSharpSourceWriter target, CSharpStatementPrinter printer,
             CSharpExpressionPrinter expressions, bool printFrame) {

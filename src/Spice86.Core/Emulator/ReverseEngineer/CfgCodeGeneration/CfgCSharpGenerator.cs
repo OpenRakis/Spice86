@@ -50,6 +50,7 @@ internal sealed class CfgCSharpGenerator {
     private readonly bool _serviceCallNotifications;
     private readonly bool _branchProbes;
     private readonly bool _deviceOperations;
+    private readonly bool _instructionProbes;
     private readonly int _maxLinesPerFile;
     private readonly bool _printAsmComments;
     private readonly GenerationPolicy _policy;
@@ -114,6 +115,7 @@ internal sealed class CfgCSharpGenerator {
         _serviceCallNotifications = options.ServiceCallNotifications;
         _branchProbes = options.BranchProbes;
         _deviceOperations = options.DeviceOperations;
+        _instructionProbes = options.InstructionProbes;
         _printAsmComments = options.PrintAsmComments;
         _policy = options.Policy;
         _maxDegreeOfParallelism = options.BranchProbes
@@ -163,7 +165,7 @@ internal sealed class CfgCSharpGenerator {
         BranchProbeSites? branchProbes = _branchProbes ? new BranchProbeSites() : null;
         IrMethodEmitter methodEmitter = new(context, cpuFaultWrapper, lowerer, _assemblyRenderer,
             effectBuilder, _collectCensuses, _verify, _serviceCallNotifications, _printAsmComments,
-            branchProbes, _deviceOperations);
+            branchProbes, _deviceOperations, _instructionProbes);
 
         List<GeneratedSourceFile> files = new(2 + plan.Methods.Count);
 

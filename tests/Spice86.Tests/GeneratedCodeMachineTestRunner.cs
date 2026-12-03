@@ -245,6 +245,70 @@ internal sealed class GeneratedCodeMachineTestRunner {
         }
     }
 
+    /// <summary>Runs one catalogue case discovered fresh through <see cref="RunLockstep(CfgPartitionedProgram, AsmRunSettings, IReadOnlyList{AsmScenario}, GenerationPolicy)"/>.</summary>
+    public static IReadOnlyList<(string Variant, string? Failure, int Compared)> RunLockstep(
+        GeneratedScenarioCase scenarioCase, GenerationPolicy policy) {
+        using AsmRunScope discovery = scenarioCase.DiscoveryScenario.Prepare();
+        (CfgPartitionedProgram program, _) = GenerateProgram(discovery);
+        return RunLockstep(program, discovery.Fixture.Settings, scenarioCase.ExecutionScenarios, policy);
+    }
+
+    /// <summary>
+    /// The lockstep check: generates <paramref name="program"/> under <paramref name="policy"/> with
+    /// instruction probes, then runs each execution twice. The interpreted run records an
+    /// <see cref="InstructionTrace"/>; the generated run compares every probe with it through an
+    /// <see cref="InstructionLockstepObserver"/>. Both runs check the scenario's oracle, and the final
+    /// states go through the differential gate. Returns the first lockstep difference of each
+    /// execution, or null, and how many instructions were compared.
+    /// </summary>
+    public static IReadOnlyList<(string Variant, string? Failure, int Compared)> RunLockstep(
+        CfgPartitionedProgram program, AsmRunSettings discoverySettings,
+        IReadOnlyList<AsmScenario> executions, GenerationPolicy policy) {
+        GeneratedCSharpProgram generated = new CfgCSharpGenerator(new GeneratorOptions {
+            CollectCensuses = true, Verify = true, Policy = policy, InstructionProbes = true
+        }).Generate(program);
+        GeneratedOverrideCompiler compiler = new();
+        using CompiledGeneratedOverride compiled = compiler.CompileSupplier(compiler.Compile(generated));
+        string goldenKey = GoldenKey(discoverySettings with { GenerationPolicy = policy });
+        List<string> printedAddresses = [.. generated.Manifest.AddressMap.Select(entry => entry.Address)];
+        List<(string Variant, string? Failure, int Compared)> results = [];
+        foreach (AsmScenario execution in executions) {
+            FinalStateComparison comparison = FinalStateComparison.Of(execution);
+            InstructionTrace trace = new(printedAddresses, comparison.UncomparedRamRanges);
+            AsmFinalState interpreted;
+            string runKey;
+            string variant;
+            using (AsmRunScope scope = WithMachineSetup(execution, trace.Install).Prepare()) {
+                using AsmFixtureRun run = AsmFixtureRunner.RunEmulated(scope, JitMode.InterpretedOnly);
+                trace.Uninstall();
+                interpreted = AsmFinalState.Capture(run, scope.Fixture.Settings);
+                runKey = scope.RunKey;
+                variant = scope.Fixture.Settings.VariantName ?? "";
+            }
+            InstructionLockstepObserver observer = new(trace, comparison.UncomparedRamRanges);
+            using (AsmRunScope scope = WithMachineSetup(execution, observer.Install).Prepare(runKey)) {
+                using AsmFixtureRun run = AsmFixtureRunner.RunWithOverride(scope, compiled.Supplier);
+                observer.Finish();
+                GeneratedCodeDifferentialReport.Check(goldenKey, policy, interpreted,
+                    AsmFinalState.Capture(run, scope.Fixture.Settings),
+                    new HashSet<SegmentedAddress>(generated.FramelessServiceCallSites),
+                    generated.StackSpaceCallSites, generated.DroppedStackSlotSites, comparison);
+            }
+            results.Add((variant, observer.Failure, observer.Compared));
+        }
+        return results;
+    }
+
+    /// <summary><paramref name="scenario"/> with <paramref name="setup"/> run on the machine after the
+    /// scenario's own machine configuration, before the program starts.</summary>
+    private static AsmScenario WithMachineSetup(AsmScenario scenario, Action<Machine> setup) =>
+        scenario.WithOracle(fixture => fixture.WithSettings(settings => settings with {
+            ConfigureMachine = machine => {
+                settings.ConfigureMachine(machine);
+                setup(machine);
+            }
+        }));
+
     private static void CheckHostIndependence(string mode, string goldenKey, AsmFinalState plain,
         Func<AsmRunScope> prepareEmulationDelayed, Func<AsmRunScope, AsmFixtureRun> runDelayed) {
         using AsmRunScope scope = prepareEmulationDelayed();

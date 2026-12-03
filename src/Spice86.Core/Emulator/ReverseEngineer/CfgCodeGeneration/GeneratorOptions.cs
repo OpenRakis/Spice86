@@ -39,6 +39,12 @@ public sealed record GeneratorOptions {
     /// intercepts ports sees the same accesses from generated code as from the emulated original.</summary>
     public bool DeviceOperations { get; init; } = true;
 
+    /// <summary>Whether each instruction prints <c>InstructionStart(cs, ip)</c> before its statements, which
+    /// reports the instruction's address to the
+    /// <see cref="Spice86.Core.Emulator.ReverseEngineer.IInstructionProbeObserver"/> of the machine. Off by
+    /// default.</summary>
+    public bool InstructionProbes { get; init; }
+
     /// <summary>Whether every instruction keeps its <c>// SSSS:OOOO asm</c> comment; the address map
     /// records the address either way.</summary>
     public bool PrintAsmComments { get; init; }

@@ -17,30 +17,33 @@ using static Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Ast.CodeGen
 /// unchanged: <c>&amp;&amp;</c> / <c>||</c> evaluate the second condition only when the first one does not decide,
 /// exactly when the second <c>if</c> ran before; only empty boundaries move, and a boundary a <c>goto</c> or a
 /// method entry can reach is never moved or emptied, because landing there would run the combined condition.
+/// With instruction probes an instruction start prints a probe call, so a boundary holding one is not empty.
 /// </summary>
 internal static class ConditionCombiner {
     /// <summary><paramref name="body"/> with both combining rules applied; <c>&amp;&amp;</c> runs innermost first, <c>||</c> until no pair is left.</summary>
     /// <param name="jumpTargets">The targets a <c>goto</c> in <paramref name="body"/> or a method entry can land on.</param>
-    public static BlockNode Apply(BlockNode body, IReadOnlySet<IGotoTarget> jumpTargets) {
+    /// <param name="instructionProbes">Whether each instruction start prints a probe call.</param>
+    public static BlockNode Apply(BlockNode body, IReadOnlySet<IGotoTarget> jumpTargets,
+        bool instructionProbes = false) {
         AstResult<BlockNode> result = new();
-        AstTrampoline.Run(RewriteListIt(body, false, jumpTargets, result));
+        AstTrampoline.Run(RewriteListIt(body, false, jumpTargets, instructionProbes, result));
         return result.Value!;
     }
 
     private static IEnumerable<AstSubcall> RewriteListIt(BlockNode block, bool boundaryBody,
-        IReadOnlySet<IGotoTarget> jumpTargets, AstResult<BlockNode> result) {
+        IReadOnlySet<IGotoTarget> jumpTargets, bool probes, AstResult<BlockNode> result) {
         List<IVisitableAstNode> statements = new(block.Statements.Count);
         bool changed = false;
         foreach (IVisitableAstNode statement in block.Statements) {
             AstResult<IVisitableAstNode> rewritten = new();
-            yield return AstTrampoline.Call(RewriteStatementIt(statement, jumpTargets, rewritten));
+            yield return AstTrampoline.Call(RewriteStatementIt(statement, jumpTargets, probes, rewritten));
             changed |= !ReferenceEquals(rewritten.Value, statement);
             statements.Add(rewritten.Value!);
         }
         while (true) {
-            bool combined = CombineSequential(statements, jumpTargets);
+            bool combined = CombineSequential(statements, jumpTargets, probes);
             if (!boundaryBody) {
-                combined |= CombineNested(statements, jumpTargets);
+                combined |= CombineNested(statements, jumpTargets, probes);
             }
             if (!combined) {
                 break;
@@ -51,15 +54,15 @@ internal static class ConditionCombiner {
     }
 
     private static IEnumerable<AstSubcall> RewriteStatementIt(IVisitableAstNode statement,
-        IReadOnlySet<IGotoTarget> jumpTargets, AstResult<IVisitableAstNode> result) {
+        IReadOnlySet<IGotoTarget> jumpTargets, bool probes, AstResult<IVisitableAstNode> result) {
         if (statement is InstructionBoundaryNode boundary) {
             AstResult<BlockNode> body = new();
-            yield return AstTrampoline.Call(RewriteListIt(boundary.Body, true, jumpTargets, body));
+            yield return AstTrampoline.Call(RewriteListIt(boundary.Body, true, jumpTargets, probes, body));
             result.Value = boundary with { Body = body.Value! };
             yield break;
         }
         yield return AstTrampoline.Call(WithRewrittenBodiesIt(statement,
-            (child, childResult) => RewriteListIt(child, false, jumpTargets, childResult), result));
+            (child, childResult) => RewriteListIt(child, false, jumpTargets, probes, childResult), result));
     }
 
     /// <summary>Whether any of <paramref name="boundaries"/> is a jump target.</summary>
@@ -68,11 +71,12 @@ internal static class ConditionCombiner {
         => boundary.Anchor is not null && jumpTargets.Contains(boundary.Anchor));
 
     /// <summary>A boundary is empty when its body holds only comments: it prints nothing but its asm comment.</summary>
-    private static bool IsEmptyBoundary(IVisitableAstNode statement) =>
-        statement is InstructionBoundaryNode boundary && boundary.Body.Statements.All(CommentLike);
+    private static bool IsEmptyBoundary(IVisitableAstNode statement, bool probes) =>
+        statement is InstructionBoundaryNode boundary
+        && boundary.Body.Statements.All(inner => CommentLike(inner, probes));
 
-    private static bool CommentLike(IVisitableAstNode statement) =>
-        statement is CommentNode or InstructionStartNode;
+    private static bool CommentLike(IVisitableAstNode statement, bool probes) =>
+        statement is CommentNode || statement is InstructionStartNode && !probes;
 
     /// <summary>An <see cref="IfElseNode"/> with an empty false arm, or <c>null</c>.</summary>
     private static IfElseNode? BareIf(IVisitableAstNode statement) =>
@@ -107,12 +111,12 @@ internal static class ConditionCombiner {
 
     /// <summary>The second <c>if</c> of a <c>||</c> pair: list-level, or the only statement of its boundary, which is
     /// left empty; a boundary statement before it would be a statement between the two <c>if</c>s.</summary>
-    private static MovableIf? SecondIfOf(IVisitableAstNode statement) {
+    private static MovableIf? SecondIfOf(IVisitableAstNode statement, bool probes) {
         if (BareIf(statement) is { } atListLevel) {
             return new MovableIf(atListLevel, null);
         }
         if (statement is InstructionBoundaryNode boundary && MovableIfInBoundary(boundary) is { } inBoundary
-            && boundary.Body.Statements.Count(s => !CommentLike(s)) == 1) {
+            && boundary.Body.Statements.Count(s => !CommentLike(s, probes)) == 1) {
             return new MovableIf(inBoundary, boundary);
         }
         return null;
@@ -148,18 +152,19 @@ internal static class ConditionCombiner {
     /// <summary>One <c>||</c> rewrite, or <c>false</c> when no pair is left: the combined <c>if (c1 || c2) { S }</c>
     /// takes the second <c>if</c>'s place; refused when a boundary between the two <c>if</c>s is a jump target,
     /// because landing there would evaluate <c>c1</c> the original code never ran.</summary>
-    private static bool CombineSequential(List<IVisitableAstNode> statements, IReadOnlySet<IGotoTarget> jumpTargets) {
+    private static bool CombineSequential(List<IVisitableAstNode> statements, IReadOnlySet<IGotoTarget> jumpTargets,
+        bool probes) {
         for (int i = 0; i < statements.Count; i++) {
             if (FirstIfOf(statements[i]) is not { } first) {
                 continue;
             }
             int j = i + 1;
             List<InstructionBoundaryNode> between = [];
-            while (j < statements.Count && IsEmptyBoundary(statements[j])) {
+            while (j < statements.Count && IsEmptyBoundary(statements[j], probes)) {
                 between.Add((InstructionBoundaryNode)statements[j]);
                 j++;
             }
-            if (j >= statements.Count || SecondIfOf(statements[j]) is not { } second
+            if (j >= statements.Count || SecondIfOf(statements[j], probes) is not { } second
                 || !SameExit(Sequence(first.IfElse.TrueCase), Sequence(second.IfElse.TrueCase))) {
                 continue;
             }
@@ -197,23 +202,24 @@ internal static class ConditionCombiner {
     /// movable <c>if (c2)</c> becomes <c>if (c1 &amp;&amp; c2)</c> with the boundaries placed before it; refused when a
     /// boundary it moves is a jump target, because landing there would evaluate <c>c1</c> the original code
     /// never ran.</summary>
-    private static bool CombineNested(List<IVisitableAstNode> statements, IReadOnlySet<IGotoTarget> jumpTargets) {
+    private static bool CombineNested(List<IVisitableAstNode> statements, IReadOnlySet<IGotoTarget> jumpTargets,
+        bool probes) {
         bool changed = false;
         for (int i = 0; i < statements.Count; i++) {
-            changed |= CombineNestedAt(statements, i, jumpTargets);
+            changed |= CombineNestedAt(statements, i, jumpTargets, probes);
         }
         return changed;
     }
 
     private static bool CombineNestedAt(List<IVisitableAstNode> statements, int index,
-        IReadOnlySet<IGotoTarget> jumpTargets) {
+        IReadOnlySet<IGotoTarget> jumpTargets, bool probes) {
         if (BareIf(statements[index]) is not { } outer || Sequence(outer.TrueCase) is not { Statements.Count: > 0 } arm) {
             return false;
         }
         int last = arm.Statements.Count - 1;
         List<InstructionBoundaryNode> moved = [];
         for (int i = 0; i < last; i++) {
-            if (!IsEmptyBoundary(arm.Statements[i])) {
+            if (!IsEmptyBoundary(arm.Statements[i], probes)) {
                 return false;
             }
             moved.Add((InstructionBoundaryNode)arm.Statements[i]);
@@ -223,7 +229,7 @@ internal static class ConditionCombiner {
             inner = statementLevel;
         } else if (arm.Statements[last] is InstructionBoundaryNode lastBoundary
             && MovableIfInBoundary(lastBoundary) is { } inBoundary
-            && lastBoundary.Body.Statements.Count(s => !CommentLike(s)) == 1) {
+            && lastBoundary.Body.Statements.Count(s => !CommentLike(s, probes)) == 1) {
             inner = inBoundary;
             moved.Add(Without(lastBoundary, inBoundary));
         } else {
