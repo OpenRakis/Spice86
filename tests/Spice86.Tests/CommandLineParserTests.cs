@@ -2,6 +2,8 @@ namespace Spice86.Tests;
 
 using FluentAssertions;
 
+using Spectre.Console;
+
 using Spice86.Core.CLI;
 using Spice86.Shared.Emulator.Errors;
 
@@ -216,6 +218,95 @@ public class CommandLineParserTests {
             act.Should().Throw<UnrecoverableException>().WithMessage($"*{optionName}*");
         } finally {
             File.Delete(executablePath);
+        }
+    }
+
+    [Theory]
+    [InlineData(new[] { "--ReproducibleRun" }, "Error: Option '--ReproducibleRun' requires a value <CYCLESPERSECOND>.")]
+    [InlineData(new[] { "--Cycles", "--Debug" }, "Error: Option '--Cycles' requires a value <CYCLES>.")]
+    [InlineData(new[] { "-c" }, "Error: Option '-c' requires a value <CDRIVE>.")]
+    [InlineData(new[] { "--ReloadCfgGraph" }, "Error: Option '--ReloadCfgGraph' requires a value <RELOADCFGGRAPH>.")]
+    [InlineData(new[] { "-p" }, "Error: Option '-p' requires a value <PROGRAMENTRYPOINTSEGMENT>.")]
+    [InlineData(new[] { "-p", "zz" }, "Error: Failed to convert 'zz' to UInt16.")]
+    public void ParseCommandLine_ShouldReportOptionMissingOrInvalidValue(string[] trailingArgs, string expectedError) {
+        // Arrange
+        string executablePath = CreateTemporaryExecutablePath();
+        try {
+            string[] args = ["-e", executablePath, .. trailingArgs];
+
+            // Act
+            string output = ParseExpectingError(args);
+
+            // Assert
+            output.Should().Be(expectedError);
+        } finally {
+            File.Delete(executablePath);
+        }
+    }
+
+    [Fact]
+    public void ParseCommandLine_ShouldReportExeOptionMissingItsValue() {
+        // Arrange
+        string[] args = ["--Exe"];
+
+        // Act
+        string output = ParseExpectingError(args);
+
+        // Assert
+        output.Should().Be("Error: Option '--Exe' requires a value <EXE>.");
+    }
+
+    [Fact]
+    public void ParseCommandLine_ShouldParseNegativeNumberAsOptionValue() {
+        // Arrange
+        string executablePath = CreateTemporaryExecutablePath();
+        try {
+            string[] args = ["-e", executablePath, "--ClockJitterSeed", "-5"];
+
+            // Act
+            Configuration configuration = Parse(args)
+                ?? throw new InvalidOperationException("Configuration should not be null.");
+
+            // Assert
+            configuration.ClockJitterSeed.Should().Be(-5);
+        } finally {
+            File.Delete(executablePath);
+        }
+    }
+
+    [Fact]
+    public void ParseCommandLine_ShouldUseDefaultProgramEntryPointSegment() {
+        // Arrange
+        string executablePath = CreateTemporaryExecutablePath();
+        try {
+            string[] args = ["-e", executablePath];
+
+            // Act
+            Configuration configuration = Parse(args)
+                ?? throw new InvalidOperationException("Configuration should not be null.");
+
+            // Assert
+            configuration.ProgramEntryPointSegment.Should().Be(0x170);
+        } finally {
+            File.Delete(executablePath);
+        }
+    }
+
+    private static string ParseExpectingError(string[] args) {
+        IAnsiConsole originalAnsiConsole = AnsiConsole.Console;
+        StringWriter writer = new();
+        AnsiConsole.Console = AnsiConsole.Create(new AnsiConsoleSettings {
+            Ansi = AnsiSupport.No,
+            ColorSystem = ColorSystemSupport.NoColors,
+            Interactive = InteractionSupport.No,
+            Out = new AnsiConsoleOutput(writer)
+        });
+        try {
+            AnsiConsole.Console.Profile.Width = 500;
+            Assert.Null(Parse(args));
+            return writer.ToString().Trim();
+        } finally {
+            AnsiConsole.Console = originalAnsiConsole;
         }
     }
 
