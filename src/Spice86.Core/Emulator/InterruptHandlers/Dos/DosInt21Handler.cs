@@ -1746,6 +1746,25 @@ public class DosInt21Handler : InterruptHandler {
     public SegmentedAddress ReadInDosFlagAddress() =>
         new(DosSwappableDataArea.BaseSegment, DosSwappableDataArea.InDosFlagOffset);
 
+    /// <summary>Returns the address and size of the DOS swappable data area.</summary>
+    [InterruptService(0x5D, Reads = CpuValues.Ah | CpuValues.Al | CpuValues.Ss | CpuValues.Sp,
+        Writes = CpuValues.Ds | CpuValues.Si | CpuValues.Cx | CpuValues.Dx | CpuValues.Carry,
+        Memory = ServiceMemoryEffect.ReadWrite)]
+    [InterruptService(0x5D, Al = 0x06, Name = "GetSwappableDataArea",
+        Reads = CpuValues.Ah | CpuValues.Al | CpuValues.Ss | CpuValues.Sp,
+        Writes = CpuValues.Ds | CpuValues.Si | CpuValues.Cx | CpuValues.Dx | CpuValues.Carry,
+        Memory = ServiceMemoryEffect.ReadWrite)]
+    public void GetSwappableDataArea() {
+        if (State.AL != 0x06) {
+            throw GenerateUnhandledOperationException(State.AL);
+        }
+        State.DS = DosSwappableDataArea.BaseSegment;
+        State.SI = 0;
+        State.CX = DosSwappableDataArea.Size;
+        State.DX = DosSwappableDataArea.Size;
+        SetCarryFlag(false);
+    }
+
     /// <summary>
     /// Returns the current MS-DOS time in CH (hour), CL (minute), DH (second), and DL (hundredths of a second).
     /// All four come from one reading of the emulated clock (the clock the CMOS RTC also reads),
