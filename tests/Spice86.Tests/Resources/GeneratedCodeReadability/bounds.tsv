@@ -283,6 +283,8 @@ batch_md_existing_error.ivt.spec	program	0	0	0	0	0	0	0	0	0	0	0	0	2	0	-
 batch_md_existing_error.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	105	0	-
 batch_mkdir_alias.ivt.spec	program	0	0	0	0	0	0	0	0	0	0	0	0	2	0	-
 batch_mkdir_alias.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	105	0	-
+batch_mount_remount_preserves_mscdex_drive.ivt.spec	program	1	0	0	0	3	6	5	0	0	0	0	0	16	2	serviceCalls.Dos>=2
+batch_mount_remount_preserves_mscdex_drive.ivt.spec	support	0	0	0	0	13	0	0	5	10	6	0	0	150	1	-
 batch_move_missing_source.ivt.spec	program	0	0	0	0	0	0	0	0	0	0	0	0	2	0	-
 batch_move_missing_source.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	105	0	-
 batch_move_rename.ivt.spec	program	0	0	0	0	0	0	0	0	0	0	0	0	2	0	-
