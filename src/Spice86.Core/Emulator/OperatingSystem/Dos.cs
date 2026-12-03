@@ -97,6 +97,9 @@ public sealed class Dos : IStatefulDevice<DosState>, IDriveStatusProvider, IDisc
     /// </summary>
     public DosDiskInt26Handler DosInt26Handler { get; }
 
+    /// <summary>Gets the INT 27h terminate-and-stay-resident handler.</summary>
+    public DosInt27Handler DosInt27Handler { get; }
+
     /// <summary>
     /// Gets the INT 28h DOS services.
     /// </summary>
@@ -302,6 +305,7 @@ public sealed class Dos : IStatefulDevice<DosState>, IDriveStatusProvider, IDisc
             functionHandlerProvider, stack, state, serviceCallEvents, floppyDiskTimingService, _loggerService);
         DosInt26Handler = new DosDiskInt26Handler(_memory, DosDriveManager,
             functionHandlerProvider, stack, state, serviceCallEvents, floppyDiskTimingService, _loggerService);
+        DosInt27Handler = new DosInt27Handler(_memory, functionHandlerProvider, stack, state, serviceCallEvents, DosInt21Handler, _loggerService);
         DosInt28Handler = new DosInt28Handler(_memory, functionHandlerProvider,
             stack, state, serviceCallEvents, _loggerService);
 
