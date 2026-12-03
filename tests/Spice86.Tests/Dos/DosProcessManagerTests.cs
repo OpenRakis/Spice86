@@ -385,6 +385,7 @@ public class DosProcessManagerTests {
         DosProcessManagerTestContext context = CreateContext();
         context.ProcessManager.CreateRootCommandComPsp();
         DosMemoryControlBlock largestFree = context.MemoryManager.FindLargestFree();
+        ushort originalLargestFreeSize = largestFree.Size;
         int paragraphsNeeded = largestFree.Size + 1;
         int fileLength = (paragraphsNeeded - DosProgramSegmentPrefix.PspSizeInParagraphs)
             * DosSysVars.ParagraphSizeInBytes;
@@ -401,7 +402,7 @@ public class DosProcessManagerTests {
         result.ErrorCode.Should().Be(DosErrorCode.InsufficientMemory);
         DosMemoryControlBlock remainingFree = context.MemoryManager.FindLargestFree();
         remainingFree.IsFree.Should().BeTrue();
-        remainingFree.Size.Should().Be(largestFree.Size);
+        remainingFree.Size.Should().Be(originalLargestFreeSize);
     }
 
     [Fact]
