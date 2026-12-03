@@ -1480,6 +1480,8 @@ public class DosInt21Handler : InterruptHandler {
     /// and tracks it as resident; the way INT 21h AH=31h keeps part of a TSR in memory.
     /// </summary>
     private void KeepResidentMemory(byte returnCode, ushort paragraphsToKeep) {
+        const ushort minimumResidentParagraphs = 6;
+        paragraphsToKeep = Math.Max(paragraphsToKeep, minimumResidentParagraphs);
         ushort currentPspSegment = _sda.CurrentProgramSegmentPrefix;
 
         if (LoggerService.IsEnabled(LogLevel.Information)) {
