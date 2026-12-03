@@ -696,7 +696,6 @@ public class Spice86DependencyInjection : IDisposable {
             interruptInstaller.InstallInterruptHandler(dos.DosInt2FHandler);
             interruptInstaller.InstallInterruptHandler(dos.DosInt25Handler);
             interruptInstaller.InstallInterruptHandler(dos.DosInt26Handler);
-            interruptInstaller.InstallInterruptHandler(dos.DosInt27Handler);
             interruptInstaller.InstallInterruptHandler(dos.DosInt28Handler);
             interruptInstaller.InstallInterruptHandler(dos.DosInt2aHandler);
             if (dos.Ems is not null) {
@@ -710,6 +709,10 @@ public class Spice86DependencyInjection : IDisposable {
             SegmentedAddress mouseDriverAddress =
                 assemblyRoutineInstaller.InstallAssemblyRoutine(mouseDriver, "provided_mouse_driver");
             mouseIrq12Handler.SetMouseDriverAddress(mouseDriverAddress);
+
+            // Each stub is written after the previous one. INT 27h goes last so that the stubs and
+            // callbacks above keep the addresses that generated code and recorded dumps refer to.
+            interruptInstaller.InstallInterruptHandler(dos.DosInt27Handler);
         }
 
         if (loggerService.IsEnabled(LogLevel.Information)) {

@@ -2385,10 +2385,18 @@ public class DosInt21Handler : InterruptHandler {
         operation is not SetCurrentPspFunction and not GetCurrentPspFunction
             and not GetPspAddressFunction;
 
+    /// <summary>The CPU values <see cref="RecordCallerStack"/> reads. The code generator declares
+    /// them as inputs of every call that <see cref="SavesCallerStack"/> accepts: a DS or ES write
+    /// that only the save reads must stay in generated code, or the save stores another value
+    /// than the interpreted run does.</summary>
+    public const CpuValues CallerStackSaveReads =
+        CpuValues.Ss | CpuValues.Sp | CpuValues.Ds | CpuValues.Es;
+
     /// <summary>Saves <paramref name="ss"/> and the stack pointer <paramref name="callerSp"/> had
     /// before the interrupt pushed its frame into the current PSP's caller-stack field (offset 2Eh),
     /// as DOS does on service entry. The saved pointer addresses the top of the pushed frame, six
-    /// bytes below the caller SP.</summary>
+    /// bytes below the caller SP. DS and ES are written below that frame, where process termination
+    /// reads them to restore the parent's segments.</summary>
     public void RecordCallerStack(ushort ss, ushort callerSp) {
         ushort pspSegment = _sda.CurrentProgramSegmentPrefix;
         if (pspSegment == 0) {

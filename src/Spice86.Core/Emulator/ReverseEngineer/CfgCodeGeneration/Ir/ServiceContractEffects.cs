@@ -2,6 +2,7 @@ namespace Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Ir;
 
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast;
 using Spice86.Core.Emulator.InterruptHandlers.Common.Contracts;
+using Spice86.Core.Emulator.InterruptHandlers.Dos;
 using Spice86.Core.Emulator.ReverseEngineer.Contracts;
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Ast;
 
@@ -20,6 +21,15 @@ using System.Linq;
 /// like <c>iret</c>, so it reads the frame's SS/SP/CS/FLAGS/DF in addition to the service inputs.
 /// </summary>
 internal static class ServiceContractEffects {
+    private const int DosServicesVector = 0x21;
+
+    /// <summary>What the DOS entry save of the call to <paramref name="operation"/> of
+    /// <paramref name="vector"/> reads from the CPU: nothing when the call does not run it.</summary>
+    private static CpuValues CallerStackSaveReads(int vector, int operation) =>
+        vector == DosServicesVector && DosInt21Handler.SavesCallerStack((byte)operation)
+            ? DosInt21Handler.CallerStackSaveReads
+            : CpuValues.None;
+
     /// <summary>The effects of <paramref name="node"/>, without the reads of its printed
     /// arguments (the caller adds them, the way it does for every call).</summary>
     public static IrEffects Of(InterruptServiceCallNode node) {
@@ -37,9 +47,7 @@ internal static class ServiceContractEffects {
         } else if (node.RunsEntryHook) {
             reads = CpuValues.Ss | CpuValues.Sp;
         }
-        if (node.Vector == 0x21 && InterruptHandlers.Dos.DosInt21Handler.SavesCallerStack((byte)node.SelectorValue)) {
-            reads |= CpuValues.Ss | CpuValues.Sp;
-        }
+        reads |= CallerStackSaveReads(node.Vector, node.SelectorValue);
         if (node.Contract.Transfer is ServiceTransferKind.RunsChild) {
             // An EXEC call loads and runs a whole child program: it can write anything, but it
             // reads only the contract's inputs and the frame at the site itself - the observed
@@ -78,6 +86,9 @@ internal static class ServiceContractEffects {
         IrEffects effects = Of(entry.Contract);
         CpuValues reads = effects.Reads | CpuValues.Ss | CpuValues.Sp
             | CpuValues.Cs | CpuValues.StatusFlags | CpuValues.Direction;
+        if (node.SelectorValue is { } operation) {
+            reads |= CallerStackSaveReads(node.Service.VectorNumber, operation);
+        }
         // The int writes the FLAGS/CS/IP frame and its iret reads it back. It also clears and
         // restores CPU control flags, whatever the service itself does to memory.
         IrTokens frameTokens = IrTokens.Memory | IrTokens.CpuControl;
