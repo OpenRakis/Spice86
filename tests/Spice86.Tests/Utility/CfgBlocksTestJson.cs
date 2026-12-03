@@ -93,7 +93,7 @@ internal static class CfgBlocksTestJson {
                 loadedImageRegistry, new RecordedRunFacts(),
                 new ChangedMemoryMap(memory, new AddressReadWriteBreakpoints(), loadedImageRegistry),
                 memory, new IOPortDispatcher(new(), state, NullLogger.Instance, false),
-                Spice86Creator.ProgramEntryPointSegment),
+                Spice86Creator.ProgramEntryPointSegment, state.SupportsProtectedMode),
             NullLogger.Instance);
     }
 }

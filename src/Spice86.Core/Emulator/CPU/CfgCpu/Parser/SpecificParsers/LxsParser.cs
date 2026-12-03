@@ -42,18 +42,13 @@ public class LxsParser : BaseInstructionParser {
         ValueNode adjustedOffset = new BinaryOperationNode(addrType, cachedOffset.Reference, BinaryOperation.PLUS, sizeInBytes);
         ValueNode segPointer = _astBuilder.ModRm.ToMemoryAddressNodeWithCustomOffset(DataType.UINT16, modRmContext, adjustedOffset);
         VariableDeclarationNode segmentValue = _astBuilder.DeclareVariable(DataType.UINT16, "lxsSegment", segPointer);
-        ValueNode segIndexNode = _astBuilder.Constant.ToNode((uint)segmentRegisterIndex);
-        MethodCallNode loadSegment = new InstructionExecutionHelperCallNode(InstructionExecutionHelperOperation.LoadSegmentRegister, segIndexNode, segmentValue.Reference);
+        IVisitableAstNode loadSegment = LoadSegment((int)segmentRegisterIndex, segmentValue.Reference);
 
         InstructionNode displayAst = new InstructionNode(displayOp, rNode, _astBuilder.ModRm.RmToNode(dataType, modRmContext));
 
-        IVisitableAstNode execAst;
-        if (segmentRegisterIndex == SegmentRegisterIndex.SsIndex) {
-            IVisitableAstNode setInterruptShadowingNode = _astBuilder.Flag.SetInterruptShadowing();
-            execAst = _astBuilder.WithIpAdvancement(instr, cachedOffset, offsetValue, segmentValue, loadSegment, assignR, setInterruptShadowingNode);
-        } else {
-            execAst = _astBuilder.WithIpAdvancement(instr, cachedOffset, offsetValue, segmentValue, loadSegment, assignR);
-        }
+        // A 386 selector load can fault; commit the destination register only after it succeeds.
+        IVisitableAstNode[] writes = _state.SupportsProtectedMode ? [loadSegment, assignR] : [assignR, loadSegment];
+        IVisitableAstNode execAst = _astBuilder.WithIpAdvancement(instr, [cachedOffset, offsetValue, segmentValue, .. writes]);
         instr.AttachAsts(displayAst, execAst);
         return instr;
     }

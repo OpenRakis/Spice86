@@ -172,8 +172,7 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
         bool faulted = false;
         try {
             if (node is CfgInstruction instruction
-                && CfgNodeFeeder.InstructionsFeeder.CurrentInstructions.NeedsFetchValidation(instruction)
-                && !CfgNodeFeeder.InstructionsFeeder.CurrentInstructions.FetchMappingMatches(instruction)) {
+                && !CfgNodeFeeder.InstructionsFeeder.CurrentInstructions.ValidateFetchForExecution(instruction)) {
                 CfgNodeFeeder.InstructionsFeeder.CurrentInstructions.RemoveInstruction(instruction);
                 CfgNodeFeeder.InstructionsFeeder.ParseAndSetAsCurrent(instruction.Address);
                 _retryMappingChange = true;

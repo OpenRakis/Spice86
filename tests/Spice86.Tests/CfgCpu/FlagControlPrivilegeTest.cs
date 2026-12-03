@@ -30,7 +30,7 @@ public sealed class FlagControlPrivilegeTest {
     [InlineData(false, true, JitMode.CompiledOnly)]
     [InlineData(true, true, JitMode.CompiledOnly)]
     public void PopSsAdvancesUsingPreviousStackWidth(bool oldStackIs32Bit, bool operandIs32Bit, JitMode mode) {
-        TestInstructionHelper parser = new();
+        TestInstructionHelper parser = new(CpuModel.INTEL_80386);
         CfgInstruction instruction = parser.WriteAndParse(new SegmentedAddress(0, 0), writer => {
             if (operandIs32Bit) {
                 writer.WriteUInt8(0x66);
@@ -74,7 +74,7 @@ public sealed class FlagControlPrivilegeTest {
     [InlineData(JitMode.InterpretedOnly)]
     [InlineData(JitMode.CompiledOnly)]
     public void PopSsParsedInRealModeFaultsWithoutAdvancingStack(JitMode mode) {
-        TestInstructionHelper parser = new();
+        TestInstructionHelper parser = new(CpuModel.INTEL_80386);
         CfgInstruction instruction = parser.WriteAndParse(new SegmentedAddress(0, 0), writer => writer.WriteUInt8(0x17));
         AsmRunSettings settings = new() { BinName = "protectedmode_entry", CpuModel = CpuModel.INTEL_80386 };
         using AsmRunScope scope = new();
@@ -107,7 +107,7 @@ public sealed class FlagControlPrivilegeTest {
     [InlineData(JitMode.InterpretedOnly)]
     [InlineData(JitMode.CompiledOnly)]
     public void LssParsedInRealModeFaultsWithoutChangingRegisters(JitMode mode) {
-        TestInstructionHelper parser = new();
+        TestInstructionHelper parser = new(CpuModel.INTEL_80386);
         CfgInstruction instruction = parser.WriteAndParse(new SegmentedAddress(0, 0), writer => {
             writer.WriteUInt8(0x0F);
             writer.WriteUInt8(0xB2);
@@ -148,7 +148,7 @@ public sealed class FlagControlPrivilegeTest {
     [InlineData(JitMode.InterpretedOnly)]
     [InlineData(JitMode.CompiledOnly)]
     public void MovSsParsedInRealModeChecksProtectedSelector(JitMode mode) {
-        TestInstructionHelper parser = new();
+        TestInstructionHelper parser = new(CpuModel.INTEL_80386);
         CfgInstruction instruction = parser.WriteAndParse(new SegmentedAddress(0, 0), writer => {
             writer.WriteUInt8(0x8E);
             writer.WriteUInt8(0xD0);
@@ -181,7 +181,7 @@ public sealed class FlagControlPrivilegeTest {
     [InlineData(JitMode.InterpretedOnly)]
     [InlineData(JitMode.CompiledOnly)]
     public void ClearingCarryPreservesVirtual8086Mode(JitMode mode) {
-        TestInstructionHelper parser = new();
+        TestInstructionHelper parser = new(CpuModel.INTEL_80386);
         CfgInstruction instruction = parser.WriteAndParse(new SegmentedAddress(0, 0), writer => writer.WriteUInt8(0xF8));
         AsmRunSettings settings = new() { BinName = "protectedmode_entry", CpuModel = CpuModel.INTEL_80386 };
         using AsmRunScope scope = new();
@@ -210,7 +210,7 @@ public sealed class FlagControlPrivilegeTest {
     [InlineData(0xEC, JitMode.CompiledOnly)]
     [InlineData(0xEE, JitMode.CompiledOnly)]
     public void RingThreePortIoFaultsBeforeChangingState(byte opcode, JitMode mode) {
-        TestInstructionHelper parser = new();
+        TestInstructionHelper parser = new(CpuModel.INTEL_80386);
         CfgInstruction instruction = parser.WriteAndParse(new SegmentedAddress(0, 0), writer => writer.WriteUInt8(opcode));
         AsmRunSettings settings = new() { BinName = "protectedmode_entry", CpuModel = CpuModel.INTEL_80386 };
         using AsmRunScope scope = new();
@@ -246,7 +246,7 @@ public sealed class FlagControlPrivilegeTest {
     [InlineData(0xFA, true, JitMode.CompiledOnly)]
     [InlineData(0xFB, false, JitMode.CompiledOnly)]
     public void RingThreeFlagControlFaultsBeforeChangingState(byte opcode, bool initialInterruptFlag, JitMode mode) {
-        TestInstructionHelper parser = new();
+        TestInstructionHelper parser = new(CpuModel.INTEL_80386);
         CfgInstruction instruction = parser.WriteAndParse(new SegmentedAddress(0, 0), writer => writer.WriteUInt8(opcode));
         AsmRunSettings settings = new() { BinName = "protectedmode_entry", CpuModel = CpuModel.INTEL_80386 };
         using AsmRunScope scope = new();

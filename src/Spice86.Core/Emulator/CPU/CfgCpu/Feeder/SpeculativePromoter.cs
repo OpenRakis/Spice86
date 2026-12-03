@@ -7,9 +7,9 @@ using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 /// Promotes a speculative <see cref="CfgInstruction"/> to observed status in place.
 ///
 /// <para>Promotion flips <see cref="CfgInstruction.IsSpeculative"/> to <c>false</c> and compiles the
-/// node. When requested, it also installs SMC write-breakpoints and adds the node to the instruction
-/// caches. The node's out-edges (still speculative hints) are left intact; they will be promoted or
-/// discarded lazily as execution visits them.</para>
+/// node and records it in the instruction history. When requested, it also installs SMC write-breakpoints
+/// and caches the current instruction. The node's out-edges (still speculative hints) are left intact;
+/// they will be promoted or discarded lazily as execution visits them.</para>
 /// </summary>
 public class SpeculativePromoter {
     private readonly CfgNodeExecutionCompiler _executionCompiler;
@@ -23,20 +23,19 @@ public class SpeculativePromoter {
     }
 
     /// <summary>
-    /// Promotes <paramref name="speculative"/> in place and optionally registers it in both instruction
-    /// caches. Returns the same node (now observed).
+    /// Promotes <paramref name="speculative"/> in place and returns the same node (now observed).
     /// </summary>
     /// <param name="speculative">The instruction to promote.</param>
-    /// <param name="addToInstructionCaches">Whether to register the instruction as current in memory.</param>
+    /// <param name="addToInstructionCaches">Whether to register the instruction as current in memory rather than prefetched.</param>
     public CfgInstruction Promote(CfgInstruction speculative, bool addToInstructionCaches = true) {
         speculative.SetSpeculative(false);
         _executionCompiler.Compile(speculative);
         if (addToInstructionCaches) {
             _currentInstructions.SetAsCurrent(speculative);
-            _previousInstructions.AddInstructionInPrevious(speculative);
         } else {
-            speculative.SetLive(true);
+            _currentInstructions.SetAsPrefetched(speculative);
         }
+        _previousInstructions.AddInstructionInPrevious(speculative);
         return speculative;
     }
 }

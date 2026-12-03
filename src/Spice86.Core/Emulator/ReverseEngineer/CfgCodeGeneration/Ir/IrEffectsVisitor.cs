@@ -45,8 +45,6 @@ internal sealed class IrEffectsVisitor : ICodeGenerationAstVisitor<IrEffects> {
     private static readonly IrEffects EnterFrame =
         new(CpuValues.Esp | CpuValues.Ebp | CpuValues.Ss, CpuValues.Sp | CpuValues.Bp,
             CpuValues.Esp | CpuValues.Ebp, IrTokens.Memory, IrTokens.Memory, false, false);
-    private static readonly IrEffects InterruptReturnUse =
-        new(CpuValues.All, CpuValues.None, CpuValues.None, IrTokens.All, IrTokens.None, false, false);
 
     /// <summary>The expansion's own effects of each stack operation and width, without the argument
     /// effects the call itself already contributes.</summary>
@@ -229,8 +227,15 @@ internal sealed class IrEffectsVisitor : ICodeGenerationAstVisitor<IrEffects> {
 
     /// <summary>A direct program interrupt may enter a task gate, which saves and restores the
     /// full CPU state and can change any register. It can also deliver hardware interrupts.</summary>
-    private static IrEffects ProgramInterruptCall(ProgramInterruptCallHelperNode node) =>
-        new(CpuValues.All, CpuValues.None, CpuValues.All, IrTokens.All, IrTokens.All, false, true);
+    private static IrEffects ProgramInterruptCall(ProgramInterruptCallHelperNode node) {
+        if (node.CanSwitchTasks) {
+            return new(CpuValues.All, CpuValues.None, CpuValues.All, IrTokens.All, IrTokens.All, false, true);
+        }
+        return new(node.Handler.Reads | InterruptFrameReads | CpuValues.Cs | CpuValues.StatusFlags
+                | CpuValues.Direction | node.HardwareInterruptEffect.Reads, CpuValues.None,
+            node.Handler.Writes | CpuValues.StatusFlags | CpuValues.Direction | node.HardwareInterruptEffect.Writes,
+            IrTokens.All, IrTokens.All, false, true);
+    }
 
     private static IrEffects LoadSegmentEffect(InstructionExecutionHelperCallNode call) {
         CpuValues segments = CpuValues.Es | CpuValues.Cs | CpuValues.Ss | CpuValues.Ds | CpuValues.Fs | CpuValues.Gs;
@@ -284,7 +289,9 @@ internal sealed class IrEffectsVisitor : ICodeGenerationAstVisitor<IrEffects> {
     public IrEffects VisitSetInterruptShadowNode(SetInterruptShadowNode node) => IrEffects.None;
 
     /// <summary>An interrupt return can save the entire CPU state during a task switch.</summary>
-    public IrEffects VisitInterruptReturnNode(InterruptReturnNode node) => InterruptReturnUse;
+    public IrEffects VisitInterruptReturnNode(InterruptReturnNode node) =>
+        new(node.CanSwitchTasks ? CpuValues.All : CpuValues.Registers, CpuValues.None, CpuValues.None,
+            IrTokens.All, IrTokens.None, false, false);
 
     public IrEffects VisitCyclicJumpNode(CyclicJumpNode node) => IrEffects.ExitUse;
 

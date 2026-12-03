@@ -25,6 +25,7 @@ public class CurrentInstructions : InstructionReplacer, IClearable {
     /// </summary>
     private readonly Dictionary<SegmentedAddress, (CfgInstruction Instruction,
         List<AddressBreakPoint> Breakpoints, uint[] PhysicalAddresses)> _currentInstructionAtAddress = new();
+    private (CfgInstruction Instruction, uint[] PhysicalAddresses)? _prefetched;
 
     public CurrentInstructions(IMemory memory, State state, EmulatorBreakpointsManager emulatorBreakpointsManager,
         InstructionReplacerRegistry replacerRegistry) : base(replacerRegistry) {
@@ -72,29 +73,42 @@ public class CurrentInstructions : InstructionReplacer, IClearable {
         instruction.SetLive(true);
     }
 
-    internal bool NeedsFetchValidation(CfgInstruction instruction) {
-        if (_state.ControlRegisters.PagingEnable || _state.CpuMode != CpuMode.Real) {
-            return true;
+    internal void SetAsPrefetched(CfgInstruction instruction) {
+        ClearPrefetch();
+        _prefetched = (instruction, TranslateInstruction(instruction));
+        instruction.SetLive(true);
+    }
+
+    private void ClearPrefetch() {
+        _prefetched?.Instruction.SetLive(false);
+        _prefetched = null;
+    }
+
+    internal bool ValidateFetchForExecution(CfgInstruction instruction) {
+        if (_prefetched is { } prefetched) {
+            // A REP store's already-decoded fallthrough is executable once, not a cache of live memory.
+            ClearPrefetch();
+            if (prefetched.Instruction == instruction) {
+                return FetchMappingMatches(instruction, prefetched.PhysicalAddresses);
+            }
         }
-        if (!_currentInstructionAtAddress.TryGetValue(instruction.Address,
-                out (CfgInstruction Instruction, List<AddressBreakPoint> Breakpoints, uint[] PhysicalAddresses) entry)
+        if (!_currentInstructionAtAddress.TryGetValue(instruction.Address, out var entry)
             || entry.Instruction != instruction || entry.PhysicalAddresses.Length != instruction.Length) {
-            return true;
+            return false;
+        }
+        if (_state.ControlRegisters.PagingEnable || _state.CpuMode != CpuMode.Real) {
+            return FetchMappingMatches(instruction, entry.PhysicalAddresses);
         }
         SegmentDescriptorCache code = _state.SegmentDescriptorCaches[SegmentRegisterIndex.CsIndex];
         uint firstOffset = instruction.Address.Offset;
         uint lastOffset = firstOffset + instruction.Length - 1u;
-        return !code.Present || lastOffset > code.Limit
-            || _memory.A20Gate.TransformAddress(code.Base + firstOffset) != entry.PhysicalAddresses[0]
-            || _memory.A20Gate.TransformAddress(code.Base + lastOffset) != entry.PhysicalAddresses[^1];
+        return (code.Present && lastOffset <= code.Limit
+            && _memory.A20Gate.TransformAddress(code.Base + firstOffset) == entry.PhysicalAddresses[0]
+            && _memory.A20Gate.TransformAddress(code.Base + lastOffset) == entry.PhysicalAddresses[^1])
+            || FetchMappingMatches(instruction, entry.PhysicalAddresses);
     }
 
-    internal bool FetchMappingMatches(CfgInstruction instruction) {
-        if (!_currentInstructionAtAddress.TryGetValue(instruction.Address,
-                out (CfgInstruction Instruction, List<AddressBreakPoint> Breakpoints, uint[] PhysicalAddresses) entry)
-            || entry.Instruction != instruction || entry.PhysicalAddresses.Length != instruction.Length) {
-            return false;
-        }
+    private bool FetchMappingMatches(CfgInstruction instruction, uint[] physicalAddresses) {
         bool matches = true;
         uint physicalAddress = 0;
         for (uint index = 0; index < instruction.Length; index++) {
@@ -105,7 +119,7 @@ public class CurrentInstructions : InstructionReplacer, IClearable {
                     1, SegmentAccessKind.Data, isWrite: false);
                 physicalAddress = _memory.A20Gate.TransformAddress(physicalAddress + 1);
             }
-            if (physicalAddress != entry.PhysicalAddresses[index]) {
+            if (physicalAddress != physicalAddresses[index]) {
                 matches = false;
             }
         }
@@ -174,6 +188,7 @@ public class CurrentInstructions : InstructionReplacer, IClearable {
 
     /// <inheritdoc />
     public void Clear() {
+        ClearPrefetch();
         // Clear all instructions by removing breakpoints and marking them as not live
         foreach (CfgInstruction instruction in GetAll().ToList()) {
             ClearCurrentInstruction(instruction);

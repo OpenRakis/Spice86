@@ -33,6 +33,9 @@ using System.Text;
 /// Each of these registers can be accessed as a whole (32 bits), or in parts as AX/BX/CX/DX (lower 16 bits), AH/BH/CH/DH (high 8 bits of the 16-bit register), and AL/BL/CL/DL (low 8 bits of the 16-bit register).
 /// </summary>
 public class State(CpuModel cpuModel) {
+    /// <summary>Whether this machine has the 386 descriptor-cache and privilege-checking MMU.</summary>
+    public bool SupportsProtectedMode { get; } = cpuModel == CpuModel.INTEL_80386;
+
     private const ushort InitialFpuControlWord = 0x03FF;
     private const ushort FpuInterruptMask = 0x0080;
     private ushort _fpuControlWord = InitialFpuControlWord;

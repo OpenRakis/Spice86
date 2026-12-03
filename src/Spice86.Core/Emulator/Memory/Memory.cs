@@ -13,8 +13,9 @@ public sealed class Memory : Indexable.Indexable, IMemory {
     public IMemoryDevice Ram { get; }
 
     private readonly AddressReadWriteBreakpoints _memoryBreakpoints;
-    private IMemoryDevice[] _memoryDevices;
-    private readonly List<DeviceRegistration> _devices = new();
+    // Addresses above the last device mapping go straight to RAM. A per-byte device
+    // reference for the extended memory pool would cost eight times the guest RAM size.
+    private IMemoryDevice[] _memoryDevices = [];
 
     /// <summary>
     /// Represents the optional 20th address line suppression feature for legacy 8086 programs.
@@ -36,10 +37,7 @@ public sealed class Memory : Indexable.Indexable, IMemory {
         bool initializeResetVector) {
         _memoryBreakpoints = memoryBreakpoints;
         Mmu = mmu;
-        uint memorySize = baseMemory.Size;
-        _memoryDevices = new IMemoryDevice[memorySize];
         Ram = baseMemory;
-        RegisterMapping(0, memorySize, Ram);
         (UInt8, UInt16, UInt16BigEndian, UInt32, Int8, Int16, Int32, SegmentedAddress16, SegmentedAddress32) =
             InstantiateIndexersFromByteReaderWriter(this, Mmu);
         A20Gate = a20gate;
@@ -48,13 +46,22 @@ public sealed class Memory : Indexable.Indexable, IMemory {
     /// <inheritdoc />
     public byte[] ReadRam(uint length = 0, uint offset = 0) {
         if (length == 0) {
-            length = (uint)_memoryDevices.Length;
+            length = (uint)Length;
         }
 
-        length = Math.Min(length, (uint)_memoryDevices.Length - offset);
+        length = Math.Min(length, (uint)Length - offset);
         byte[] copy = new byte[length];
-        for (uint address = 0; address < copy.Length; address++) {
-            copy[address] = _memoryDevices[address + offset].Read(address + offset);
+        int mappedLength = (int)Math.Min(length, Math.Max(0L, _memoryDevices.Length - (long)offset));
+        for (int i = 0; i < mappedLength; i++) {
+            uint address = offset + (uint)i;
+            copy[i] = _memoryDevices[address].Read(address);
+        }
+        if (mappedLength < copy.Length && Ram is Ram ram) {
+            ram.CopyTo(offset + (uint)mappedLength, copy.AsSpan(mappedLength));
+        } else {
+            for (int i = mappedLength; i < copy.Length; i++) {
+                copy[i] = Ram.Read(offset + (uint)i);
+            }
         }
 
         return copy;
@@ -62,21 +69,23 @@ public sealed class Memory : Indexable.Indexable, IMemory {
 
     /// <inheritdoc />
     public void WriteRam(byte[] array, uint offset = 0) {
-        var length = Math.Min(array.Length, (uint)_memoryDevices.Length - offset);
+        var length = Math.Min(array.Length, (uint)Length - offset);
         for (uint address = 0; address < length; address++) {
-            _memoryDevices[address + offset].Write(address + offset, array[address]);
+            SneakilyWrite(address + offset, array[address]);
         }
     }
 
     /// <inheritdoc />
     public byte SneakilyRead(uint address) {
-        return _memoryDevices[address].Read(address);
+        return DeviceAt(address).Read(address);
     }
 
     /// <inheritdoc />
     public void SneakilyWrite(uint address, byte value) {
-        _memoryDevices[address].Write(address, value);
+        DeviceAt(address).Write(address, value);
     }
+
+    private IMemoryDevice DeviceAt(uint address) => address < _memoryDevices.Length ? _memoryDevices[address] : Ram;
 
     /// <inheritdoc />
     public void WriteUInt16Segmented(ushort segment, uint offset, ushort value) {
@@ -116,7 +125,7 @@ public sealed class Memory : Indexable.Indexable, IMemory {
     }
 
     /// <inheritdoc/>
-    public int Length => _memoryDevices.Length;
+    public int Length => Math.Max((int)Ram.Size, _memoryDevices.Length);
 
     public IList<byte> GetSlice(int address, int length) {
         return UInt8.GetSlice(address, length);
@@ -131,18 +140,18 @@ public sealed class Memory : Indexable.Indexable, IMemory {
     /// <returns>The address of the first occurence of the specified sequence of bytes, or null if not found.</returns>
     public uint? SearchValue(uint address, int len, IList<byte> value) {
         int end = (int)(address + len);
-        if (end >= _memoryDevices.Length) {
-            end = _memoryDevices.Length;
+        if (end >= Length) {
+            end = Length;
         }
 
         for (long i = address; i < end; i++) {
             long endValue = value.Count;
-            if (endValue + i >= _memoryDevices.Length) {
-                endValue = _memoryDevices.Length - i;
+            if (endValue + i >= Length) {
+                endValue = Length - i;
             }
 
             int j = 0;
-            while (j < endValue && _memoryDevices[i + j].Read((uint)(i + j)) == value[j]) {
+            while (j < endValue && SneakilyRead((uint)(i + j)) == value[j]) {
                 j++;
             }
 
@@ -202,16 +211,15 @@ public sealed class Memory : Indexable.Indexable, IMemory {
     /// <inheritdoc/>
     public void RegisterMapping(uint baseAddress, uint size, IMemoryDevice memoryDevice) {
         uint endAddress = baseAddress + size;
-        if (endAddress >= _memoryDevices.Length) {
+        int oldLength = _memoryDevices.Length;
+        if (endAddress > oldLength) {
             Array.Resize(ref _memoryDevices, (int)endAddress);
+            int gapEnd = (int)Math.Min(baseAddress, Ram.Size);
+            if (gapEnd > oldLength) {
+                Array.Fill(_memoryDevices, Ram, oldLength, gapEnd - oldLength);
+            }
         }
 
-        for (uint i = baseAddress; i < endAddress; i++) {
-            _memoryDevices[i] = memoryDevice;
-        }
-
-        _devices.Add(new DeviceRegistration(baseAddress, endAddress, memoryDevice));
+        Array.Fill(_memoryDevices, memoryDevice, (int)baseAddress, (int)size);
     }
-
-    private record DeviceRegistration(uint StartAddress, uint EndAddress, IMemoryDevice Device);
 }

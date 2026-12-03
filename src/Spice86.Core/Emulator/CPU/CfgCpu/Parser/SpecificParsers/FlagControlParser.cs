@@ -32,7 +32,7 @@ public class FlagControlParser : BaseInstructionParser {
         IVisitableAstNode execAst;
         if (displayOp == InstructionOperation.CLI) {
             execAst = _astBuilder.WithIpAdvancement(instr,
-                new InstructionExecutionHelperCallNode(InstructionExecutionHelperOperation.EnsureIoPrivilege), flagAssignment);
+                WithIoPrivilegeCheck(flagAssignment));
         } else {
             execAst = _astBuilder.WithIpAdvancement(instr, flagAssignment);
         }
@@ -52,8 +52,7 @@ public class FlagControlParser : BaseInstructionParser {
         IVisitableAstNode setInterruptShadowing = _astBuilder.Flag.SetInterruptShadowingIfInterruptDisabled();
         InstructionNode displayAst = new InstructionNode(InstructionOperation.STI);
         IVisitableAstNode execAst = _astBuilder.WithIpAdvancement(instr,
-            new InstructionExecutionHelperCallNode(InstructionExecutionHelperOperation.EnsureIoPrivilege),
-            setInterruptShadowing, flagAssignment);
+            WithIoPrivilegeCheck(setInterruptShadowing, flagAssignment));
         instr.AttachAsts(displayAst, execAst);
         // STI must terminate its CfgBlock so external interrupt delivery happens at the
         // boundary just after interrupts are enabled (after the one-instruction shadow).

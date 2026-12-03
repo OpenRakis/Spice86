@@ -20,9 +20,19 @@ public class CpuTest {
     /// Deserialize from JSON using DTO approach
     /// </summary>
     public static CpuTest FromJson(string json) {
-        var dto = JsonSerializer.Deserialize<CpuTestDto>(json)
-            ?? throw new JsonException("Failed to deserialize CpuTest");
-        
+        return FromDto(JsonSerializer.Deserialize<CpuTestDto>(json));
+    }
+
+    internal static async IAsyncEnumerable<CpuTest> ReadArray(Stream stream) {
+        await foreach (CpuTestDto? dto in JsonSerializer.DeserializeAsyncEnumerable<CpuTestDto>(stream)) {
+            yield return FromDto(dto);
+        }
+    }
+
+    private static CpuTest FromDto(CpuTestDto? dto) {
+        if (dto is null) {
+            throw new JsonException("Failed to deserialize CpuTest");
+        }
         var test = new CpuTest {
             Index = dto.Index,
             Name = dto.Name,

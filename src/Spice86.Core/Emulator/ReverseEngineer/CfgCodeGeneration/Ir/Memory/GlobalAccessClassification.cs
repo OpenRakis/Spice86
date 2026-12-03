@@ -196,6 +196,7 @@ internal sealed class GlobalAccessClassification {
         foreach ((SegmentedPointerNode pointer, Target target) in _targets.ToArray()) {
             if (target.Class.SegmentValue is null
                 || !IrGlobalAccesses.TryAccess(pointer, out ConstantMemoryAccess access)
+                || access.Segment == SegmentRegisterIndex.CsIndex
                 || !_registerClass.TryGetValue(access.Segment, out GlobalClassInfo? registerClass)) {
                 continue;
             }

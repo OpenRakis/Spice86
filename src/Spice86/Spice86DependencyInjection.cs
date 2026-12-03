@@ -503,7 +503,7 @@ public class Spice86DependencyInjection : IDisposable {
         CfgFunctionPartitioner cfgFunctionPartitioner = new();
         GeneratorInputsCollector generatorInputsCollector = new(installedInterruptHandlers,
             interruptVectorTable, callbackHandler, loadedImageRegistry, recordedRunFacts,
-            changedMemoryMap, memory, ioPortDispatcher, configuration.ProgramEntryPointSegment);
+            changedMemoryMap, memory, ioPortDispatcher, configuration.ProgramEntryPointSegment, state.SupportsProtectedMode);
         GeneratorInputsCollector = generatorInputsCollector;
         CfgCpuSnapshotBuilder cfgCpuSnapshotBuilder = new(cfgBlockGraphExporter, cfgFunctionPartitioner,
             functionCatalogue, generatorInputsCollector, loggerService);

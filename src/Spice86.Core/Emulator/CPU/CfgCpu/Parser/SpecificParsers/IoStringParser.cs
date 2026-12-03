@@ -24,7 +24,6 @@ public class IoStringParser : BaseInstructionParser {
         CfgInstruction instr = new(_idAllocator.AllocateId(), context.Address, context.OpcodeField, context.Prefixes, 1);
         DataType addressType = _astBuilder.AddressType(context.AddressWidthFromPrefixes);
         ValueNode dx = _astBuilder.Register.Reg16(RegisterIndex.DxIndex);
-        MethodCallNode ensureIoPrivilege = new InstructionExecutionHelperCallNode(InstructionExecutionHelperOperation.EnsureIoPrivilege);
         BlockNode coreOperation;
         RepPrefix? repPrefix = _astBuilder.Rep(instr.RepPrefix, false);
         InstructionNode displayAst;
@@ -33,7 +32,7 @@ public class IoStringParser : BaseInstructionParser {
             ValueNode destPointer = _astBuilder.StringOperation.DestPointerDi(dataType, addressType);
             BinaryOperationNode storeOperation = _astBuilder.Assign(dataType, destPointer, ioRead);
             BinaryOperationNode advanceDi = _astBuilder.StringOperation.AdvanceDi(addressType, bitWidth);
-            coreOperation = new BlockNode(ensureIoPrivilege, storeOperation, advanceDi);
+            coreOperation = new BlockNode(WithIoPrivilegeCheck(storeOperation, advanceDi));
             displayAst = new InstructionNode(repPrefix, InstructionOperation.INS,
                 _astBuilder.Pointer.ToSegmentedPointer(dataType, SegmentRegisterIndex.EsIndex,
                     _astBuilder.Register.Reg(addressType, RegisterIndex.DiIndex)));
@@ -43,7 +42,7 @@ public class IoStringParser : BaseInstructionParser {
                 segmentRegisterIndex, (int)SegmentRegisterIndex.DsIndex);
             MethodCallNode ioWrite = new PortWriteCallNode(bitWidth, dx, sourcePointer);
             BinaryOperationNode advanceSi = _astBuilder.StringOperation.AdvanceSi(addressType, bitWidth);
-            coreOperation = new BlockNode(ensureIoPrivilege, ioWrite, advanceSi);
+            coreOperation = new BlockNode(WithIoPrivilegeCheck(ioWrite, advanceSi));
             displayAst = new InstructionNode(repPrefix, InstructionOperation.OUTS,
                 _astBuilder.Pointer.ToSegmentedPointer(dataType, segmentRegisterIndex, (int)SegmentRegisterIndex.DsIndex,
                     _astBuilder.Register.Reg(addressType, RegisterIndex.SiIndex)));

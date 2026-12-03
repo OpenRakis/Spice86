@@ -951,17 +951,19 @@ protectedmode_far_privilege	program	0	0	0	0	4	5	5	1	1	1	0	0	46	1	-
 protectedmode_far_privilege	support	0	0	0	0	0	0	0	0	0	0	0	0	8	0	-
 protectedmode_idt	program	1	0	0	0	6	8	8	0	0	0	0	0	44	1	-
 protectedmode_idt	support	0	0	0	0	0	0	0	0	0	0	0	0	8	0	-
+protectedmode_instructions	program	0	0	0	0	14	17	17	0	0	0	0	0	99	3	-
+protectedmode_instructions	support	0	0	0	0	0	0	0	0	0	0	0	0	6	0	-
 protectedmode_paging	program	0	0	0	0	6	8	8	1	1	1	0	0	52	1	-
 protectedmode_paging	support	0	0	0	0	0	0	0	0	0	0	0	0	8	0	-
-protectedmode_privilege	program	0	0	0	2	5	10	10	0	0	0	0	0	36	1	-
+protectedmode_privilege	program	0	0	0	2	5	10	10	0	0	0	0	0	37	1	-
 protectedmode_privilege	support	0	0	0	0	0	0	0	0	0	0	0	0	6	0	-
 protectedmode_taskgate	program	1	0	0	0	5	6	6	0	0	0	0	0	45	1	-
 protectedmode_taskgate	support	0	0	0	0	0	0	0	0	0	0	0	0	8	0	-
 protectedmode_taskswitch	program	0	0	0	0	4	7	7	0	0	0	0	0	39	1	-
 protectedmode_taskswitch	support	0	0	0	0	0	0	0	0	0	0	0	0	8	0	-
-protectedmode_unified_pool.a20	program	0	0	0	0	6	9	9	0	0	0	0	0	32	1	-
+protectedmode_unified_pool.a20	program	0	0	0	0	6	9	9	0	0	0	0	0	35	1	-
 protectedmode_unified_pool.a20	support	0	0	0	0	0	0	0	0	0	0	0	0	6	0	-
-protectedmode_v86	program	0	0	1	0	5	8	8	1	1	1	0	0	54	1	-
+protectedmode_v86	program	0	0	1	0	5	8	8	1	1	1	0	0	56	1	-
 protectedmode_v86	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
 psp_parent_command_com.a20.ivt.spec	program	0	0	0	1	0	3	3	3	5	8	2	0	25	2	serviceCalls.Dos>=1
 psp_parent_command_com.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	137	1	-
@@ -1119,6 +1121,8 @@ terminate_after_create_child_psp_restores_parent_stack.a20.ivt.spec	program	1	1	
 terminate_after_create_child_psp_restores_parent_stack.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	140	1	-
 test386.failport.spec	program	0	0	0	8	777	567	418	63	115	100	11	0	1787	16	AluCalls<=217 CheckExternalEvents<=18 GotoStatements<=9 RawMemoryAccesses<=74 StatusFlagReads<=137
 test386.failport.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	32	0	AluCalls<=0 CheckExternalEvents<=0 GotoStatements<=0 RawMemoryAccesses<=0 StatusFlagReads<=0
+test386_pmode.failport	program	0	0	0	32	5470	4026	2590	681	1339	6684	272	0	34812	1271	-
+test386_pmode.failport	support	0	0	0	0	0	0	0	0	0	0	0	0	211	0	-
 tickwait.spec	program	0	0	2	0	5	8	8	0	0	0	0	0	35	2	deviceCalls.Pit>=1
 tickwait.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
 tsr22h.a20.ivt.spec	program	3	0	0	0	11	33	29	13	28	25	11	0	109	5	serviceCalls.Dos>=6

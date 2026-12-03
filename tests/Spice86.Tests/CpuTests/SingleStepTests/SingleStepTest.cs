@@ -10,7 +10,7 @@ using Xunit;
 /// <summary>
 /// Executes tests from https://github.com/SingleStepTests/
 /// </summary>
-public class SingleStepTest : IDisposable {
+public class SingleStepTest {
     private const byte RepnePrefix = 0xF2;
     private const byte RepPrefix = 0xF3;
     private const byte MovsWordOrDwordOpcode = 0xA5;
@@ -23,9 +23,6 @@ public class SingleStepTest : IDisposable {
         "6b2abc067357767515f08c87818ee8164e3110b7"
     };
 
-    private SingleStepTestMinimalMachine? _singleStepTestMinimalMachine;
-    private SingleStepTestMinimalMachine DefaultTestMachine =>
-        _singleStepTestMinimalMachine ??= new(CpuModel.INTEL_80386);
     private readonly RevocationListHelper _revocationListHelper;
     private readonly CpuTestRunner _testRunner;
     private readonly UndefinedFlagsTable _undefinedFlagsTable;
@@ -89,16 +86,16 @@ public class SingleStepTest : IDisposable {
     [Fact]
     public void HaltAtEndOfRealModeSegmentPreservesFullEip() {
         RunArchiveVector("66-66", "66AF.json", "217cd9c700d0e4d891c0187217dcc3d291962da4",
-            index: 738, machine: DefaultTestMachine);
+            index: 738);
     }
 
     [Fact]
     public void FarReturnWrapsTheStackBetweenWords() {
         RunArchiveVector("68-FF", "CA.json", "aec0d98919ccce4c2bea169cd174ddfe82684fc7",
-            index: 4, machine: DefaultTestMachine);
+            index: 4);
     }
 
-    private void RunArchiveVector(string range, string file, string hash, int index, SingleStepTestMinimalMachine machine) {
+    private void RunArchiveVector(string range, string file, string hash, int index) {
         string path = Path.Join(AppContext.BaseDirectory, $"80386.{range}.zip");
         using ZipArchive archive = ZipFile.OpenRead(path);
         ZipArchiveEntry entry = archive.GetEntry(file)
@@ -109,6 +106,7 @@ public class SingleStepTest : IDisposable {
             .Single(element => element.GetProperty("hash").GetString() == hash);
         CpuTest cpuTest = CpuTest.FromJson(vector.GetRawText());
 
+        using SingleStepTestMinimalMachine machine = new(CpuModel.INTEL_80386);
         _testRunner.RunTest(cpuTest, index, entry.Name, machine,
             maxCycles: 3, _undefinedFlagsTable.GetDefinedFlagsMask(Path.GetFileNameWithoutExtension(file)));
     }
@@ -119,9 +117,7 @@ public class SingleStepTest : IDisposable {
     [InlineData(CpuModel.INTEL_80386, "67.00-67.7F", 3)]
     [InlineData(CpuModel.INTEL_80386, "67.80-67.FF", 3)]
     [InlineData(CpuModel.INTEL_80386, "68-FF", 3)]
-    public void TestCpu(CpuModel cpuModel, string range, int maxCycles) {
-        _singleStepTestMinimalMachine?.Dispose();
-        _singleStepTestMinimalMachine = new(cpuModel);
+    public async Task TestCpu(CpuModel cpuModel, string range, int maxCycles) {
         string cpuModelString = FromCpuModel(cpuModel);
         string fileName = $"{cpuModelString}.{range}.zip";
         string path = Path.Join(AppContext.BaseDirectory, fileName);
@@ -131,7 +127,7 @@ public class SingleStepTest : IDisposable {
         ISet<string> revocationList = _revocationListHelper.ReadCombinedRevocationLists(archive, cpuModelString, range);
         ISet<string> eternalRevocationList = _revocationListHelper.ReadEternalRevocationList(cpuModelString);
         TestStatistics stats = new TestStatistics();
-        RunAllTests(archive, revocationList, eternalRevocationList, cpuModel, maxCycles, stats);
+        await RunAllTests(archive, revocationList, eternalRevocationList, cpuModel, maxCycles, stats);
 
 #pragma warning disable CS0162 // Unreachable code detected
         if (GenerateRevocationList) {
@@ -153,10 +149,9 @@ public class SingleStepTest : IDisposable {
 #pragma warning restore CS0162 // Unreachable code detected
     }
 
-    private void RunAllTests(ZipArchive archive, ISet<string> revocationList, ISet<string> eternalRevocationList, CpuModel cpuModel, int maxCycles, TestStatistics stats) {
+    private async Task RunAllTests(ZipArchive archive, ISet<string> revocationList, ISet<string> eternalRevocationList, CpuModel cpuModel, int maxCycles, TestStatistics stats) {
         foreach (ZipArchiveEntry entry in archive.Entries) {
-            List<CpuTest>? cpuTests = ReadCpuTests(entry);
-            if (cpuTests is null) {
+            if (!entry.Name.EndsWith(".json", StringComparison.Ordinal)) {
                 continue;
             }
 
@@ -169,7 +164,9 @@ public class SingleStepTest : IDisposable {
             }
 
             int index = 0;
-            foreach (CpuTest cpuTest in cpuTests) {
+            using SingleStepTestMinimalMachine machine = new(cpuModel);
+            using Stream entryStream = entry.Open();
+            await foreach (CpuTest cpuTest in CpuTest.ReadArray(entryStream)) {
                 // Skip tests whose encoding falls in one of the three undefined SIB rows.
                 // They are intentionally excluded from the revocation list because the
                 // recorded data documents them as inconsistent undefined behavior.
@@ -207,7 +204,6 @@ public class SingleStepTest : IDisposable {
                 string errorMessage = "";
                 bool testPassed = true;
                 try {
-                    SingleStepTestMinimalMachine machine = DefaultTestMachine;
                     if (UsesSpeculativePrefetch(opcode, cpuTest)) {
                         using SingleStepTestMinimalMachine prefetchMachine = new(cpuModel, enableSpeculativeExploration: true);
                         _testRunner.RunTest(cpuTest, index++, entry.Name, prefetchMachine, maxCycles, flagsMask);
@@ -257,25 +253,4 @@ public class SingleStepTest : IDisposable {
         };
     }
 
-    private List<CpuTest>? ReadCpuTests(ZipArchiveEntry entry) {
-        if (!entry.Name.EndsWith(".json")) {
-            return null;
-        }
-        using Stream entryStream = entry.Open();
-        using StreamReader reader = new StreamReader(entryStream);
-        string jsonContent = reader.ReadToEnd();
-
-        // Deserialize directly to list of CpuTest - logic is encapsulated
-        var tests = JsonSerializer.Deserialize<List<JsonElement>>(jsonContent);
-        if (tests == null) {
-            return null;
-        }
-
-        return tests.Select(element => CpuTest.FromJson(element.GetRawText())).ToList();
-    }
-
-    /// <inheritdoc />
-    public void Dispose() {
-        _singleStepTestMinimalMachine?.Dispose();
-    }
 }

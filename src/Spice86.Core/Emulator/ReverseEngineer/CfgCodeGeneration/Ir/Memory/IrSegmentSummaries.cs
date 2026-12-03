@@ -472,9 +472,9 @@ internal sealed class IrSegmentSummaries {
     /// Far calls and interrupts can enter a task gate and load another task's registers.</summary>
     private Way CallWay(MethodData method, CallSite call) {
         IVisitableAstNode execution = call.Instruction.ExecutionAst;
-        if (execution is CallFarNode
+        if (_context.Program.Inputs.SupportsProtectedMode && (execution is CallFarNode
             || IrAstChildren.Descendants(execution).OfType<CallFarNode>().Any()
-            || HardwareInterruptEffectBuilder.IsInterruptCall(call.Instruction)) {
+            || HardwareInterruptEffectBuilder.IsInterruptCall(call.Instruction))) {
             return new Way([.. Enumerable.Repeat<SegmentValue>(SegmentValue.Unknown.Instance, ValueCount)], 0);
         }
         SegmentValue[] segmentValues = new SegmentValue[ValueCount];

@@ -32,16 +32,18 @@ public class SegRegPushPopParser : BaseInstructionParser {
         CfgInstruction instr = new(_idAllocator.AllocateId(), context.Address, context.OpcodeField, context.Prefixes, 1);
         ValueNode regNode = _astBuilder.Register.SReg(segRegIndex);
         ushort slotSize = context.HasOperandSize32 ? (ushort)4 : (ushort)2;
-        ValueNode segIndexNode = _astBuilder.Constant.ToNode((uint)segRegIndex);
-        MethodCallNode popSegment = new InstructionExecutionHelperCallNode(InstructionExecutionHelperOperation.PopSegmentRegister,
-            segIndexNode, _astBuilder.Constant.ToNode((uint)slotSize));
-        InstructionNode displayAst = new InstructionNode(InstructionOperation.POP, regNode);
-        IVisitableAstNode execAst;
-        if (segRegIndex == (int)SegmentRegisterIndex.SsIndex) {
-            execAst = _astBuilder.WithIpAdvancement(instr, popSegment, _astBuilder.Flag.SetInterruptShadowing());
+        List<IVisitableAstNode> operations = [];
+        if (_state.SupportsProtectedMode) {
+            operations.Add(new InstructionExecutionHelperCallNode(InstructionExecutionHelperOperation.PopSegmentRegister,
+                _astBuilder.Constant.ToNode((uint)segRegIndex), _astBuilder.Constant.ToNode((uint)slotSize)));
         } else {
-            execAst = _astBuilder.WithIpAdvancement(instr, popSegment);
+            ValueNode sp = _astBuilder.Register.StackPointer(DataType.UINT16);
+            ValueNode selector = _astBuilder.Pointer.ToSegmentedPointer(DataType.UINT16, SegmentRegisterIndex.SsIndex, sp);
+            operations.Add(LoadSegment(segRegIndex, selector));
+            operations.Add(_astBuilder.Assign(DataType.UINT16, sp, _astBuilder.Constant.AddConstant(DataType.UINT16, sp, slotSize)));
         }
+        InstructionNode displayAst = new InstructionNode(InstructionOperation.POP, regNode);
+        IVisitableAstNode execAst = _astBuilder.WithIpAdvancement(instr, [.. operations]);
         instr.AttachAsts(displayAst, execAst);
         return instr;
     }

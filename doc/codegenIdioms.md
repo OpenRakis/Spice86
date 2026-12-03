@@ -568,8 +568,8 @@ public partial class CfgGeneratedOverrides {
         DsGlobals.Byte0600 = 1;
         AX = 0;
         DS = 0;
-        Segment0000Globals.Dword0200 = 0xF0000021u;
-        Segment0000Globals.Byte0601 = 0xDD;
+        DsGlobals.Dword0200 = 0xF0000021u;
+        DsGlobals.Byte0601 = 0xDD;
         InterruptCall(biosSegment, 0x001D, 0x80, biosSegment, 0x0021, unknown_F000_0021_F0021Entry);
         DsGlobals.Byte0602 = AL;
         return Hlt();
@@ -847,8 +847,8 @@ public partial class CfgGeneratedOverrides {
         index = SegmentF000Globals.Word0026;
         UInt16[DS, index + 1] = 0x1234;
         UInt16[DS, index + 3] = 0x5678;
-        Segment0000Globals.Word0601 = 0x1234;
-        Segment0000Globals.Word0603 = UInt16[DS, index + 3];
+        DsGlobals.Word0601 = 0x1234;
+        DsGlobals.Word0603 = UInt16[DS, index + 3];
         return Hlt();
     }
 
@@ -869,8 +869,8 @@ public partial class CfgGeneratedOverrides {
         DS = 0;
         index = SegmentF000Globals.Word0026;
         UInt32[DS, index + 1] = 0x56781234;
-        Segment0000Globals.Word0601 = 0x1234;
-        Segment0000Globals.Word0603 = UInt16[DS, index + 3];
+        DsGlobals.Word0601 = 0x1234;
+        DsGlobals.Word0603 = UInt16[DS, index + 3];
         return Hlt();
     }
 
@@ -1248,7 +1248,7 @@ public partial class CfgGeneratedOverrides {
         CheckExternalEvents(biosSegment, 0xFFF0);
         DsGlobals.Byte0600 = 1;
         DS = 0;
-        Segment0000Globals.Dword0000 = 0xF0000023u;
+        DsGlobals.Dword0000 = 0xF0000023u;
         CX = Alu16.Xor(CX, CX);
         AX = 5;
         try {
@@ -1258,7 +1258,7 @@ public partial class CfgGeneratedOverrides {
             return DispatchCpuFault(cpuException, biosSegment, 0x001B, [new CpuFaultTarget(new SegmentedAddress(biosSegment, 0x0023), unknown_F000_0023_F0023)], []);
         }
         VerifySpeculativeRunOrFail(biosSegment, 0x001D, SpeculativeRun_001D);
-        Segment0000Globals.Byte0601 = 0xFF;
+        DsGlobals.Byte0601 = 0xFF;
         return Hlt();
     }
 

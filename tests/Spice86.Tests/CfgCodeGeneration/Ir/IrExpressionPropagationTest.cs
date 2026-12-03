@@ -2,6 +2,7 @@ namespace Spice86.Tests.CfgCodeGeneration.Ir;
 
 using FluentAssertions;
 
+using Spice86.Core.Emulator.CPU;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Instruction;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Operations;
@@ -245,7 +246,7 @@ public sealed class IrExpressionPropagationTest {
     [Fact]
     public void SegmentRegisterWriteIsNeverAMergeWriter() {
         // Arrange: nop / mov es,ax / mov bx,es / ret - segment targets are refused
-        TestInstructionHelper helper = new();
+        TestInstructionHelper helper = new(CpuModel.INTEL_80386);
         CfgBlock block = Linear(
             Parse(helper, 0x0000, 0x90),
             Parse(helper, 0x0001, 0x8E, 0xC0),

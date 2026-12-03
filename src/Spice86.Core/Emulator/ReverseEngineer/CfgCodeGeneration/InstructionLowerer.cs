@@ -132,14 +132,18 @@ internal sealed class InstructionLowerer : IAstVisitor<IVisitableAstNode> {
     public IVisitableAstNode VisitJumpFarNode(JumpFarNode node) {
         ushort? segment = TryGetConstantWord(node.TargetAddress.Segment);
         ushort? offset = TryGetConstantWord(node.TargetAddress.Offset);
+        bool checkedTransfer = Context.Program.Inputs.SupportsProtectedMode;
         if (segment is not null && offset is not null) {
-            return Sequence(PrepareFarJump(segment.Value),
-                EmitConstantJump(node.Instruction, new SegmentedAddress(segment.Value, offset.Value), segmentLoaded: true));
+            IVisitableAstNode jump = EmitConstantJump(node.Instruction,
+                new SegmentedAddress(segment.Value, offset.Value), segmentLoaded: checkedTransfer);
+            return checkedTransfer ? Sequence(PrepareFarJump(segment.Value), jump) : jump;
         }
 
         return BuildFarRuntimeDispatch(node.Instruction, node.TargetAddress.Segment, node.TargetAddress.Offset, "jump",
             // Every matched branch ends with its own transfer, so it never falls through to the trailing untested-target failure.
-            edge => Sequence(PrepareFarJump(edge.Target.Address.Segment), Transfer.Emit(edge, segmentLoaded: true)));
+            edge => checkedTransfer
+                ? Sequence(PrepareFarJump(edge.Target.Address.Segment), Transfer.Emit(edge, segmentLoaded: true))
+                : Transfer.Emit(edge));
     }
 
     private BlockNode PrepareFarJump(ushort segment) =>
@@ -175,6 +179,9 @@ internal sealed class InstructionLowerer : IAstVisitor<IVisitableAstNode> {
         SegmentedAddress targetAddress = new SegmentedAddress(targetSegment.Value, targetOffset.Value);
         if (TryResolveConstantTarget(node.Instruction, targetAddress) is ResolvedCfgEdge targetEdge) {
             return Transfer.EmitCallHelperAndContinuation(CallDistance.Far, node.CallBitWidth, node.Instruction, targetEdge, targetSegment.Value);
+        }
+        if (!Context.Program.Inputs.SupportsProtectedMode) {
+            return UntestedMessages.Call(node.Instruction.Address);
         }
         CallContinuation gateContinuation = Context.ResolveCallContinuation(node.Instruction);
         SegmentedAddress expectedReturn = gateContinuation.ExpectedReturnAddress;
@@ -228,7 +235,8 @@ internal sealed class InstructionLowerer : IAstVisitor<IVisitableAstNode> {
             Transfer.RecordCallLandings(expectedReturn, null,
                 Transfer.LandingsList(handler.Partition, continuation));
             return Sequence(
-                new ProgramInterruptCallHelperNode(handlerArguments.ToArray(), handler.Effect, HardwareInterruptEffect),
+                new ProgramInterruptCallHelperNode(handlerArguments.ToArray(), handler.Effect, HardwareInterruptEffect,
+                    Context.Program.Inputs.SupportsProtectedMode),
                 Transfer.EmitPostCallContinuation(node.Instruction, continuation));
         }
         List<IVisitableAstNode> callArguments = [
@@ -658,7 +666,7 @@ internal sealed class InstructionLowerer : IAstVisitor<IVisitableAstNode> {
         new ReturnNode(RetCall(CallDistance.Far, node.RetBitWidth, node.BytesToPop));
 
     public IVisitableAstNode VisitReturnInterruptNode(ReturnInterruptNode node) =>
-        new InterruptReturnNode(node.OperandSize, node.Instruction.Address.Offset);
+        new InterruptReturnNode(node.OperandSize, node.Instruction.Address.Offset, Context.Program.Inputs.SupportsProtectedMode);
 
     public IVisitableAstNode VisitInstructionNode(InstructionNode node) => throw Unsupported(node);
 

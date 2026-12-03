@@ -90,13 +90,16 @@ public class EnterParser : BaseInstructionParser {
             levelDeclaration, oldBasePointerDeclaration, oldStackPointerDeclaration, spIndexDeclaration,
             pushOldBasePointer, framePointerDeclaration, handleNestingLevel,
             setBasePointerToFrame, subtractStorage, setStackPointer);
-        ValueNode operandSize32 = _astBuilder.Constant.ToNode(DataType.BOOL, context.HasOperandSize32 ? 1UL : 0UL);
-        MethodCallNode protectedModeEnter = new InstructionExecutionHelperCallNode(
-            InstructionExecutionHelperOperation.Enter, storageNodeRaw, levelNodeRaw, operandSize32);
-        ValueNode isRealMode = new InstructionExecutionHelperCallValueNode(
-            DataType.BOOL, InstructionExecutionHelperOperation.IsRealMode);
-        IfElseNode enterByMode = new(isRealMode, realModeEnter, protectedModeEnter);
-        IVisitableAstNode execAst = _astBuilder.WithIpAdvancement(instr, enterByMode);
+        IVisitableAstNode body = realModeEnter;
+        if (_state.SupportsProtectedMode) {
+            ValueNode operandSize32 = _astBuilder.Constant.ToNode(DataType.BOOL, context.HasOperandSize32 ? 1UL : 0UL);
+            MethodCallNode protectedModeEnter = new InstructionExecutionHelperCallNode(
+                InstructionExecutionHelperOperation.Enter, storageNodeRaw, levelNodeRaw, operandSize32);
+            ValueNode isRealMode = new InstructionExecutionHelperCallValueNode(
+                DataType.BOOL, InstructionExecutionHelperOperation.IsRealMode);
+            body = new IfElseNode(isRealMode, realModeEnter, protectedModeEnter);
+        }
+        IVisitableAstNode execAst = _astBuilder.WithIpAdvancement(instr, body);
         instr.AttachAsts(displayAst, execAst);
         return instr;
     }
