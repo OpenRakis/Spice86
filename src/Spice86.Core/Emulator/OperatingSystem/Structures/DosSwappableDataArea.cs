@@ -11,6 +11,9 @@ using Spice86.Shared.Emulator.Memory;
 public sealed class DosSwappableDataArea : MemoryBasedDataStructure {
     public const ushort BaseSegment = 0xB2;
 
+    /// <summary>The size of the emulated swappable data area.</summary>
+    public const ushort Size = 0x1A;
+
     /// <summary>
     /// The offset in bytes where the InDOS flag is located.
     /// </summary>
