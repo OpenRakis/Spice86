@@ -703,7 +703,7 @@ public class Spice86DependencyInjection : IDisposable {
             }
 
             var mouseInt33Handler = new MouseInt33Handler(memory,
-                cfgCpu, stack, state, serviceCallEvents, loggerService, mouseDriver);
+                cfgCpu, stack, state, serviceCallEvents, loggerService, mouseDriver, mouse);
             interruptInstaller.InstallInterruptHandler(mouseInt33Handler);
 
             SegmentedAddress mouseDriverAddress =
