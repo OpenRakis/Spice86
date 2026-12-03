@@ -17,6 +17,7 @@ internal sealed class InstructionLockstepObserver : IInstructionProbeObserver {
     private Machine? _machine;
     private int _index;
     private bool _stopped;
+    private bool _deliveredInterrupt;
 
     /// <summary>Creates an observer comparing against <paramref name="trace"/>.</summary>
     /// <param name="trace">The interpreted trace of the same scenario variant.</param>
@@ -41,17 +42,21 @@ internal sealed class InstructionLockstepObserver : IInstructionProbeObserver {
     }
 
     /// <summary>Stops observing, and records a failure when the generated run started fewer
-    /// instructions than the interpreted run while neither stopped at an interrupt.</summary>
+    /// instructions than the interpreted run while the interpreted run took no hardware interrupt.
+    /// An interrupt the generated run alone took does not excuse the shorter run: the instructions
+    /// the interpreter recorded after that point were never compared.</summary>
     public void Finish() {
         if (_machine is { } machine) {
             machine.InstructionProbeObserver = null;
             machine.CfgCpu.InterruptGate.InterruptDelivered -= OnDelivered;
             _machine = null;
         }
-        if (Failure is null && !_stopped && !_trace.EndedByHardwareInterrupt
-            && _index != _trace.Snapshots.Count) {
-            Failure = $"the generated run started {_index} instructions, the interpreted run {_trace.Snapshots.Count}";
+        if (Failure is not null || _trace.EndedByHardwareInterrupt || _index == _trace.Snapshots.Count) {
+            return;
         }
+        Failure = _deliveredInterrupt
+            ? $"the generated run took a hardware interrupt after {_index} instructions, the interpreted run started {_trace.Snapshots.Count} without one"
+            : $"the generated run started {_index} instructions, the interpreted run {_trace.Snapshots.Count}";
     }
 
     /// <inheritdoc />
@@ -86,5 +91,6 @@ internal sealed class InstructionLockstepObserver : IInstructionProbeObserver {
 
     private void OnDelivered(HardwareInterruptDelivery delivery) {
         _stopped = true;
+        _deliveredInterrupt = true;
     }
 }

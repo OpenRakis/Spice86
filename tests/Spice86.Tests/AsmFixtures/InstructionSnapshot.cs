@@ -8,13 +8,16 @@ using Spice86.Shared.Emulator.Memory;
 /// <param name="Address">The address of the instruction about to run.</param>
 /// <param name="Registers">The values of <see cref="RegisterNames"/>, in that order.</param>
 internal sealed record InstructionSnapshot(SegmentedAddress Address, uint[] Registers) {
-    /// <summary>The compared registers, then the compared flags (one bit each).</summary>
+    /// <summary>The compared registers, the compared flags (one bit each), then every other bit of
+    /// the flags register (<c>FLAGS</c>, with the named flag bits cleared).</summary>
     public static readonly string[] RegisterNames = [
         "EAX", "EBX", "ECX", "EDX", "ESI", "EDI", "EBP", "ESP", "CS", "DS", "ES", "SS", "FS", "GS",
-        "CF", "PF", "AF", "ZF", "SF", "TF", "IF", "DF", "OF"
+        "CF", "PF", "AF", "ZF", "SF", "TF", "IF", "DF", "OF", "FLAGS"
     ];
 
     private static readonly int[] FlagBits = [0, 2, 4, 6, 7, 8, 9, 10, 11];
+
+    private static readonly uint FlagBitsMask = FlagBits.Aggregate(0u, (mask, bit) => mask | (1u << bit));
 
     /// <summary>Every register and flag zero, for a final state built without a machine.</summary>
     public static readonly InstructionSnapshot Zero = new(default, new uint[RegisterNames.Length]);
@@ -26,7 +29,8 @@ internal sealed record InstructionSnapshot(SegmentedAddress Address, uint[] Regi
         uint[] registers = [
             state.EAX, state.EBX, state.ECX, state.EDX, state.ESI, state.EDI, state.EBP, state.ESP,
             state.CS, state.DS, state.ES, state.SS, state.FS, state.GS,
-            .. FlagBits.Select(bit => (flags >> bit) & 1)
+            .. FlagBits.Select(bit => (flags >> bit) & 1),
+            flags & ~FlagBitsMask
         ];
         return new InstructionSnapshot(address, registers);
     }

@@ -3,6 +3,7 @@ namespace Spice86.Tests;
 using FluentAssertions;
 
 using Spice86.Core.CLI;
+using Spice86.Core.Emulator.CPU;
 using Spice86.Core.Emulator.Devices.ExternalInput;
 using Spice86.Core.Emulator.Devices.Video;
 using Spice86.Core.Emulator.Devices.Video.Registers;
@@ -549,6 +550,28 @@ public sealed class GeneratedCodeDifferentialReportTest {
         exactOtherIp.Should().NotThrow();
         exactOtherEax.Should().Throw<Exception>().WithMessage("*exact-eax*registers: EAX i=0x1 g=0x2*");
         strictOtherEax.Should().NotThrow();
+    }
+
+    /// <summary>A snapshot keeps the flags register bits outside the named flags, so a difference only
+    /// in one of them (here VM, bit 17) fails the AsmExact gate.</summary>
+    [Fact]
+    public void ExactGateComparesFlagBitsOutsideTheNamedFlags() {
+        // Arrange
+        State state = new(CpuModel.INTEL_80386);
+        SegmentedAddress address = new(0xF000, 0x10);
+        InstructionSnapshot before = InstructionSnapshot.Capture(state, address);
+        state.Flags.FlagRegister |= 1u << 17;
+        InstructionSnapshot after = InstructionSnapshot.Capture(state, address);
+
+        // Act
+        Action same = () => CheckExact("exact-same-flags", BuildState(new byte[16]) with { Cpu = before },
+            BuildState(new byte[16]) with { Cpu = before }, [], [], []);
+        Action otherVm = () => CheckExact("exact-vm", BuildState(new byte[16]) with { Cpu = before },
+            BuildState(new byte[16]) with { Cpu = after }, [], [], []);
+
+        // Assert
+        same.Should().NotThrow();
+        otherVm.Should().Throw<Exception>().WithMessage("*exact-vm*registers: FLAGS i=0x*g=0x*");
     }
 
     /// <summary>Under AsmExact a program that kept a frameless service call, a stack-space call or a
