@@ -433,6 +433,18 @@ internal static class AsmScenarioCatalog {
             AsmScenario.FromFixture("idiom_call_sites", () => AsmFixtureCatalog.Idiom("idiom_call_sites",
                 (0x600, 0x01), (0x601, 0x42), (0x602, 0x55)))
                 .WithGeneratedCodeChecks(GeneratedCodeFeatureChecks.IdiomCallSites),
+            AsmScenario.FromFixture("idiom_dead_store", () => AsmFixtureCatalog.Idiom("idiom_dead_store",
+                (0x600, 0x01), (0x601, 0x22)).WithGenerationPolicy(AsmExactPolicy))
+                .WithGeneratedCodeChecks(GeneratedCodeFeatureChecks.IdiomDeadStoreAsmExact),
+            AsmScenario.FromFixture("idiom_typed_signature", () => AsmFixtureCatalog.Idiom("idiom_typed_signature",
+                (0x600, 0x01), (0x601, 0x35), (0x602, 0x45)).WithGenerationPolicy(AsmExactPolicy))
+                .WithGeneratedCodeChecks(GeneratedCodeFeatureChecks.IdiomTypedSignatureAsmExact),
+            AsmScenario.FromFixture("idiom_stack_save_restore", () => AsmFixtureCatalog.Idiom("idiom_stack_save_restore",
+                (0x600, 0x01), (0x601, 0xDD), (0x602, 0x11)).WithGenerationPolicy(AsmExactPolicy))
+                .WithGeneratedCodeChecks(GeneratedCodeFeatureChecks.IdiomStackSaveRestoreAsmExact),
+            AsmScenario.FromFixture("idiom_call_sites", () => AsmFixtureCatalog.Idiom("idiom_call_sites",
+                (0x600, 0x01), (0x601, 0x42), (0x602, 0x55)).WithGenerationPolicy(AsmExactPolicy))
+                .WithGeneratedCodeChecks(GeneratedCodeFeatureChecks.IdiomCallSitesAsmExact),
             AsmScenario.FromFixture("idiom_contracts", () => AsmFixtureCatalog.Idiom("idiom_contracts",
                 (0x600, 0x01), (0x601, 0xDD), (0x602, 0x42)))
                 .WithGeneratedCodeChecks(GeneratedCodeFeatureChecks.IdiomContracts),
@@ -921,4 +933,8 @@ internal static class AsmScenarioCatalog {
     /// lets no stack address escape.</summary>
     private static readonly GenerationPolicy RelaxedSavedSlotsPolicy =
         new(GenerationRelaxation.SavedSlotsWrittenOnlyByPops);
+
+    /// <summary>The AsmExact level: every instruction prints from its own lift.</summary>
+    private static readonly GenerationPolicy AsmExactPolicy =
+        new(GenerationRelaxation.None, AsmFidelity.Exact);
 }

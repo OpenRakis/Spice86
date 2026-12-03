@@ -183,7 +183,7 @@ internal sealed class CSharpStatementPrinter(CSharpSourceWriter writer, CSharpEx
                 if (printAsmComments) {
                     writer.Line($"// {instructionStart.Comment}");
                 }
-                if (instructionProbes && instructionStart.Address is { } probed) {
+                if (instructionStart.PrintsProbe(instructionProbes) && instructionStart.Address is { } probed) {
                     writer.Line($"InstructionStart({expressions.SegmentVariable(probed.Segment)}, 0x{probed.Offset:X4});");
                 }
                 return;
@@ -605,7 +605,7 @@ internal sealed class CSharpStatementPrinter(CSharpSourceWriter writer, CSharpEx
         || statement is InstructionBoundaryNode boundary && boundary.Body.Statements.All(CommentLine);
 
     private bool CommentLine(IVisitableAstNode statement) =>
-        statement is CommentNode || statement is InstructionStartNode && !instructionProbes;
+        statement is CommentNode || statement is InstructionStartNode start && !start.PrintsProbe(instructionProbes);
 
     /// <summary>The condition, step and rewritten body making <paramref name="loop"/> a counted loop,
     /// or <c>null</c>: the condition compares a register local with a constant; the body's last statement

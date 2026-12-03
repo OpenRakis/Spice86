@@ -84,7 +84,7 @@ internal static class SaveRestorePairs {
     /// the prepare round consumed.</summary>
     public static SavedPairPlan Plan(IrMethod method, IrSsa ssa, IrSegmentFacts entryFacts,
         GenerationPolicy policy) {
-        if (!method.Blocks.SelectMany(block => block.Statements).Any(statement =>
+        if (!policy.RemovesSavePairs || !method.Blocks.SelectMany(block => block.Statements).Any(statement =>
                 statement.Node is StackCallNode { Operation: StackOperation.Push })) {
             return SavedPairPlan.Empty;
         }

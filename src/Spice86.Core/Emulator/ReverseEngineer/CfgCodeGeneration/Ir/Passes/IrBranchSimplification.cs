@@ -48,7 +48,7 @@ internal static class IrBranchSimplification {
     }
 
     /// <summary>The blocks reachable from a method entry through the terminator edges.</summary>
-    private static HashSet<IrBlock> ReachableBlocks(IrMethod method) {
+    internal static HashSet<IrBlock> ReachableBlocks(IrMethod method) {
         HashSet<IrBlock> reachable = [.. method.Entries.Select(entry => entry.Block)];
         Queue<IrBlock> worklist = new(reachable);
         while (worklist.Count > 0) {

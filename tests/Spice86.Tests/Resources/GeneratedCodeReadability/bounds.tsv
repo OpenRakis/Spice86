@@ -775,10 +775,14 @@ hlt.spec.hltwait	program	0	0	2	0	3	8	8	0	0	0	0	0	29	1	deviceCalls.Pit>=1
 hlt.spec.hltwait	support	0	0	0	0	0	0	0	0	0	0	0	0	7	0	-
 idiom_call_sites.spec	program	0	0	0	0	6	8	7	1	1	2	0	0	29	3	-
 idiom_call_sites.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	11	0	-
+idiom_call_sites.spec.asmexact	program	0	0	0	0	6	6	6	0	0	0	0	0	24	1	-
+idiom_call_sites.spec.asmexact	support	0	0	0	0	0	0	0	0	0	0	0	0	11	0	-
 idiom_contracts.spec	program	1	0	0	0	1	3	3	0	0	0	0	0	16	1	-
 idiom_contracts.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	8	0	-
 idiom_dead_store.spec	program	0	0	0	0	0	1	1	0	0	0	0	0	10	1	-
 idiom_dead_store.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	6	0	-
+idiom_dead_store.spec.asmexact	program	0	0	0	0	2	3	3	0	0	0	0	0	13	2	-
+idiom_dead_store.spec.asmexact	support	0	0	0	0	0	0	0	0	0	0	0	0	6	0	-
 idiom_div16_named.spec	program	0	0	0	0	1	2	0	0	0	0	0	0	7	1	-
 idiom_div16_named.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
 idiom_fail_as_untested.spec	program	0	0	0	0	0	1	1	1	2	2	0	0	17	1	-
@@ -805,6 +809,8 @@ idiom_stack_frames.spec	program	0	0	0	0	6	6	5	3	4	4	1	0	23	2	-
 idiom_stack_frames.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	7	0	-
 idiom_stack_save_restore.spec	program	0	0	0	0	1	1	1	0	0	0	0	0	13	1	-
 idiom_stack_save_restore.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
+idiom_stack_save_restore.spec.asmexact	program	0	0	0	0	5	7	7	0	0	0	0	0	17	1	-
+idiom_stack_save_restore.spec.asmexact	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
 idiom_strict_abandoned_stack_slots.spec	program	0	0	0	0	6	10	8	2	2	4	0	0	28	1	-
 idiom_strict_abandoned_stack_slots.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	9	0	-
 idiom_strict_accesses_stay_in_segment.spec	program	0	0	0	0	3	1	1	1	3	1	0	0	16	1	-
@@ -815,6 +821,8 @@ idiom_strict_unknown_memory_is_ram.spec	program	0	0	0	0	2	1	1	1	2	1	0	0	12	1	-
 idiom_strict_unknown_memory_is_ram.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	6	0	-
 idiom_typed_signature.spec	program	0	0	0	0	4	5	2	2	2	4	0	0	18	2	-
 idiom_typed_signature.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	7	0	-
+idiom_typed_signature.spec.asmexact	program	0	0	0	0	6	5	5	0	0	0	0	0	15	1	-
+idiom_typed_signature.spec.asmexact	support	0	0	0	0	0	0	0	0	0	0	0	0	7	0	-
 idiom_wide_values.spec	program	0	0	0	0	2	2	2	0	0	0	0	0	13	1	-
 idiom_wide_values.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
 if_conversion.spec	program	0	0	0	0	24	22	18	24	37	54	2	0	124	13	-

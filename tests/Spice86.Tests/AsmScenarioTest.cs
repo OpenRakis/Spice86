@@ -26,4 +26,14 @@ public sealed class AsmScenarioTest {
         new GeneratedCodeMachineTestRunner().TestGeneratedCode(
             scenarioCase.DiscoveryScenario, scenarioCase.ExecutionScenarios);
     }
+
+    /// <summary>Generates one case at the AsmExact level with instruction probes and runs every
+    /// execution against its oracle, the AsmExact final-state gate and the interpreter's state before
+    /// every instruction.</summary>
+    /// <param name="generatedSourceKey">Generated-source key of the case to run.</param>
+    [Theory]
+    [MemberData(nameof(CaseKeys))]
+    public void AsmExactCatalogueCase(string generatedSourceKey) {
+        GeneratedCodeMachineTestRunner.AssertExactLockstep(GeneratedScenarioCatalog.Case(generatedSourceKey));
+    }
 }

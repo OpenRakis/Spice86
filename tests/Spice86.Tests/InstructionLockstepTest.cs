@@ -20,7 +20,7 @@ public sealed class InstructionLockstepTest {
     public void StrictOutputWithoutRewritesMatchesTheInterpreterAtEveryInstruction(string key) {
         // Act
         IReadOnlyList<(string Variant, string? Failure, int Compared)> results =
-            GeneratedCodeMachineTestRunner.RunLockstep(GeneratedScenarioCatalog.Case(key), GenerationPolicy.Strict);
+            GeneratedCodeMachineTestRunner.RunLockstep(GeneratedScenarioCatalog.Case(key), AsmFidelity.Optimized);
 
         // Assert
         results.Should().AllSatisfy(result => {
@@ -38,7 +38,7 @@ public sealed class InstructionLockstepTest {
     public void StrictOutputWithRewritesFailsAtTheFirstDifferentInstruction(string key, string expected) {
         // Act
         IReadOnlyList<(string Variant, string? Failure, int Compared)> results =
-            GeneratedCodeMachineTestRunner.RunLockstep(GeneratedScenarioCatalog.Case(key), GenerationPolicy.Strict);
+            GeneratedCodeMachineTestRunner.RunLockstep(GeneratedScenarioCatalog.Case(key), AsmFidelity.Optimized);
 
         // Assert
         results.Select(result => result.Failure).Should().Equal(expected);

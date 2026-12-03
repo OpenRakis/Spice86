@@ -245,12 +245,53 @@ internal sealed class GeneratedCodeMachineTestRunner {
         }
     }
 
-    /// <summary>Runs one catalogue case discovered fresh through <see cref="RunLockstep(CfgPartitionedProgram, AsmRunSettings, IReadOnlyList{AsmScenario}, GenerationPolicy)"/>.</summary>
+    /// <summary>Runs one catalogue case discovered fresh through <see cref="RunLockstep(CfgPartitionedProgram, AsmRunSettings, IReadOnlyList{AsmScenario}, GenerationPolicy)"/>,
+    /// under the case's own relaxations and <paramref name="fidelity"/>.</summary>
     public static IReadOnlyList<(string Variant, string? Failure, int Compared)> RunLockstep(
-        GeneratedScenarioCase scenarioCase, GenerationPolicy policy) {
+        GeneratedScenarioCase scenarioCase, AsmFidelity fidelity) {
         using AsmRunScope discovery = scenarioCase.DiscoveryScenario.Prepare();
         (CfgPartitionedProgram program, _) = GenerateProgram(discovery);
-        return RunLockstep(program, discovery.Fixture.Settings, scenarioCase.ExecutionScenarios, policy);
+        return RunLockstep(program, discovery.Fixture.Settings, scenarioCase.ExecutionScenarios,
+            discovery.Fixture.Settings.GenerationPolicy with { Fidelity = fidelity });
+    }
+
+    /// <summary>
+    /// Cases whose program reads a device status bit that depends on emulated time (the PIT read-back
+    /// output bit, the OPL timer flags) into a register. Generated code advances the cycle count once per
+    /// event check and the interpreter once per instruction, so the bit differs between the two runs at
+    /// the read; the oracles do not observe it. Their lockstep result is not asserted.
+    /// </summary>
+    private static readonly HashSet<string> TimeDependentStatusReads = new(StringComparer.Ordinal) {
+        "device_operations.opl3.spec",
+        "opl_write_delay.a20.ivt.opl3.spec"
+    };
+
+    /// <summary>
+    /// The whole-catalogue AsmExact step of a case: the lockstep check under the case's relaxations
+    /// and <see cref="AsmFidelity.Exact"/>, which also checks both oracles and the stronger final-state
+    /// gate. A timing-dependent execution takes its hardware interrupts at different points in the two
+    /// runs, so only its lockstep result is not asserted. A case under
+    /// <see cref="GenerationRelaxation.AbandonedStackSlotsUnobserved"/> is skipped: that relaxation
+    /// leaves stack bytes unwritten, which the level does not allow.
+    /// </summary>
+    public static void AssertExactLockstep(GeneratedScenarioCase scenarioCase) {
+        bool readsTimeDependentStatus = TimeDependentStatusReads.Contains(scenarioCase.GeneratedSourceKey);
+        using AsmRunScope discovery = scenarioCase.DiscoveryScenario.Prepare();
+        GenerationPolicy casePolicy = discovery.Fixture.Settings.GenerationPolicy;
+        if (casePolicy.AssumeAbandonedStackSlotsUnobserved) {
+            return;
+        }
+        (CfgPartitionedProgram program, _) = GenerateProgram(discovery);
+        IReadOnlyList<(string Variant, string? Failure, int Compared)> results = RunLockstep(program,
+            discovery.Fixture.Settings, scenarioCase.ExecutionScenarios,
+            casePolicy with { Fidelity = AsmFidelity.Exact });
+        for (int i = 0; i < results.Count; i++) {
+            if (scenarioCase.ExecutionScenarios[i].TimingDependentReason is null && !readsTimeDependentStatus) {
+                results[i].Failure.Should().BeNull(
+                    "AsmExact code must leave the interpreter's state before every instruction of {0} {1}",
+                    scenarioCase.GeneratedSourceKey, results[i].Variant);
+            }
+        }
     }
 
     /// <summary>
@@ -270,6 +311,7 @@ internal sealed class GeneratedCodeMachineTestRunner {
         GeneratedOverrideCompiler compiler = new();
         using CompiledGeneratedOverride compiled = compiler.CompileSupplier(compiler.Compile(generated));
         string goldenKey = GoldenKey(discoverySettings with { GenerationPolicy = policy });
+        WriteGeneratedSource(goldenKey + ".probes", generated);
         List<string> printedAddresses = [.. generated.Manifest.AddressMap.Select(entry => entry.Address)];
         List<(string Variant, string? Failure, int Compared)> results = [];
         foreach (AsmScenario execution in executions) {

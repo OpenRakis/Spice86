@@ -205,10 +205,21 @@ internal static class IrPassPipeline {
         if (last == IrPass.InstructionIdioms) {
             return Finish();
         }
+        if (!policy.CombinesInstructions) {
+            // No pass that combines instructions runs. The lifter ends a block at an untested int and
+            // nothing reaches the next instruction's block, so it is removed here; the branch
+            // simplification pass that removes it otherwise does not run.
+            HashSet<IrBlock> reachable = IrBranchSimplification.ReachableBlocks(method);
+            method.Blocks.RemoveAll(block => !reachable.Contains(block));
+        }
         IrSsa ssa1 = timer.Measure("ssa build 1", () => BuildSsa(method));
         ssa = ssa1;
         editor = new IrEditor(ssa1, timer);
         previousStep = "ssa build 1";
+        if (!policy.CombinesInstructions) {
+            RebuildWebs();
+            return Finish();
+        }
         Pass(IrPass.FlagPropagation.ToString(), () => IrFlagPropagation.Apply(method, editor));
         if (last == IrPass.FlagPropagation) {
             return Finish();

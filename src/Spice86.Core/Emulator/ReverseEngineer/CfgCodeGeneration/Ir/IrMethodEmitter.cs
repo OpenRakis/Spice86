@@ -153,9 +153,13 @@ internal sealed class IrMethodEmitter(
     }
 
     /// <summary>The frame slot plan of <paramref name="irMethod"/> when it accesses SS through a
-    /// register term: the frame analysis runs only then (every other method has nothing to prove).
+    /// register term and the policy combines instructions: the frame analysis runs only then (every
+    /// other method has nothing to prove).
     /// </summary>
     private FrameSlotPlan? BuildFramePlan(IrMethod irMethod, IrSsa ssa, MethodPlan method) {
+        if (!context.Policy.CombinesInstructions) {
+            return null;
+        }
         bool stackAccess = irMethod.Blocks.SelectMany(block => block.Statements).Any(statement =>
             IrAstChildren.Descendants(statement.Node).OfType<SegmentedPointerNode>()
                 .Any(pointer => pointer.Segment is SegmentRegisterNode {
@@ -222,7 +226,9 @@ internal sealed class IrMethodEmitter(
                 parameterReads = analysis.TypedSignatures.BuildParameterReads(prepared.IrMethod,
                     ssa, signature);
             }
-            body = StackRuns.Apply(body);
+            if (context.Policy.CombinesInstructions) {
+                body = StackRuns.Apply(body);
+            }
             return new AnalyzedMethod(prepared, signature, parameterReads, registerLocals, body,
                 removedSaves, ssa);
         });

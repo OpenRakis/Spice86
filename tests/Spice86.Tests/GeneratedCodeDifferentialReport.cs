@@ -497,10 +497,18 @@ internal static class GeneratedCodeDifferentialReport {
         return null;
     }
 
+    private static string ReportPath => Path.Join(AppContext.BaseDirectory, "generated-code", "differential.txt");
+
+    /// <summary>The report written so far, read under the lock the parallel writers take.</summary>
+    internal static string ReadReport() {
+        lock (ReportFileLock) {
+            return File.ReadAllText(ReportPath);
+        }
+    }
+
     private static void AppendLine(string line) {
-        string outputDirectory = Path.Join(AppContext.BaseDirectory, "generated-code");
-        Directory.CreateDirectory(outputDirectory);
-        string reportPath = Path.Join(outputDirectory, "differential.txt");
+        string reportPath = ReportPath;
+        Directory.CreateDirectory(Path.Join(AppContext.BaseDirectory, "generated-code"));
         lock (ReportFileLock) {
             if (!_reportFileInitialized) {
                 File.Delete(reportPath);

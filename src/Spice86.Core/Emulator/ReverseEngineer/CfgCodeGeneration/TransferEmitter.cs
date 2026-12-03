@@ -54,24 +54,30 @@ internal sealed class TransferEmitter(CfgGeneratorContext context) {
     }
 
     /// <summary>
-    /// The transfer along <paramref name="edge"/>: a <c>goto</c> inside the method, preceded by a CS
-    /// assignment when the edge crosses a segment inside one generated method, a partition return, or a cyclic-flow
-    /// bounce. CPU fault edges never come here: <see cref="CpuFaultWrapper"/> lowers them through <see cref="FaultHandler"/>.
+    /// The transfer along <paramref name="edge"/>: a <c>goto</c> inside the method, a partition return, or a
+    /// cyclic-flow bounce. A <c>goto</c> that crosses a segment is preceded by a CS assignment; a flow into
+    /// another method is too when the policy asks for it. CPU fault edges never come here: <see cref="CpuFaultWrapper"/> lowers them through <see cref="FaultHandler"/>.
     /// </summary>
     /// <param name="edge">The CFG edge to transfer along.</param>
     /// <param name="allowCallOutContinuation">Whether a call-out edge may be lowered as a partition return (a call continuation).</param>
     public IVisitableAstNode Emit(ResolvedCfgEdge edge, bool allowCallOutContinuation = false) {
+        IVisitableAstNode transfer = EmitWithoutCs(edge, allowCallOutContinuation);
+        bool insideMethod = transfer is GotoNode;
+        if (edge.Source.Address.Segment == edge.Target.Address.Segment
+            || !insideMethod && !context.Policy.SetsCsOnFlowToOtherMethod) {
+            return transfer;
+        }
+        BinaryOperationNode setCs = new(DataType.UINT16,
+            new SegmentRegisterNode((int)SegmentRegisterIndex.CsIndex), BinaryOperation.ASSIGN,
+            new SegmentVariableNode(edge.Target.Address.Segment));
+        return Sequence(setCs, transfer);
+    }
+
+    private IVisitableAstNode EmitWithoutCs(ResolvedCfgEdge edge, bool allowCallOutContinuation) {
         CfgCodePartition sourcePartition = context.GetPartition(edge.Source);
         CfgCodePartition targetPartition = context.GetPartition(edge.Target);
         if (ReferenceEquals(sourcePartition, targetPartition)) {
-            GotoNode jump = new(new CfgNodeGotoTarget(edge.Target));
-            if (edge.Source.Address.Segment != edge.Target.Address.Segment) {
-                BinaryOperationNode setCs = new(DataType.UINT16,
-                    new SegmentRegisterNode((int)SegmentRegisterIndex.CsIndex), BinaryOperation.ASSIGN,
-                    new SegmentVariableNode(edge.Target.Address.Segment));
-                return Sequence(setCs, jump);
-            }
-            return jump;
+            return new GotoNode(new CfgNodeGotoTarget(edge.Target));
         }
 
         CfgCodePartitionTransfer? transfer = context.FindTransfer(edge);

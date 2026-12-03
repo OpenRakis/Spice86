@@ -10,6 +10,15 @@ internal sealed record InstructionStartNode(string Comment) : IVisitableAstNode 
     /// when the comment is not printed. Test-built nodes may leave it unset.</summary>
     public SegmentedAddress? Address { get; init; }
 
+    /// <summary>Whether this start belongs to the selector that chooses among the variants of a
+    /// self-modified instruction. The chosen variant has its own start at the same address, so the
+    /// selector's start prints no instruction probe.</summary>
+    public bool ChoosesVariant { get; init; }
+
+    /// <summary>Whether the start prints an instruction probe, which runs code, when probes are on;
+    /// otherwise it prints a comment only.</summary>
+    public bool PrintsProbe(bool instructionProbes) => instructionProbes && !ChoosesVariant && Address is not null;
+
     /// <inheritdoc />
     public T Accept<T>(IAstVisitor<T> astVisitor) => CodeGenerationNode.RequireVisitor(astVisitor, this).VisitInstructionStartNode(this);
 }

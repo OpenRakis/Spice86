@@ -425,8 +425,7 @@ public sealed class GeneratedCodeDifferentialReportTest {
         AsmScenario timingDependent = AsmScenarioCatalog.All.First(
             scenario => scenario.Identity == "externalint");
         new GeneratedCodeMachineTestRunner().TestGeneratedCode(timingDependent);
-        string report = File.ReadAllText(Path.Join(AppContext.BaseDirectory,
-            "generated-code", "differential.txt"));
+        string report = GeneratedCodeDifferentialReport.ReadReport();
         report.Should().Contain(
             $"externalint.spec | timing-dependent | {timingDependent.TimingDependentReason}");
     }

@@ -76,7 +76,7 @@ internal static class ConditionCombiner {
         && boundary.Body.Statements.All(inner => CommentLike(inner, probes));
 
     private static bool CommentLike(IVisitableAstNode statement, bool probes) =>
-        statement is CommentNode || statement is InstructionStartNode && !probes;
+        statement is CommentNode || statement is InstructionStartNode start && !start.PrintsProbe(probes);
 
     /// <summary>An <see cref="IfElseNode"/> with an empty false arm, or <c>null</c>.</summary>
     private static IfElseNode? BareIf(IVisitableAstNode statement) =>

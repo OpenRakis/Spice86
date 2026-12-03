@@ -36,9 +36,6 @@ internal sealed record GenerationPolicy(GenerationRelaxation Relaxations,
     /// <summary>Strict mode: every fact must be proved.</summary>
     public static readonly GenerationPolicy Strict = new(GenerationRelaxation.None);
 
-    /// <summary>Whether an <c>int</c> to a built-in service may print as a typed service call.</summary>
-    public bool TypesServiceCalls => Fidelity == AsmFidelity.Optimized;
-
     /// <summary>Whether the computed calling conventions drive the code: the second preparation
     /// round, typed signatures and stack arguments.</summary>
     public bool UsesConventions => Fidelity == AsmFidelity.Optimized;
@@ -49,8 +46,12 @@ internal sealed record GenerationPolicy(GenerationRelaxation Relaxations,
     /// <summary>Whether a register web may print as a C# local.</summary>
     public bool PromotesRegisterLocals => Fidelity != AsmFidelity.Exact;
 
+    /// <summary>Whether a flow into a method of another segment assigns CS before it. The optimized
+    /// level does not: the method it enters runs with the caller's CS until its own far transfer.</summary>
+    public bool SetsCsOnFlowToOtherMethod => Fidelity == AsmFidelity.Exact;
+
     /// <summary>Whether statements of several instructions may combine or disappear: the IR passes
-    /// past the per-instruction ones, stack runs, frame slots, direction steps and proved segment
+    /// past the per-instruction ones (typed service calls and device operations among them), stack runs, frame slots, direction steps and proved segment
     /// values in global names.</summary>
     public bool CombinesInstructions => Fidelity != AsmFidelity.Exact;
 
