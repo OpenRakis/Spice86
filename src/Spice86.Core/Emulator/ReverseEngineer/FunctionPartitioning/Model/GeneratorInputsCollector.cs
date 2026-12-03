@@ -26,12 +26,13 @@ internal sealed class GeneratorInputsCollector {
     private readonly IMemory _memory;
     private readonly IOPortDispatcher _ioPortDispatcher;
     private readonly ushort _programEntryPointSegment;
+    private readonly bool _supportsProtectedMode;
 
     public GeneratorInputsCollector(InstalledInterruptHandlers installedInterruptHandlers,
         InterruptVectorTable interruptVectorTable, CallbackHandler callbackHandler,
         LoadedImageRegistry loadedImageRegistry, RecordedRunFacts recordedRunFacts,
         ChangedMemoryMap changedMemoryMap, IMemory memory, IOPortDispatcher ioPortDispatcher,
-        ushort programEntryPointSegment) {
+        ushort programEntryPointSegment, bool supportsProtectedMode) {
         _installedInterruptHandlers = installedInterruptHandlers;
         _interruptVectorTable = interruptVectorTable;
         _callbackHandler = callbackHandler;
@@ -41,6 +42,7 @@ internal sealed class GeneratorInputsCollector {
         _memory = memory;
         _ioPortDispatcher = ioPortDispatcher;
         _programEntryPointSegment = programEntryPointSegment;
+        _supportsProtectedMode = supportsProtectedMode;
     }
 
     /// <summary>Reads every machine input a snapshot partitioning needs.</summary>
@@ -53,5 +55,5 @@ internal sealed class GeneratorInputsCollector {
         _memory.ReadRam(),
         _ioPortDispatcher.RegisteredHandlers.ToDictionary(
             pair => (ushort)pair.Key, pair => pair.Value.GetType()),
-        _loadedImageRegistry.ProgramEntryPoint);
+        _loadedImageRegistry.ProgramEntryPoint, _supportsProtectedMode);
 }

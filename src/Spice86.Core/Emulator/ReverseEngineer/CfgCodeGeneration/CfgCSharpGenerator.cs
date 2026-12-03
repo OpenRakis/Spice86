@@ -395,7 +395,7 @@ internal sealed class CfgCSharpGenerator {
         GlobalAccessClassification classification) {
         List<DataSymbolLabel> labels = [];
         HashSet<(string Name, SegmentedAddress Address)> seen = [];
-        foreach (GlobalAccessClassification.GlobalClassInfo classInfo in classification.Classes) {
+        foreach (GlobalAccessClassification.GlobalClassInfo classInfo in classification.LocationClasses) {
             if (classInfo.SegmentValue is not { } segment) {
                 continue;
             }
@@ -629,6 +629,9 @@ internal sealed class CfgCSharpGenerator {
             foreach (SpeculativeGuardNode node in SpeculativeRuns(preparedMethod.Body)) {
                 runs.TryAdd((node.Address, string.Join(",", node.SignatureFields)), node.SignatureFields);
             }
+        }
+        if (runs.Count == 0) {
+            return [];
         }
         List<KeyValuePair<(SegmentedAddress, string), IReadOnlyList<string>>> ordered = runs
             .OrderBy(entry => entry.Key.Item1.Linear)

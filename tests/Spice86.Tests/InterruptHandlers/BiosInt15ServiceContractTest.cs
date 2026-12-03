@@ -94,6 +94,21 @@ public class BiosInt15ServiceContractTest {
         });
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(true)]
+    public void ExtendedMemorySizeDoesNotExposeXmsMemory(bool? xms) {
+        ServiceContractHarness.RunOnceThroughStub(new ServiceContractCase {
+            Vector = 0x15,
+            SelectorValue = 0x88,
+            NeedsXms = xms,
+            Setup = machine => machine.Spice86.Machine.Memory.A20Gate.IsEnabled = false
+        }, state => {
+            state.AX.Should().Be(0);
+            state.CarryFlag.Should().BeFalse();
+        });
+    }
+
     private static void WriteDescriptor(ServiceContractMachine machine, uint address,
         uint baseAddress, ushort limit) {
         machine.Spice86.Machine.Memory.UInt16[address] = limit;

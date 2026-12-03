@@ -11,7 +11,9 @@ using Spice86.Core.Emulator.OperatingSystem.Structures;
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration;
 using Spice86.Core.Emulator.VM;
 using Spice86.Core.Emulator.VM.Breakpoint;
+using Spice86.Shared.Emulator.Memory;
 using Spice86.Shared.Emulator.VM.Breakpoint;
+using Spice86.Shared.Utils;
 
 using Spice86.Tests.Dos;
 using Spice86.Tests.Utility;
@@ -87,6 +89,10 @@ internal static class AsmScenarioCatalog {
         TsrExitCode("tsr_return_code.com", 66),
         TsrExitCode("tsr_large_paragraphs.com", 0),
         TsrExitCode("tsr_interrupt_vector.com", 0),
+        TsrInt27("tsr_int27_minimum", "0", 6),
+        TsrInt27("tsr_int27_aligned", "1", 0x20),
+        TsrInt27("tsr_int27_rounded", "2", 0x21),
+        TsrInt27("tsr_int27_maximum", "3", 0x1000),
         TsrParentPspAllocation(),
         TsrBatchContinues()
     ];
@@ -148,6 +154,15 @@ internal static class AsmScenarioCatalog {
             ?? throw new InvalidOperationException($"No DOS scenario with identity '{identity}'.");
     }
 
+    /// <summary>The protected-mode test386 ROM scenario. The page-table entries of its code pages are not compared
+    /// between the interpreted and generated runs.</summary>
+    /// <returns>The test386 protected-mode scenario.</returns>
+    public static AsmScenario Test386ProtectedMode() {
+        return AsmScenario.FromFixture("test386_pmode", AsmFixtureCatalog.Test386ProtectedMode)
+            .WithUncomparedRam(0x023C8, 0x28,
+                "page table 0 entries of the ROM code pages: the interpreter sets their Accessed bit on instruction fetch, generated code does not fetch");
+    }
+
     /// <summary>A simple CPU fixture: the bin run and its recorded memory dump checked as the oracle.</summary>
     /// <param name="binName">Bin name under Resources/cpuTests.</param>
     /// <returns>The scenario for that bin.</returns>
@@ -182,6 +197,30 @@ internal static class AsmScenarioCatalog {
                     $"{programName} leaves its exit code in DOS's SDA");
             });
         }, [$"DosTsrTests/{programName}"]);
+    }
+
+    private static AsmScenario TsrInt27(string identity, string argument, ushort expectedParagraphs) {
+        return new AsmScenario(identity, scope => {
+            string directory = scope.CreateWorkingDirectory(identity);
+            string target = CopyResourceFile("DosTsrTests", "tsr_int27.com", directory);
+            AsmRunSettings settings = new() {
+                BinName = target,
+                ScenarioName = identity,
+                ExeArgs = argument,
+                MaxCycles = 200000L,
+                InstallInterruptVectors = true,
+                EnableA20Gate = true
+            };
+            return new AsmFixture(settings, [], result => {
+                SegmentedAddress entry = result.Observations.Get<SegmentedAddress>(AsmRunScope.EntryPointObservation);
+                ushort psp = entry.Segment;
+                DosMemoryControlBlock block = new(result.Memory, MemoryUtils.ToPhysicalAddress((ushort)(psp - 1), 0));
+                block.Size.Should().Be(expectedParagraphs);
+                block.PspSegment.Should().Be(psp);
+                result.Memory.UInt16[DosSwappableDataArea.BaseSegment, DosSwappableDataArea.ReturnCodeOffset]
+                    .Should().Be(0x0300);
+            });
+        }, ["DosTsrTests/tsr_int27.com"]) { PrimaryResourceFileName = "tsr_int27.com" };
     }
 
     /// <summary>
@@ -681,6 +720,18 @@ internal static class AsmScenarioCatalog {
             // jump at resetVector should align with the CPU reset address 0xfffffff0, which will
             // transfer control to f000:0045. All memory accesses remain within the first 1MB.
             AsmScenario.FromFixture("test386", AsmFixtureCatalog.Test386),
+            AsmScenario.FromFixture("protectedmode_entry", AsmFixtureCatalog.ProtectedModeEntry),
+            AsmScenario.FromFixture("protectedmode_unified_pool", AsmFixtureCatalog.ProtectedModeUnifiedPool),
+            AsmScenario.FromFixture("protectedmode_instructions", AsmFixtureCatalog.ProtectedModeInstructions),
+            AsmScenario.FromFixture("protectedmode_privilege", AsmFixtureCatalog.ProtectedModePrivilege),
+            AsmScenario.FromFixture("protectedmode_idt", AsmFixtureCatalog.ProtectedModeIdt),
+            AsmScenario.FromFixture("protectedmode_far_privilege", AsmFixtureCatalog.ProtectedModeFarPrivilege),
+            AsmScenario.FromFixture("protectedmode_callgate", AsmFixtureCatalog.ProtectedModeCallGate),
+            AsmScenario.FromFixture("protectedmode_paging", AsmFixtureCatalog.ProtectedModePaging),
+            AsmScenario.FromFixture("protectedmode_taskswitch", AsmFixtureCatalog.ProtectedModeTaskSwitch),
+            AsmScenario.FromFixture("protectedmode_v86", AsmFixtureCatalog.ProtectedModeV86),
+            AsmScenario.FromFixture("protectedmode_taskgate", AsmFixtureCatalog.ProtectedModeTaskGate),
+            Test386ProtectedMode(),
             // jump1 contains conditional jumps that were always taken during discovery (e.g. `clc; ja j01`),
             // so their fallthrough (next-in-memory) edge was never observed. With speculation off, each such
             // jump must lower to an `if` that guards the unobserved fallthrough with FailAsUntested, not

@@ -60,12 +60,13 @@ internal sealed class TransferEmitter(CfgGeneratorContext context) {
     /// </summary>
     /// <param name="edge">The CFG edge to transfer along.</param>
     /// <param name="allowCallOutContinuation">Whether a call-out edge may be lowered as a partition return (a call continuation).</param>
-    public IVisitableAstNode Emit(ResolvedCfgEdge edge, bool allowCallOutContinuation = false) {
+    /// <param name="segmentLoaded">Whether the target CS has already been loaded.</param>
+    public IVisitableAstNode Emit(ResolvedCfgEdge edge, bool allowCallOutContinuation = false, bool segmentLoaded = false) {
         CfgCodePartition sourcePartition = context.GetPartition(edge.Source);
         CfgCodePartition targetPartition = context.GetPartition(edge.Target);
         if (ReferenceEquals(sourcePartition, targetPartition)) {
             GotoNode jump = new(new CfgNodeGotoTarget(edge.Target));
-            if (edge.Source.Address.Segment != edge.Target.Address.Segment) {
+            if (!segmentLoaded && edge.Source.Address.Segment != edge.Target.Address.Segment) {
                 BinaryOperationNode setCs = new(DataType.UINT16,
                     new SegmentRegisterNode((int)SegmentRegisterIndex.CsIndex), BinaryOperation.ASSIGN,
                     new SegmentVariableNode(edge.Target.Address.Segment));

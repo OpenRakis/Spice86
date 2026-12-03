@@ -218,7 +218,7 @@ public class Spice86DependencyInjection : IDisposable {
             loggerService.LogInformation("IO port dispatcher created...");
         }
 
-        Ram ram = new(A20Gate.EndOfHighMemoryArea);
+        Ram ram = new((uint)configuration.RamSizeKb * 1024);
 
         if (loggerService.IsEnabled(LogLevel.Information)) {
             loggerService.LogInformation("RAM created...");
@@ -230,7 +230,7 @@ public class Spice86DependencyInjection : IDisposable {
             loggerService.LogInformation("A20 gate created...");
         }
 
-        IMmu mmu = RealModeMmuFactory.FromCpuModel(configuration.CpuModel);
+        IMmu mmu = CpuMmuFactory.Create(configuration.CpuModel, state, ram);
 
         Memory memory = new(memoryReadWriteBreakpoints,
             ram, a20Gate,
@@ -503,7 +503,7 @@ public class Spice86DependencyInjection : IDisposable {
         CfgFunctionPartitioner cfgFunctionPartitioner = new();
         GeneratorInputsCollector generatorInputsCollector = new(installedInterruptHandlers,
             interruptVectorTable, callbackHandler, loadedImageRegistry, recordedRunFacts,
-            changedMemoryMap, memory, ioPortDispatcher, configuration.ProgramEntryPointSegment);
+            changedMemoryMap, memory, ioPortDispatcher, configuration.ProgramEntryPointSegment, state.SupportsProtectedMode);
         GeneratorInputsCollector = generatorInputsCollector;
         CfgCpuSnapshotBuilder cfgCpuSnapshotBuilder = new(cfgBlockGraphExporter, cfgFunctionPartitioner,
             functionCatalogue, generatorInputsCollector, loggerService);
@@ -703,12 +703,16 @@ public class Spice86DependencyInjection : IDisposable {
             }
 
             var mouseInt33Handler = new MouseInt33Handler(memory,
-                cfgCpu, stack, state, serviceCallEvents, loggerService, mouseDriver);
+                cfgCpu, stack, state, serviceCallEvents, loggerService, mouseDriver, mouse);
             interruptInstaller.InstallInterruptHandler(mouseInt33Handler);
 
             SegmentedAddress mouseDriverAddress =
                 assemblyRoutineInstaller.InstallAssemblyRoutine(mouseDriver, "provided_mouse_driver");
             mouseIrq12Handler.SetMouseDriverAddress(mouseDriverAddress);
+
+            // Each stub is written after the previous one. INT 27h goes last so that the stubs and
+            // callbacks above keep the addresses that generated code and recorded dumps refer to.
+            interruptInstaller.InstallInterruptHandler(dos.DosInt27Handler);
         }
 
         if (loggerService.IsEnabled(LogLevel.Information)) {

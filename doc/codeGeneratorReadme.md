@@ -14,6 +14,42 @@ of raw bytes.
 The generated code is exact about what was observed and loud about what was not: it reproduces the
 behaviour discovery saw, and throws `FailAsUntested` on any path discovery never took.
 
+The generated code targets the configured CPU model. On the 80386 it preserves privilege checks
+and accounts for task switches at interrupt and far-call boundaries, even when discovery starts
+in real mode. On real-mode-only models the generator can use the observed handler's register
+effects and combine adjacent device operations without an intervening privilege check.
+
+Three 386 fixtures illustrate why these operations count toward the program's statement budget:
+
+| Fixture | Previous limit / previous output | Current limit and output | Required operation |
+| --- | ---: | ---: | --- |
+| `protectedmode_unified_pool.a20` | 32 / 38 | 35 | Returning to real mode used to emit just `SP = 0xFFF0;` after the far transfer. The guest also reloads DS, ES and SS; `LoadSegmentRegister(3, 0xF000)` and its ES/SS counterparts refresh the hidden segment caches. |
+| `protectedmode_privilege` | 36 / 40 | 37 | `Out8(...)` and `AL = In8(...)` each need `EnsureIoPrivilege()` **before** the port operation. The CLI and STI assignments use `CheckedInterruptFlag(...)` so a fault leaves IF unchanged. |
+| `protectedmode_v86` | 54 / 57 | 56 | The old output read the keyboard port before the `try` and dispatched a fault at the following HLT. The privilege check and port read now sit inside the `try`; a fault is dispatched at the IN instruction (`F000:00EA`). |
+
+### DOS calls keep DS and ES in the registers
+
+On entry, every INT 21h service except the PSP get and set functions stores the caller's stack
+pointer in the PSP and writes DS and ES on the caller's stack, below the interrupt frame
+(`DosInt21Handler.RecordCallerStack`). Process termination reads these two words to restore the
+parent's DS and ES. They are guest memory, so the generated run must write the same values as
+the interpreted run.
+
+The generator therefore counts DS and ES as inputs of these calls
+(`DosInt21Handler.CallerStackSaveReads`). A segment load that only the DOS call reads stays a
+register assignment; it does not become a C# local:
+
+```csharp
+ES = word1;
+(AX, BX, CarryFlag) = ServiceCall(cs1, 0x0112, Dos, () => Dos.ModifyMemory(ES, 0x003E), r => CarryOnInterruptStack(r.failed));
+```
+
+Without the inputs the generator prints `blockSegment = word1;` and passes `blockSegment` to the
+service. ES then still holds its earlier value when the entry save runs, and the saved word
+differs from the interpreted run. The `tsr22h` and `umb_alloc_strategy` scenarios fail on that
+word. These register assignments count toward the register read and write bounds of the DOS
+fixtures in `bounds.tsv`.
+
 ## Non-goals
 
 Generated C# is not expected to trigger emulator or debugger breakpoints. Matching the

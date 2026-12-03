@@ -78,7 +78,7 @@ public class CpuTestJsonTest {
         Assert.Equal(200u, test.Initial.Registers.EBP);
         Assert.Equal(300u, test.Initial.Registers.ESI);
         Assert.Equal(400u, test.Initial.Registers.EDI);
-        Assert.Equal(500, test.Initial.Registers.EIP);
+        Assert.Equal(500u, test.Initial.Registers.EIP);
         Assert.Equal(514u, test.Initial.Registers.EFlags);
     }
 
@@ -114,7 +114,7 @@ public class CpuTestJsonTest {
         Assert.Equal(2882400000u, test.Initial.Registers.EBX);
         Assert.Equal(4294967295u, test.Initial.Registers.ECX);
         Assert.Equal(0u, test.Initial.Registers.EDX);
-        Assert.Equal(256, test.Initial.Registers.EIP);
+        Assert.Equal(256u, test.Initial.Registers.EIP);
     }
 
     [Fact]
@@ -180,7 +180,7 @@ public class CpuTestJsonTest {
         // Check that explicitly set registers have their new values
         Assert.Equal(999u, test.Final.Registers.EAX);
         Assert.Equal(4096, test.Final.Registers.CS);
-        Assert.Equal(256, test.Final.Registers.EIP);
+        Assert.Equal(256u, test.Final.Registers.EIP);
         // Check that unset registers were copied from initial
         Assert.Equal(200u, test.Final.Registers.EBX);
         Assert.Equal(300u, test.Final.Registers.ECX);
@@ -250,7 +250,7 @@ public class CpuTestJsonTest {
 
         // Fields that were set should keep their values
         Assert.Equal(999u, test.Final.Registers.EAX);
-        Assert.Equal(512, test.Final.Registers.EIP);
+        Assert.Equal(512u, test.Final.Registers.EIP);
 
         // Fields that weren't set should be copied from initial
         Assert.Equal(200u, test.Final.Registers.EBX);
@@ -299,6 +299,6 @@ public class CpuTestJsonTest {
         Assert.NotNull(test);
         Assert.Equal("test with queue", test.Name);
         // Queue should be ignored, not cause errors
-        Assert.Equal(1, test.Final.Registers.EIP);
+        Assert.Equal(1u, test.Final.Registers.EIP);
     }
 }

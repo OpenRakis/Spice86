@@ -513,9 +513,9 @@ cmpneg.spec	program	0	0	0	0	0	5	5	0	0	0	0	0	84	1	-
 cmpneg.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
 commit_file_buffers.a20.ivt.spec	program	0	0	0	1	15	16	14	3	20	21	7	0	78	5	StringServiceCalls>=1 serviceCalls.Dos>=13
 commit_file_buffers.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	137	1	-
-compiled_compiler_idioms.ivt.spec	program	1	0	0	0	2062	1269	793	242	762	547	94	0	3658	222	serviceCalls.Dos>=7
+compiled_compiler_idioms.ivt.spec	program	1	0	0	0	2080	1289	798	242	762	547	94	0	3663	222	serviceCalls.Dos>=7
 compiled_compiler_idioms.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	297	1	-
-compiled_compiler_idioms.ivt.spec.sav	program	1	0	0	0	2033	1238	794	243	765	549	96	0	3656	222	serviceCalls.Dos>=7
+compiled_compiler_idioms.ivt.spec.sav	program	1	0	0	0	2051	1258	799	243	765	549	96	0	3661	222	serviceCalls.Dos>=7
 compiled_compiler_idioms.ivt.spec.sav	support	0	0	0	0	9	0	0	5	10	6	0	0	297	1	-
 console_ah01_read_key.ivt.spec	program	1	0	0	0	2	6	6	0	0	0	0	0	16	2	serviceCalls.Dos>=1
 console_ah01_read_key.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	137	1	-
@@ -687,7 +687,7 @@ divfaultloop.spec	program	0	0	0	0	8	7	5	3	4	4	0	0	34	3	-
 divfaultloop.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
 dos_entry_hook_function.a20.ivt.spec	program	2	0	0	0	2	8	5	2	3	3	1	0	30	2	serviceCalls.Dos>=3
 dos_entry_hook_function.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	145	1	-
-dos_exec_modes_and_overlays.ivt.xms.ems.spec	program	2	0	0	0	81	94	67	5	12	10	2	0	269	5	serviceCalls.Dos>=10 serviceCalls.Video>=3
+dos_exec_modes_and_overlays.ivt.xms.ems.spec	program	2	0	0	0	83	96	67	5	12	10	2	0	269	5	serviceCalls.Dos>=10 serviceCalls.Video>=3
 dos_exec_modes_and_overlays.ivt.xms.ems.spec	support	0	0	0	0	13	0	0	5	10	6	0	0	177	3	-
 dos_fcb_child.ivt.xms.ems.spec	program	0	0	0	1	44	60	51	0	0	0	0	0	101	3	serviceCalls.Dos>=12 serviceCalls.Video>=2
 dos_fcb_child.ivt.xms.ems.spec	support	0	0	0	0	13	0	0	5	10	6	0	0	165	2	-
@@ -701,7 +701,7 @@ ems_allocate_zero_pages.ivt.ems.spec	program	0	0	0	1	2	3	1	1	1	3	0	0	12	0	servic
 ems_allocate_zero_pages.ivt.ems.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	114	1	-
 ems_deallocate_pages.ivt.ems.spec	program	0	0	0	1	1	3	3	3	6	8	2	0	20	0	serviceCalls.Ems>=2
 ems_deallocate_pages.ivt.ems.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	114	1	-
-ems_detection_device_name.ivt.ems.spec	program	0	0	0	1	3	3	1	3	3	7	0	0	19	1	StringServiceCalls>=1 serviceCalls.Dos>=2
+ems_detection_device_name.ivt.ems.spec	program	0	0	0	1	4	4	2	2	2	6	0	0	18	1	StringServiceCalls>=1 serviceCalls.Dos>=2
 ems_detection_device_name.ivt.ems.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	136	1	-
 ems_detection_interrupt_vector.ivt.ems.spec	program	0	0	0	1	1	2	2	1	1	3	0	0	12	0	serviceCalls.Ems>=1
 ems_detection_interrupt_vector.ivt.ems.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	114	0	-
@@ -943,6 +943,28 @@ program_arguments_access_argv.a20.ivt.spec	program	0	0	0	1	14	11	9	3	7	7	3	0	53	
 program_arguments_access_argv.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	146	1	-
 program_arguments_print_argv0.a20.ivt.spec	program	1	0	0	1	12	15	14	3	7	7	3	0	54	2	serviceCalls.Dos>=1
 program_arguments_print_argv0.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	146	1	-
+protectedmode_callgate	program	0	0	0	0	6	11	11	0	0	0	0	0	80	1	-
+protectedmode_callgate	support	0	0	0	0	0	0	0	0	0	0	0	0	11	0	-
+protectedmode_entry	program	0	0	0	0	5	8	8	0	0	0	0	0	35	1	-
+protectedmode_entry	support	0	0	0	0	0	0	0	0	0	0	0	0	6	0	-
+protectedmode_far_privilege	program	0	0	0	0	4	5	5	1	1	1	0	0	46	1	-
+protectedmode_far_privilege	support	0	0	0	0	0	0	0	0	0	0	0	0	8	0	-
+protectedmode_idt	program	1	0	0	0	6	8	8	0	0	0	0	0	44	1	-
+protectedmode_idt	support	0	0	0	0	0	0	0	0	0	0	0	0	8	0	-
+protectedmode_instructions	program	0	0	0	0	14	17	17	0	0	0	0	0	99	3	-
+protectedmode_instructions	support	0	0	0	0	0	0	0	0	0	0	0	0	6	0	-
+protectedmode_paging	program	0	0	0	0	6	8	8	1	1	1	0	0	52	1	-
+protectedmode_paging	support	0	0	0	0	0	0	0	0	0	0	0	0	8	0	-
+protectedmode_privilege	program	0	0	0	2	5	10	10	0	0	0	0	0	37	1	-
+protectedmode_privilege	support	0	0	0	0	0	0	0	0	0	0	0	0	6	0	-
+protectedmode_taskgate	program	1	0	0	0	5	6	6	0	0	0	0	0	45	1	-
+protectedmode_taskgate	support	0	0	0	0	0	0	0	0	0	0	0	0	8	0	-
+protectedmode_taskswitch	program	0	0	0	0	4	7	7	0	0	0	0	0	39	1	-
+protectedmode_taskswitch	support	0	0	0	0	0	0	0	0	0	0	0	0	8	0	-
+protectedmode_unified_pool.a20	program	0	0	0	0	6	9	9	0	0	0	0	0	35	1	-
+protectedmode_unified_pool.a20	support	0	0	0	0	0	0	0	0	0	0	0	0	6	0	-
+protectedmode_v86	program	0	0	1	0	5	8	8	1	1	1	0	0	56	1	-
+protectedmode_v86	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
 psp_parent_command_com.a20.ivt.spec	program	0	0	0	1	0	3	3	3	5	8	2	0	25	2	serviceCalls.Dos>=1
 psp_parent_command_com.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	137	1	-
 psp_switch_frame_reuse.a20.ivt.spec	program	4	0	0	1	16	44	41	5	9	9	0	0	121	10	serviceCalls.Dos>=5
@@ -953,17 +975,17 @@ read_cd_image_file.a20.ivt.spec	program	0	0	0	1	8	9	6	9	17	19	0	0	64	3	StringSer
 read_cd_image_file.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	137	1	-
 read_floppy_image_file.a20.ivt.spec	program	0	0	0	1	8	9	6	5	9	11	0	0	44	3	StringServiceCalls>=1 serviceCalls.Dos>=3
 read_floppy_image_file.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	137	1	-
-realloc_test_pad0.ivt.spec	program	0	0	0	0	3	13	11	2	4	2	2	0	32	2	serviceCalls.Dos>=2
+realloc_test_pad0.ivt.spec	program	0	0	0	0	4	14	12	1	3	1	3	0	31	2	serviceCalls.Dos>=2
 realloc_test_pad0.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	137	1	-
-realloc_test_pad1.ivt.spec	program	0	0	0	0	3	13	11	2	4	2	2	0	32	3	serviceCalls.Dos>=2
+realloc_test_pad1.ivt.spec	program	0	0	0	0	4	14	12	1	3	1	3	0	31	3	serviceCalls.Dos>=2
 realloc_test_pad1.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	137	1	-
-realloc_test_pad12.ivt.spec	program	0	0	0	0	3	13	11	2	4	2	2	0	32	3	serviceCalls.Dos>=2
+realloc_test_pad12.ivt.spec	program	0	0	0	0	4	14	12	1	3	1	3	0	31	3	serviceCalls.Dos>=2
 realloc_test_pad12.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	137	1	-
-realloc_test_pad13.ivt.spec	program	0	0	0	0	3	13	11	2	4	2	2	0	32	3	serviceCalls.Dos>=2
+realloc_test_pad13.ivt.spec	program	0	0	0	0	4	14	12	1	3	1	3	0	31	3	serviceCalls.Dos>=2
 realloc_test_pad13.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	137	1	-
-realloc_test_pad15.ivt.spec	program	0	0	0	0	3	13	11	2	4	2	2	0	32	3	serviceCalls.Dos>=2
+realloc_test_pad15.ivt.spec	program	0	0	0	0	4	14	12	1	3	1	3	0	31	3	serviceCalls.Dos>=2
 realloc_test_pad15.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	137	1	-
-realloc_test_pad16.ivt.spec	program	0	0	0	0	3	13	11	2	4	2	2	0	32	3	serviceCalls.Dos>=2
+realloc_test_pad16.ivt.spec	program	0	0	0	0	4	14	12	1	3	1	3	0	31	3	serviceCalls.Dos>=2
 realloc_test_pad16.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	137	1	-
 redirectedreturn.spec	program	0	2	0	0	11	6	6	5	8	6	2	0	54	2	-
 redirectedreturn.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	16	0	-
@@ -1099,10 +1121,20 @@ terminate_after_create_child_psp_restores_parent_stack.a20.ivt.spec	program	1	1	
 terminate_after_create_child_psp_restores_parent_stack.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	140	1	-
 test386.failport.spec	program	0	0	0	8	777	567	418	63	115	100	11	0	1787	16	AluCalls<=217 CheckExternalEvents<=18 GotoStatements<=9 RawMemoryAccesses<=74 StatusFlagReads<=137
 test386.failport.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	32	0	AluCalls<=0 CheckExternalEvents<=0 GotoStatements<=0 RawMemoryAccesses<=0 StatusFlagReads<=0
+test386_pmode.failport	program	0	0	0	32	5470	4026	2590	681	1339	6684	272	0	34812	1271	-
+test386_pmode.failport	support	0	0	0	0	0	0	0	0	0	0	0	0	211	0	-
 tickwait.spec	program	0	0	2	0	5	8	8	0	0	0	0	0	35	2	deviceCalls.Pit>=1
 tickwait.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
-tsr22h.a20.ivt.spec	program	3	0	0	0	11	33	29	13	28	25	11	0	109	5	serviceCalls.Dos>=6
+tsr22h.a20.ivt.spec	program	3	0	0	0	13	37	33	11	28	23	14	0	109	5	serviceCalls.Dos>=6
 tsr22h.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	153	1	-
+tsr_int27_aligned.a20.ivt.spec	program	0	0	0	0	1	5	5	1	5	2	0	0	22	2	serviceCalls.DosInt27>=1
+tsr_int27_aligned.a20.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	115	1	-
+tsr_int27_maximum.a20.ivt.spec	program	0	0	0	0	1	5	5	1	5	2	0	0	21	2	serviceCalls.DosInt27>=1
+tsr_int27_maximum.a20.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	115	1	-
+tsr_int27_minimum.a20.ivt.spec	program	0	0	0	0	1	5	5	1	5	2	0	0	23	2	serviceCalls.DosInt27>=1
+tsr_int27_minimum.a20.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	115	1	-
+tsr_int27_rounded.a20.ivt.spec	program	0	0	0	0	1	5	5	1	5	2	0	0	22	2	serviceCalls.DosInt27>=1
+tsr_int27_rounded.a20.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	115	1	-
 tsr_basic.a20.ivt.spec	program	0	0	0	0	3	4	4	0	0	0	0	0	11	1	serviceCalls.Dos>=2
 tsr_basic.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	136	1	-
 tsr_batch_continues.ivt.spec	program	0	0	0	0	4	9	9	0	0	0	0	0	21	2	serviceCalls.Dos>=3
@@ -1119,7 +1151,7 @@ tsr_valid_paragraphs.a20.ivt.spec	program	0	0	0	0	3	4	4	0	0	0	0	0	11	1	serviceCa
 tsr_valid_paragraphs.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	136	1	-
 tsr_zero_paragraphs.a20.ivt.spec	program	0	0	0	0	3	4	4	0	0	0	0	0	11	1	serviceCalls.Dos>=2
 tsr_zero_paragraphs.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	136	1	-
-umb_alloc_strategy.a20.ivt.xms.spec	program	0	0	0	1	1	2	2	5	27	40	2	0	61	3	serviceCalls.Dos>=12
+umb_alloc_strategy.a20.ivt.xms.spec	program	0	0	0	1	5	6	6	4	23	35	2	0	60	3	serviceCalls.Dos>=12
 umb_alloc_strategy.a20.ivt.xms.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	137	1	-
 umb_chain_link.a20.ivt.xms.spec	program	0	0	0	1	27	29	16	6	11	13	0	0	98	3	serviceCalls.Dos>=9
 umb_chain_link.a20.ivt.xms.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	140	1	-

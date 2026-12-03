@@ -84,6 +84,63 @@ public sealed class MountStatusBatchCommandTests : IDisposable {
         _fixture.ProcessManager.BatchExecutionEngine.TryExecuteCommandLine("IMGMOUNT -u D:", out _);
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void RemountCd_KeepsMscdexAndFilesAvailable(bool useBatchCommand, bool useImage) {
+        string imagePath = CdRomTestFixture.CreateIsoFile(_tempFile);
+        string folderPath = Path.Join(_tempFile.Path, "source");
+
+        for (int i = 0; i < 2; i++) {
+            if (useBatchCommand && useImage) {
+                _fixture.ProcessManager.BatchExecutionEngine.TryExecuteCommandLine(
+                    $"IMGMOUNT D \"{imagePath}\" -t iso", out _);
+            } else if (useBatchCommand) {
+                _fixture.ProcessManager.BatchExecutionEngine.TryExecuteCommandLine(
+                    $"MOUNT D \"{folderPath}\" -t cdrom", out _);
+            } else if (useImage) {
+                _fixture.DriveManager.MountImageAsCdRom('D', imagePath);
+            } else {
+                _fixture.DriveManager.MountFolderAsCdRom('D', folderPath);
+            }
+        }
+
+        try {
+            _fixture.State.AX = 0x1500;
+            _fixture.Dos.DosInt2FHandler.Run();
+            _fixture.State.BX.Should().Be(1);
+
+            _fixture.ProcessManager.BatchExecutionEngine.TryExecuteCommandLine(
+                "COPY D:\\README.TXT C:\\RESULT.TXT", out _);
+            File.ReadAllText(Path.Join(_tempFile.Path, "RESULT.TXT")).Should().Be("Spice86");
+        } finally {
+            _fixture.ProcessManager.BatchExecutionEngine.TryExecuteCommandLine("IMGMOUNT -u D:", out _);
+        }
+    }
+
+    [Fact]
+    public void LoadOverlay_FromCdRom_LoadsAndRelocatesImage() {
+        string cdRoot = _tempFile.CreateDirectory("CD");
+        File.Copy(Path.Join(AppContext.BaseDirectory, "Resources", "DosProcessManagerTests",
+            "overlay_exe_image_with_relocation.bin"), Path.Join(cdRoot, "OVERLAY.EXE"));
+        _fixture.DriveManager.MountFolderAsCdRom('D', cdRoot);
+        const ushort parameterSegment = 0x2000;
+        const ushort loadSegment = 0x4000;
+        const ushort relocationFactor = 0x1234;
+        _fixture.Memory.UInt16[0x20000] = loadSegment;
+        _fixture.Memory.UInt16[0x20002] = relocationFactor;
+
+        (ushort ax, ushort dx, bool failed) = _fixture.DosInt21Handler.LoadProgramOverlay(
+            "D:\\OVERLAY.EXE", parameterSegment, 0, 0x4B03, 0);
+
+        failed.Should().BeFalse();
+        ax.Should().Be(0);
+        dx.Should().Be(0);
+        _fixture.Memory.UInt16[0x40000].Should().Be((ushort)(0x0042 + relocationFactor));
+    }
+
     private string ExecuteAndReadOutput(string commandName, string outputFileName) {
         string dosOutputPath = $"C:\\{outputFileName}";
 

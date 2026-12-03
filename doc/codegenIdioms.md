@@ -559,7 +559,7 @@ public partial class CfgGeneratedOverrides {
     public virtual Action unknown_F000_0021_F0021() {
         CheckExternalEvents(biosSegment, 0x0021);
         AL = 0x42;
-        return InterruptRet();
+        return InterruptRet(0x0023);
     }
 
     /// <summary>Inputs: DS, flags, DF. Does not return.</summary>

@@ -40,7 +40,8 @@ public class CfgCSharpGeneratorLocationsTest {
         Entries = SingleEntry(block)
     };
 
-    private static GeneratedCSharpProgram Generate(params (ushort Offset, byte[] Bytes)[] instructions) {
+    private static GeneratedCSharpProgram Generate(bool supportsProtectedMode,
+        params (ushort Offset, byte[] Bytes)[] instructions) {
         // The stack value proofs behind pushed segment values need a known RAM SS; give the
         // method one in code rather than relying on a loader entry fact it does not get here.
         (ushort Offset, byte[] Bytes)[] rebased = [
@@ -53,7 +54,8 @@ public class CfgCSharpGeneratorLocationsTest {
             Partitions = [partition],
             Transfers = [],
             Inputs = GeneratorInputs.Empty with {
-                ProgramEntryPoint = partition.Entries[0].Address
+                ProgramEntryPoint = partition.Entries[0].Address,
+                SupportsProtectedMode = supportsProtectedMode
             }
         };
         return new CfgCSharpGenerator(collectCensuses: true, verify: true).Generate(program);
@@ -62,7 +64,7 @@ public class CfgCSharpGeneratorLocationsTest {
     [Fact]
     public void RegisterProvenEqualToALowerOrderRegisterPrintsThroughItsClass() {
         // Arrange: ES is pushed from an unknown DS; the ES access merges into the DS class.
-        GeneratedCSharpProgram program = Generate(
+        GeneratedCSharpProgram program = Generate(supportsProtectedMode: false,
             (0x0000, [0x1E]),                 // push ds
             (0x0001, [0x07]),                 // pop es
             (0x0002, [0x26, 0xA1, 0x30, 0x00]), // mov ax, es:[0x0030]
@@ -77,7 +79,7 @@ public class CfgCSharpGeneratorLocationsTest {
     [Fact]
     public void RegisterChangedAfterTheCopyKeepsItsOwnClass() {
         // Arrange: ES is pushed from DS, then DS is reloaded: the ES access stays on EsGlobals.
-        GeneratedCSharpProgram program = Generate(
+        GeneratedCSharpProgram program = Generate(supportsProtectedMode: false,
             (0x0000, [0x1E]),                 // push ds
             (0x0001, [0x07]),                 // pop es
             (0x0002, [0xB8, 0x01, 0x20]),     // mov ax, 0x2001
@@ -157,7 +159,7 @@ public class CfgCSharpGeneratorLocationsTest {
     [Fact]
     public void LocationPropertyExportsAGhidraLabelAtItsAddress() {
         // Arrange: the one location access of the program.
-        GeneratedCSharpProgram program = Generate(
+        GeneratedCSharpProgram program = Generate(supportsProtectedMode: false,
             (0x0000, [0xB8, 0x00, 0x20]),   // mov ax, 0x2000
             (0x0003, [0x50]),             // push ax
             (0x0004, [0x1F]),             // pop ds
@@ -167,6 +169,26 @@ public class CfgCSharpGeneratorLocationsTest {
         // Assert: one label at 2000:0030.
         program.DataSymbolLabels.Should().Contain(label =>
             label.Name == "Word0030" && label.Address.Equals(new SegmentedAddress(0x2000, 0x0030)));
+    }
+
+    [Fact]
+    public void On386KnownAndDynamicAccessesShareRegisterClassAndKeepLocationLabel() {
+        // Arrange: a 386 program can enter protected mode, where a selector value does not give
+        // the linear address, so the access under the known DS prints through DsGlobals too.
+        GeneratedCSharpProgram program = Generate(supportsProtectedMode: true,
+            (0x0000, [0x8B, 0x1E, 0x20, 0x00]), // mov bx, [0x0020]
+            (0x0004, [0xB8, 0x00, 0x20]),       // mov ax, 0x2000
+            (0x0007, [0x8E, 0xD8]),             // mov ds, ax
+            (0x0009, [0x8B, 0x0E, 0x30, 0x00]), // mov cx, [0x0030]
+            (0x000D, [0xC3]));                  // ret
+
+        // Assert
+        program.SourceText.Should().Contain("DsGlobals.Word0020");
+        program.SourceText.Should().Contain("DsGlobals.Word0030");
+        program.Files.Select(file => file.Name).Should().NotContain("Segment2000Globals.cs");
+        program.DataSymbolLabels.Should().Contain(label =>
+            label.Name == "Word0030" && label.Address.Equals(new SegmentedAddress(0x2000, 0x0030)));
+        AssertCompiles(program);
     }
 
     [Fact]

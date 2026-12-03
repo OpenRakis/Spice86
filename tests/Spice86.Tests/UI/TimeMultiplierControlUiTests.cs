@@ -13,6 +13,7 @@ using FluentAssertions;
 
 using Spice86.Views;
 
+using System.Globalization;
 using System.Linq;
 
 using Xunit;
@@ -143,7 +144,7 @@ public class TimeMultiplierControlUiTests {
 
         window.KeyPress(Key.A, RawInputModifiers.Control, PhysicalKey.A, "a");
         Dispatcher.UIThread.RunJobs();
-        foreach (char c in "2.5") {
+        foreach (char c in 2.5m.ToString(CultureInfo.CurrentCulture)) {
             window.KeyTextInput(c.ToString());
             Dispatcher.UIThread.RunJobs();
         }

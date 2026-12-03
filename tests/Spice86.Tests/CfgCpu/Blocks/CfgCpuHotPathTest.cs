@@ -10,6 +10,7 @@ using Spice86.Core.Emulator.CPU.CfgCpu.InstructionExecutor;
 using Spice86.Core.Emulator.CPU.CfgCpu.Linker;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 using Spice86.Core.Emulator.CPU.Exceptions;
+using Spice86.Core.Emulator.CPU.Registers;
 using Spice86.Shared.Emulator.Memory;
 using Spice86.Tests.CpuTests.SingleStepTests;
 
@@ -192,10 +193,14 @@ public class CfgCpuHotPathTest : IDisposable {
         lastExecuted.Should().BeSameAs(instructions[faultIndex]);
     }
 
-    private static (CfgBlock Block, CfgInstruction[] Instructions) BuildBlock(int size, Action<CfgInstruction, int> configure) {
+    private (CfgBlock Block, CfgInstruction[] Instructions) BuildBlock(int size, Action<CfgInstruction, int> configure) {
+        State.CS = BaseSegment;
+        State.SegmentDescriptorCaches[SegmentRegisterIndex.CsIndex] = SegmentDescriptorCache.CreateRealMode(BaseSegment);
         CfgInstruction[] instructions = new CfgInstruction[size];
         for (int i = 0; i < size; i++) {
             CfgInstruction instr = CreateInstruction(new SegmentedAddress(BaseSegment, (ushort)i));
+            _machine.Memory[instr.Address.Linear] = 0x90;
+            Cpu.CfgNodeFeeder.InstructionsFeeder.CurrentInstructions.SetAsCurrent(instr);
             configure(instr, i);
             instructions[i] = instr;
         }

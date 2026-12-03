@@ -13,6 +13,7 @@ using Spice86.Core.Emulator.CPU.CfgCpu.InstructionExecutor.Expressions;
 using Spice86.Core.Emulator.CPU.CfgCpu.Linker;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 using Spice86.Core.Emulator.CPU.CfgCpu.Parser;
+using Spice86.Core.Emulator.Function;
 using Spice86.Core.Emulator.Memory;
 using Spice86.Core.Emulator.Memory.Mmu;
 using Spice86.Core.Emulator.VM;
@@ -38,7 +39,7 @@ public sealed class SpeculativeLinkerAndPromotionTest : SpeculativeTestBase {
         AddressReadWriteBreakpoints memoryBreakpoints = new();
         AddressReadWriteBreakpoints ioBreakpoints = new();
         EmulatorBreakpointsManager breakpointsManager = new(new PauseHandler(LoggerService), State, Memory, memoryBreakpoints, ioBreakpoints);
-        _currentInstructions = new CurrentInstructions(Memory, breakpointsManager, ReplacerRegistry);
+        _currentInstructions = new CurrentInstructions(Memory, State, breakpointsManager, ReplacerRegistry);
         _previousInstructions = new PreviousInstructions(Memory, ReplacerRegistry);
         _promoter = new SpeculativePromoter(Compiler, _currentInstructions, _previousInstructions);
     }
@@ -217,6 +218,43 @@ public sealed class SpeculativeLinkerAndPromotionTest : SpeculativeTestBase {
         result.Should().NotBe(speculativeB, "mismatch should return a fresh node");
         result.IsSpeculative.Should().BeFalse("fresh node should be observed");
         feeder.NodeIndex.PoisonSet.Should().Contain(addrB, "mismatched address should be poisoned");
+    }
+
+    /// <summary>
+    /// A REP string store executes its already-decoded fall-through once after overwriting it.
+    /// </summary>
+    [Fact]
+    public void RepStringStoreExecutesItsPrefetchedFallthroughOnce() {
+        SegmentedAddress start = new(0, 0x580);
+        SegmentedAddress fallthrough = new(0, 0x582);
+        Memory.UInt8[0x580] = 0xF3;
+        Memory.UInt8[0x581] = 0xA5;
+        Memory.UInt8[0x582] = 0xF4;
+        State.CS = start.Segment;
+        State.IP = start.Offset;
+
+        AddressReadWriteBreakpoints ioBreakpoints = new();
+        EmulatorBreakpointsManager breakpointsManager =
+            new(new PauseHandler(LoggerService), State, Memory, MemoryBreakpoints, ioBreakpoints);
+        CfgNodeFeeder feeder = new(Memory, State, breakpointsManager, ReplacerRegistry, Compiler, IdAllocator,
+            enableSpeculativeExploration: true);
+        CfgInstruction repMovs = feeder.GetInstructionFromMemoryAtIp();
+        CfgInstruction speculativeHlt = feeder.NodeIndex.GetAtAddress(fallthrough).OfType<CfgInstruction>().Single();
+        speculativeHlt.IsSpeculative.Should().BeTrue();
+
+        Memory.UInt8[0x582] = 0x90;
+        FunctionHandler functionHandler = new(Memory, State, new FunctionCatalogue(), false, LoggerService);
+        ExecutionContext executionContext = new(start, 0, functionHandler) {
+            LastExecuted = repMovs,
+            NodeToExecuteNextAccordingToGraph = speculativeHlt
+        };
+
+        ICfgNode result = feeder.GetLinkedCfgNodeToExecute(executionContext);
+
+        result.Should().BeSameAs(speculativeHlt);
+        speculativeHlt.IsSpeculative.Should().BeFalse();
+        speculativeHlt.IsLive.Should().BeTrue();
+        feeder.InstructionsFeeder.CurrentInstructions.GetAtAddress(fallthrough).Should().BeNull();
     }
 
     /// <summary>

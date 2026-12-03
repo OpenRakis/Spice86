@@ -51,7 +51,7 @@ internal sealed record ProgramAnalysis(IrSegmentSummaries SegmentSummaries, IrCa
         progress.Step(5, PartCount, "globals classification");
         GlobalAccessClassification classes = GlobalAccessClassification.Build(
             methods.Select(method => (method.IrMethod, summaries.ValuesFor(method.Method), method.Ssa)),
-            images);
+            images, context.Program.Inputs.SupportsProtectedMode);
         progress.Step(6, PartCount, "stack arguments");
         StackArguments stackArguments = StackArguments.Compute(methods, signatures,
             context, effectBuilder, images);

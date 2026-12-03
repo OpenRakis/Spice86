@@ -172,11 +172,8 @@ public class GeneratorIrRoundTripTest {
 
     [Fact]
     public void Enter_RoundTrips() {
-        // enter 0x28, 0x03: a frame-nesting loop the IR pipeline structures as while (true) { ... if (e) break; }
         CfgInstruction instruction = Parse(new SegmentedAddress(0x1000, 0x0068), 0xC8, 0x28, 0x00, 0x03);
-
         IVisitableAstNode rebuilt = RoundTrip(instruction);
-
         Collect(rebuilt).OfType<WhileNode>().Should().HaveCount(1);
     }
 

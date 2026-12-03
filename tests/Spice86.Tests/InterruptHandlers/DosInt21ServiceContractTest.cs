@@ -7,6 +7,7 @@ using Spice86.Core.Emulator.Errors;
 using Spice86.Core.Emulator.InterruptHandlers;
 using Spice86.Core.Emulator.InterruptHandlers.Common.Contracts;
 using Spice86.Core.Emulator.InterruptHandlers.Dos;
+using Spice86.Core.Emulator.Memory;
 using Spice86.Core.Emulator.OperatingSystem.Enums;
 using Spice86.Core.Emulator.OperatingSystem.Structures;
 
@@ -21,6 +22,36 @@ public class DosInt21ServiceContractTest {
     private const uint StringAddress = 0x8200;
     private const uint ExecBlockAddress = 0x8300;
     private const ushort ExecBlockSegment = 0x830;
+
+    [Fact]
+    public void SwappableDataAreaAddressExposesCurrentDosState() {
+        // Arrange
+        IMemory? memory = null;
+        ushort currentPsp = 0;
+        ServiceContractCase testCase = new() {
+            Vector = 0x21,
+            SelectorValue = 0x5D,
+            Setup = machine => {
+                memory = machine.Spice86.Machine.Memory;
+                currentPsp = machine.Spice86.Machine.Dos.DosSwappableDataArea.CurrentProgramSegmentPrefix;
+                machine.Spice86.Machine.CpuState.AL = 0x06;
+                machine.Spice86.Machine.CpuState.CarryFlag = true;
+            }
+        };
+
+        // Act and assert
+        ServiceContractHarness.RunOnceThroughStub(testCase, state => {
+            state.CarryFlag.Should().BeFalse();
+            state.DS.Should().Be(DosSwappableDataArea.BaseSegment);
+            state.SI.Should().Be(0);
+            state.DX.Should().BeGreaterThan(0x10);
+            state.CX.Should().BeGreaterThanOrEqualTo(state.DX);
+            memory.Should().NotBeNull();
+            if (memory is not null) {
+                memory.UInt16[state.DS, (uint)(state.SI + 0x10)].Should().Be(currentPsp);
+            }
+        });
+    }
 
     /// <summary>One case per declared non-Unknown INT 21h service.</summary>
     public static IEnumerable<ServiceContractCase> ContractCases {
@@ -37,6 +68,9 @@ public class DosInt21ServiceContractTest {
             // Get DBCS lead-byte table pointer (AL=00h): the only 63h sub-service.
             yield return new ServiceContractCase {
                 Vector = 0x21, SelectorValue = 0x63, Al = 0x00
+            };
+            yield return new ServiceContractCase {
+                Vector = 0x21, SelectorValue = 0x5D, Al = 0x06
             };
             // Commit an open file without closing it, or reject an invalid DOS handle.
             yield return new ServiceContractCase {

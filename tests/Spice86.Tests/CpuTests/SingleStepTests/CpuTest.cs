@@ -20,9 +20,19 @@ public class CpuTest {
     /// Deserialize from JSON using DTO approach
     /// </summary>
     public static CpuTest FromJson(string json) {
-        var dto = JsonSerializer.Deserialize<CpuTestDto>(json)
-            ?? throw new JsonException("Failed to deserialize CpuTest");
-        
+        return FromDto(JsonSerializer.Deserialize<CpuTestDto>(json));
+    }
+
+    internal static async IAsyncEnumerable<CpuTest> ReadArray(Stream stream) {
+        await foreach (CpuTestDto? dto in JsonSerializer.DeserializeAsyncEnumerable<CpuTestDto>(stream)) {
+            yield return FromDto(dto);
+        }
+    }
+
+    private static CpuTest FromDto(CpuTestDto? dto) {
+        if (dto is null) {
+            throw new JsonException("Failed to deserialize CpuTest");
+        }
         var test = new CpuTest {
             Index = dto.Index,
             Name = dto.Name,
@@ -75,7 +85,7 @@ public class CpuTest {
             ES = RequireUshortRegister(dto.ES, "es"),
             FS = RequireUshortRegister(dto.FS, "fs"),
             GS = RequireUshortRegister(dto.GS, "gs"),
-            EIP = RequireUshortRegister(dto.EIP, "eip"),
+            EIP = RequireRegister(dto.EIP, "eip"),
             EFlags = RequireRegister(dto.EFlags, "eflags")
         };
     }
@@ -96,7 +106,7 @@ public class CpuTest {
             ES = ValidateUshort(dto.ES ?? initialRegisters.ES, "es"),
             FS = ValidateUshort(dto.FS ?? initialRegisters.FS, "fs"),
             GS = ValidateUshort(dto.GS ?? initialRegisters.GS, "gs"),
-            EIP = ValidateUshort(dto.EIP ?? initialRegisters.EIP, "eip"),
+            EIP = dto.EIP ?? initialRegisters.EIP,
             EFlags = dto.EFlags ?? initialRegisters.EFlags
         };
     }
@@ -227,7 +237,7 @@ public class CpuRegisters {
     public uint EBP { get; set; }
     public uint ESI { get; set; }
     public uint EDI { get; set; }
-    public ushort EIP { get; set; }
+    public uint EIP { get; set; }
     public uint EFlags { get; set; }
 }
 

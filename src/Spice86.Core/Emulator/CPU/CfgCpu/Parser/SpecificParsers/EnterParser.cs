@@ -22,14 +22,16 @@ public class EnterParser : BaseInstructionParser {
         instr.AddField(storageField);
         instr.AddField(levelField);
         BitWidth bitWidth = GetBitWidth(false, context.HasOperandSize32);
+        InstructionOperation enterOp = bitWidth == BitWidth.DWORD_32 ? InstructionOperation.ENTERW : InstructionOperation.ENTER;
+        ValueNode storageNodeRaw = _astBuilder.InstructionField.ToNode(storageField);
+        ValueNode levelNodeRaw = _astBuilder.InstructionField.ToNode(levelField);
+        InstructionNode displayAst = new InstructionNode(enterOp, storageNodeRaw, levelNodeRaw);
         DataType stackType = _astBuilder.UType(bitWidth);
         // SP/BP arithmetic always uses the 16-bit stack pointer in real mode,
         // even with the 0x66 (operand-size 32) prefix. Only the push/copy
         // widths and the destination register width depend on bitWidth, so
         // ESP[31:16] survives the instruction unchanged.
         DataType spType = _astBuilder.UType(BitWidth.WORD_16);
-        ValueNode storageNodeRaw = _astBuilder.InstructionField.ToNode(storageField);
-        ValueNode levelNodeRaw = _astBuilder.InstructionField.ToNode(levelField);
         ValueNode maskedLevelValue = new BinaryOperationNode(
             DataType.UINT8, levelNodeRaw, BinaryOperation.BITWISE_AND, _astBuilder.Constant.ToNode((byte)0x1F));
         VariableDeclarationNode levelDeclaration = _astBuilder.DeclareVariable(DataType.UINT8, "level", maskedLevelValue);
@@ -84,12 +86,20 @@ public class EnterParser : BaseInstructionParser {
             new BinaryOperationNode(spType, spIndexReference, BinaryOperation.MINUS, storageNodeRaw));
         BinaryOperationNode setStackPointer = _astBuilder.Assign(spType,
             _astBuilder.Register.Reg(spType, RegisterIndex.SpIndex), spIndexReference);
-        InstructionOperation enterOp = bitWidth == BitWidth.DWORD_32 ? InstructionOperation.ENTERW : InstructionOperation.ENTER;
-        InstructionNode displayAst = new InstructionNode(enterOp, storageNodeRaw, levelNodeRaw);
-        IVisitableAstNode execAst = _astBuilder.WithIpAdvancement(instr,
+        BlockNode realModeEnter = new(
             levelDeclaration, oldBasePointerDeclaration, oldStackPointerDeclaration, spIndexDeclaration,
             pushOldBasePointer, framePointerDeclaration, handleNestingLevel,
             setBasePointerToFrame, subtractStorage, setStackPointer);
+        IVisitableAstNode body = realModeEnter;
+        if (_state.SupportsProtectedMode) {
+            ValueNode operandSize32 = _astBuilder.Constant.ToNode(DataType.BOOL, context.HasOperandSize32 ? 1UL : 0UL);
+            MethodCallNode protectedModeEnter = new InstructionExecutionHelperCallNode(
+                InstructionExecutionHelperOperation.Enter, storageNodeRaw, levelNodeRaw, operandSize32);
+            ValueNode isRealMode = new InstructionExecutionHelperCallValueNode(
+                DataType.BOOL, InstructionExecutionHelperOperation.IsRealMode);
+            body = new IfElseNode(isRealMode, realModeEnter, protectedModeEnter);
+        }
+        IVisitableAstNode execAst = _astBuilder.WithIpAdvancement(instr, body);
         instr.AttachAsts(displayAst, execAst);
         return instr;
     }

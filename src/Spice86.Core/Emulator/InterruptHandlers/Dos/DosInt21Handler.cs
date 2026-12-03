@@ -9,6 +9,7 @@ using Spice86.Core.Emulator.InterruptHandlers.Common.Contracts;
 using Spice86.Core.Emulator.InterruptHandlers.Common.MemoryWriter;
 using Spice86.Core.Emulator.InterruptHandlers.Input.Keyboard;
 using Spice86.Core.Emulator.Memory;
+using Spice86.Core.Emulator.Memory.Mmu;
 using Spice86.Core.Emulator.OperatingSystem;
 using Spice86.Core.Emulator.OperatingSystem.Devices;
 using Spice86.Core.Emulator.OperatingSystem.Enums;
@@ -1479,6 +1480,8 @@ public class DosInt21Handler : InterruptHandler {
     /// and tracks it as resident; the way INT 21h AH=31h keeps part of a TSR in memory.
     /// </summary>
     private void KeepResidentMemory(byte returnCode, ushort paragraphsToKeep) {
+        const ushort minimumResidentParagraphs = 6;
+        paragraphsToKeep = Math.Max(paragraphsToKeep, minimumResidentParagraphs);
         ushort currentPspSegment = _sda.CurrentProgramSegmentPrefix;
 
         if (LoggerService.IsEnabled(LogLevel.Information)) {
@@ -1745,6 +1748,25 @@ public class DosInt21Handler : InterruptHandler {
     /// <summary>Returns the address of the InDOS flag in the DOS Swappable Data Area.</summary>
     public SegmentedAddress ReadInDosFlagAddress() =>
         new(DosSwappableDataArea.BaseSegment, DosSwappableDataArea.InDosFlagOffset);
+
+    /// <summary>Returns the address and size of the DOS swappable data area.</summary>
+    [InterruptService(0x5D, Reads = CpuValues.Ah | CpuValues.Al | CpuValues.Ss | CpuValues.Sp,
+        Writes = CpuValues.Ds | CpuValues.Si | CpuValues.Cx | CpuValues.Dx | CpuValues.Carry,
+        Memory = ServiceMemoryEffect.ReadWrite)]
+    [InterruptService(0x5D, Al = 0x06, Name = "GetSwappableDataArea",
+        Reads = CpuValues.Ah | CpuValues.Al | CpuValues.Ss | CpuValues.Sp,
+        Writes = CpuValues.Ds | CpuValues.Si | CpuValues.Cx | CpuValues.Dx | CpuValues.Carry,
+        Memory = ServiceMemoryEffect.ReadWrite)]
+    public void GetSwappableDataArea() {
+        if (State.AL != 0x06) {
+            throw GenerateUnhandledOperationException(State.AL);
+        }
+        State.DS = DosSwappableDataArea.BaseSegment;
+        State.SI = 0;
+        State.CX = DosSwappableDataArea.Size;
+        State.DX = DosSwappableDataArea.Size;
+        SetCarryFlag(false);
+    }
 
     /// <summary>
     /// Returns the current MS-DOS time in CH (hour), CL (minute), DH (second), and DL (hundredths of a second).
@@ -2363,17 +2385,27 @@ public class DosInt21Handler : InterruptHandler {
         operation is not SetCurrentPspFunction and not GetCurrentPspFunction
             and not GetPspAddressFunction;
 
+    /// <summary>The CPU values <see cref="RecordCallerStack"/> reads. The code generator declares
+    /// them as inputs of every call that <see cref="SavesCallerStack"/> accepts: a DS or ES write
+    /// that only the save reads must stay in generated code, or the save stores another value
+    /// than the interpreted run does.</summary>
+    public const CpuValues CallerStackSaveReads =
+        CpuValues.Ss | CpuValues.Sp | CpuValues.Ds | CpuValues.Es;
+
     /// <summary>Saves <paramref name="ss"/> and the stack pointer <paramref name="callerSp"/> had
     /// before the interrupt pushed its frame into the current PSP's caller-stack field (offset 2Eh),
     /// as DOS does on service entry. The saved pointer addresses the top of the pushed frame, six
-    /// bytes below the caller SP.</summary>
+    /// bytes below the caller SP. DS and ES are written below that frame, where process termination
+    /// reads them to restore the parent's segments.</summary>
     public void RecordCallerStack(ushort ss, ushort callerSp) {
         ushort pspSegment = _sda.CurrentProgramSegmentPrefix;
         if (pspSegment == 0) {
             return;
         }
+        Memory.UInt16[ss, (ushort)(callerSp - Stack.InterruptFrameSize - 4), SegmentAccessKind.Stack] = State.DS;
+        Memory.UInt16[ss, (ushort)(callerSp - Stack.InterruptFrameSize - 2), SegmentAccessKind.Stack] = State.ES;
         DosProgramSegmentPrefix psp = new(Memory, MemoryUtils.ToPhysicalAddress(pspSegment, 0));
-        psp.StackPointer = new SegmentedAddress(ss, (ushort)(callerSp - 6));
+        psp.StackPointer = new SegmentedAddress(ss, (ushort)(callerSp - Stack.InterruptFrameSize));
     }
 
     /// <summary>

@@ -11,6 +11,7 @@ using Spice86.Core.Emulator.CPU.CfgCpu.InstructionExecutor.Expressions;
 using Spice86.Core.Emulator.CPU.CfgCpu.Linker;
 using Spice86.Core.Emulator.CPU.CfgCpu.Logging;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
+using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction.SelfModifying;
 using Spice86.Core.Emulator.CPU.Exceptions;
 using Spice86.Core.Emulator.CPU.InterruptDelivery;
 using Spice86.Core.Emulator.Devices.ExternalInput;
@@ -33,6 +34,8 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
     private readonly CpuHeavyLogger? _cpuHeavyLogger;
     private readonly EmulatorBreakpointsManager _emulatorBreakpointsManager;
     private readonly IPauseHandler _pauseHandler;
+    private bool _retryMappingChange;
+    private bool _fetchFault;
 
     public CfgCpu(IMemory memory, State state, IOPortDispatcher ioPortDispatcher, CallbackHandler callbackHandler,
         DualPic dualPic, EmulatorBreakpointsManager emulatorBreakpointsManager,
@@ -106,6 +109,7 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
     /// cycles still advance and the CPU waits for a hardware interrupt.
     /// </summary>
     public void ExecuteNext() {
+        _fetchFault = false;
         if (_state.IsHalted) {
             _emulatorBreakpointsManager.CheckCpuCycleBreakPoints();
             _state.IncCycles();
@@ -113,15 +117,27 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
             return;
         }
 
-        ICfgNode next = ToExecute();
         ICfgNode lastExecuted;
+        do {
+            _retryMappingChange = false;
+            ICfgNode next;
+            try {
+                next = ToExecute();
+            } catch (CpuException e) {
+                HandleInstructionFetchFault(e);
+                return;
+            }
+            CfgBlock? hotBlock = HotPathBlock(next);
+            if (hotBlock is not null) {
+                lastExecuted = ExecuteBlock(hotBlock);
+            } else {
+                ExecuteOneNode(next);
+                lastExecuted = next;
+            }
+        } while (_retryMappingChange);
 
-        CfgBlock? hotBlock = HotPathBlock(next);
-        if (hotBlock is not null) {
-            lastExecuted = ExecuteBlock(hotBlock);
-        } else {
-            ExecuteOneNode(next);
-            lastExecuted = next;
+        if (_fetchFault) {
+            return;
         }
 
         // After execution, advance ExecutingNode to the next node so that a loop-level
@@ -153,13 +169,19 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
             _pauseHandler.WaitIfPaused();
         }
 
-        if (node is CfgInstruction) {
-            // Only an instruction that runs ends the previous one's shadow: a selector or a redirect does not.
-            _state.InterruptShadowing = false;
-        }
-
         bool faulted = false;
         try {
+            if (node is CfgInstruction instruction
+                && !CfgNodeFeeder.InstructionsFeeder.CurrentInstructions.ValidateFetchForExecution(instruction)) {
+                CfgNodeFeeder.InstructionsFeeder.CurrentInstructions.RemoveInstruction(instruction);
+                CfgNodeFeeder.InstructionsFeeder.ParseAndSetAsCurrent(instruction.Address);
+                _retryMappingChange = true;
+                return false;
+            }
+            if (node is CfgInstruction) {
+                // Only an instruction that runs ends the previous one's shadow: a selector or a redirect does not.
+                _state.InterruptShadowing = false;
+            }
             _loggerState.CsIp = node.Address;
             _cpuHeavyLogger?.LogInstruction(node);
             node.CompiledExecution(_instructionExecutionHelper);
@@ -170,7 +192,13 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
             faulted = true;
         }
 
-        ICfgNode? nextToExecute = node.GetNextSuccessor(_instructionExecutionHelper);
+        ICfgNode? nextToExecute;
+        try {
+            nextToExecute = node.GetNextSuccessor(_instructionExecutionHelper);
+        } catch (CpuException e) when (node is SelectorNode) {
+            HandleInstructionFetchFault(e);
+            return false;
+        }
 
         _state.IncCycles();
 
@@ -178,6 +206,15 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
         CurrentExecutionContext.NodeToExecuteNextAccordingToGraph = nextToExecute;
 
         return !faulted;
+    }
+
+    private void HandleInstructionFetchFault(CpuException exception) {
+        CurrentExecutionContext.LastExecuted = null;
+        CurrentExecutionContext.NodeToExecuteNextAccordingToGraph = null;
+        _executionContextManager.ExecutingNode = null;
+        _instructionExecutionHelper.HandleCpuException(null, exception);
+        _state.IncCycles();
+        _fetchFault = true;
     }
 
     /// <summary>

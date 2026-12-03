@@ -20,9 +20,9 @@ public class TestInstructionHelper {
     private readonly InstructionParser _parser;
     private readonly AstInstructionRenderer _renderer;
 
-    public TestInstructionHelper() {
+    public TestInstructionHelper(CpuModel cpuModel = CpuModel.INTEL_80286) {
         _memory = new Memory(new(), new Ram(0x100000), new A20Gate(), new RealModeMmu386(), false);
-        _state = new State(CpuModel.INTEL_80286);
+        _state = new State(cpuModel);
         _parser = new InstructionParser(_memory, _state, new SequentialIdAllocator());
         _renderer = new AstInstructionRenderer(AsmRenderingConfig.CreateSpice86Style());
     }

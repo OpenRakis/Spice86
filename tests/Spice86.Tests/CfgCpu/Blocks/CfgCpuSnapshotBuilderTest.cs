@@ -73,7 +73,7 @@ public sealed class CfgCpuSnapshotBuilderTest : IDisposable {
                 loadedImageRegistry, new RecordedRunFacts(),
                 new ChangedMemoryMap(memory, new AddressReadWriteBreakpoints(), loadedImageRegistry),
                 memory, new IOPortDispatcher(new AddressReadWriteBreakpoints(), state,
-                    _loggerService, false), Seg),
+                    _loggerService, false), Seg, state.SupportsProtectedMode),
             _loggerService);
 
         // Act

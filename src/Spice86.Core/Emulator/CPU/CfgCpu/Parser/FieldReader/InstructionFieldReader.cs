@@ -1,6 +1,7 @@
 namespace Spice86.Core.Emulator.CPU.CfgCpu.Parser.FieldReader;
 
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
+using Spice86.Core.Emulator.Memory;
 using Spice86.Core.Emulator.Memory.Indexable;
 using Spice86.Shared.Emulator.Memory;
 using Spice86.Shared.Utils;
@@ -20,7 +21,15 @@ public abstract class InstructionFieldReader<T> {
 
     protected SegmentedAddress CurrentAddress => AddressSource.CurrentAddress;
 
-    protected uint CurrentPhysicalAddress => MemoryUtils.ToPhysicalAddress(CurrentAddress.Segment, CurrentAddress.Offset);
+    protected uint CurrentPhysicalAddress {
+        get {
+            if (Memory is IMemory memory) {
+                uint address = memory.Mmu.TranslateAddress(CurrentAddress.Segment, CurrentAddress.Offset, isWrite: false);
+                return memory.A20Gate.TransformAddress(address);
+            }
+            return MemoryUtils.ToPhysicalAddress(CurrentAddress.Segment, CurrentAddress.Offset);
+        }
+    }
 
     protected abstract int FieldSize();
 
@@ -59,8 +68,24 @@ public abstract class InstructionFieldReader<T> {
     public virtual InstructionField<T> PeekField(bool finalValue) {
         T value = PeekValue();
         ImmutableList<byte?> bytes = PeekData(FieldSize());
+        uint physicalAddress = CurrentPhysicalAddress;
+        bool physicallyContiguous = IsPhysicallyContiguous(physicalAddress);
         return new InstructionField<T>(AddressSource.IndexInInstruction, FieldSize(),
-            CurrentPhysicalAddress, value, bytes, finalValue);
+            physicalAddress, value, bytes, finalValue, CurrentAddress, physicallyContiguous);
+    }
+
+    private bool IsPhysicallyContiguous(uint physicalAddress) {
+        if (Memory is not IMemory memory) {
+            return true;
+        }
+        for (int i = 1; i < FieldSize(); i++) {
+            uint address = memory.Mmu.TranslateAddress(CurrentAddress.Segment,
+                (uint)(CurrentAddress.Offset + i), isWrite: false);
+            if (memory.A20Gate.TransformAddress(address) != physicalAddress + i) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /// <summary>

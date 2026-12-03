@@ -4,6 +4,7 @@ using Spice86.Core.Emulator.CPU.CfgCpu.Ast;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Instruction;
 using AstSelectorNode = Spice86.Core.Emulator.CPU.CfgCpu.Ast.Instruction.ControlFlow.SelectorNode;
 using Spice86.Core.Emulator.CPU.CfgCpu.ControlFlowGraph;
+using Spice86.Core.Emulator.CPU.CfgCpu.Feeder;
 using Spice86.Core.Emulator.CPU.CfgCpu.InstructionExecutor;
 using Spice86.Shared.Emulator.Memory;
 
@@ -47,16 +48,34 @@ public class SelectorNode(int id, SegmentedAddress address) : CfgNode(id, addres
             .OrderBy(node => node.Signature)
             .ToDictionary(node => node.Signature);
     }
-    public override ICfgNode? GetNextSuccessor(InstructionExecutionHelper helper) {
-        foreach (Signature signature in SuccessorsPerSignature.Keys) {
-            int length = signature.SignatureValue.Count;
-            IList<byte> bytes = helper.Memory.GetSlice((int)Address.Linear, length);
-            if (signature.ListEquivalent(bytes)) {
-                return SuccessorsPerSignature[signature];
-            }
-        }
 
-        return null;
+    internal void AddSuccessorToCache(CfgInstruction instruction) {
+        if (!instruction.IsSpeculative) {
+            SuccessorsPerSignature.Add(instruction.Signature, instruction);
+        }
+    }
+
+    public override ICfgNode? GetNextSuccessor(InstructionExecutionHelper helper) {
+        int previousLength = -1;
+        while (true) {
+            int nextLength = int.MaxValue;
+            foreach (Signature signature in SuccessorsPerSignature.Keys) {
+                int length = signature.SignatureValue.Count;
+                if (length > previousLength && length < nextLength) {
+                    nextLength = length;
+                }
+            }
+            if (nextLength == int.MaxValue) {
+                return null;
+            }
+            foreach (KeyValuePair<Signature, CfgInstruction> entry in SuccessorsPerSignature) {
+                if (entry.Key.SignatureValue.Count == nextLength
+                    && MemoryInstructionMatcher.MatchesSignature(helper.Memory, Address, entry.Key)) {
+                    return entry.Value;
+                }
+            }
+            previousLength = nextLength;
+        }
     }
 
     public override InstructionNode DisplayAst =>

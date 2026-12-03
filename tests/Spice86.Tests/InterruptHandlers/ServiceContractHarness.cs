@@ -11,6 +11,7 @@ using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 using Spice86.Core.Emulator.InterruptHandlers.Common.Callback;
 using Spice86.Core.Emulator.InterruptHandlers.Common.Contracts;
 using Spice86.Core.Emulator.InterruptHandlers;
+using Spice86.Core.Emulator.InterruptHandlers.Dos;
 using Spice86.Core.Emulator.Memory;
 using Spice86.Core.Emulator.OperatingSystem;
 using Spice86.Core.Emulator.ReverseEngineer.Contracts;
@@ -324,7 +325,8 @@ internal static class ServiceContractHarness {
         // The frame is 6 bytes at consecutive offsets; each is translated separately
         // because the offset can wrap (SP below 6 wraps to the segment top).
         HashSet<int> frameBytes = new();
-        for (int i = 0; i < Stack.InterruptFrameSize; i++) {
+        int frameStart = testCase.Vector == 0x21 && DosInt21Handler.SavesCallerStack((byte)testCase.SelectorValue) ? -4 : 0;
+        for (int i = frameStart; i < Stack.InterruptFrameSize; i++) {
             frameBytes.Add((int)MemoryUtils.ToPhysicalAddress(state.SS,
                 (ushort)(frameBaseOffset + i)));
         }
@@ -599,7 +601,8 @@ internal static class ServiceContractHarness {
         state.InterruptFlag = false;
         spice86.Machine.Stack.PushInterruptFrame(new SegmentedAddress(0xF000, 0x0100));
         HashSet<int> frameBytes = new();
-        for (int i = 0; i < Stack.InterruptFrameSize; i++) {
+        int frameStart = testCase.Vector == 0x21 ? -4 : 0;
+        for (int i = frameStart; i < Stack.InterruptFrameSize; i++) {
             frameBytes.Add((int)MemoryUtils.ToPhysicalAddress(state.SS, (ushort)(state.SP + i)));
         }
         handler?.OnInterruptEntry();

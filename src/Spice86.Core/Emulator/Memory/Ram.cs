@@ -34,6 +34,9 @@ public class Ram : IMemoryDevice {
         return _memory.GetSlice(address, length);
     }
 
+    internal void CopyTo(uint address, Span<byte> destination) =>
+        _memory.AsSpan((int)address, destination.Length).CopyTo(destination);
+
     /// <summary>
     /// The bytes of the RAM, up to and including its last non-zero byte. Empty when every byte is zero.
     /// </summary>

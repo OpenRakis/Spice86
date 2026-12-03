@@ -97,6 +97,9 @@ public sealed class Dos : IStatefulDevice<DosState>, IDriveStatusProvider, IDisc
     /// </summary>
     public DosDiskInt26Handler DosInt26Handler { get; }
 
+    /// <summary>Gets the INT 27h terminate-and-stay-resident handler.</summary>
+    public DosInt27Handler DosInt27Handler { get; }
+
     /// <summary>
     /// Gets the INT 28h DOS services.
     /// </summary>
@@ -191,18 +194,6 @@ public sealed class Dos : IStatefulDevice<DosState>, IDriveStatusProvider, IDisc
     /// <param name="ioPortDispatcher">The I/O port dispatcher for accessing hardware ports.</param>
     /// <param name="loggerService">The logger service implementation.</param>
     /// <param name="floppyDiskTimingService">Floppy I/O timing service used by absolute floppy image reads and writes.</param>
-    /// <param name="options">DOS runtime options projected from the command-line configuration.</param>
-    /// <param name="memory">The emulator memory.</param>
-    /// <param name="functionHandlerProvider">Provides current call flow handler to peek call stack.</param>
-    /// <param name="stack">The CPU stack.</param>
-    /// <param name="state">The CPU state.</param>
-    /// <param name="biosKeyboardBuffer">The BIOS keyboard buffer structure in emulated memory.</param>
-    /// <param name="keyboardInt16Handler">The BIOS interrupt handler that writes/reads the BIOS Keyboard Buffer.</param>
-    /// <param name="biosDataArea">The memory mapped BIOS values and settings.</param>
-    /// <param name="vgaFunctionality">The high-level VGA functions.</param>
-    /// <param name="envVars">The DOS environment variables.</param>
-    /// <param name="ioPortDispatcher">The I/O port dispatcher for accessing hardware ports.</param>
-    /// <param name="loggerService">The logger service implementation.</param>
     /// <param name="channelCreator">The sound channel creator, used to stream CD audio when an image is mounted.</param>
     /// <param name="activityNotifier">Notifier that surfaces per-drive read/write activity to the UI.</param>
     /// <param name="a20Gate">The A20 gate used by XMS.</param>
@@ -302,6 +293,7 @@ public sealed class Dos : IStatefulDevice<DosState>, IDriveStatusProvider, IDisc
             functionHandlerProvider, stack, state, serviceCallEvents, floppyDiskTimingService, _loggerService);
         DosInt26Handler = new DosDiskInt26Handler(_memory, DosDriveManager,
             functionHandlerProvider, stack, state, serviceCallEvents, floppyDiskTimingService, _loggerService);
+        DosInt27Handler = new DosInt27Handler(_memory, functionHandlerProvider, stack, state, serviceCallEvents, DosInt21Handler, _loggerService);
         DosInt28Handler = new DosInt28Handler(_memory, functionHandlerProvider,
             stack, state, serviceCallEvents, _loggerService);
 

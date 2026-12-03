@@ -1,8 +1,7 @@
 namespace Spice86.Tests.CpuTests.SingleStepTests;
 
 using Microsoft.Extensions.Logging;
-
-using NSubstitute;
+using Microsoft.Extensions.Logging.Abstractions;
 
 using Spice86.Logging;
 
@@ -25,11 +24,11 @@ using Spice86.Shared.Utils;
 public class SingleStepTestMinimalMachine : IDisposable {
     private readonly IList<uint> _modifiedAddresses = new List<uint>();
     private readonly CfgNodeExecutionCompiler _cfgNodeExecutionCompiler;
-    public SingleStepTestMinimalMachine(CpuModel cpuModel) {
+    public SingleStepTestMinimalMachine(CpuModel cpuModel, bool enableSpeculativeExploration = false) {
 
         State state = new State(cpuModel);
         State = state;
-        ILogger loggerService = Substitute.For<ILogger>();
+        ILogger loggerService = NullLogger.Instance;
         Spice86LoggerState loggerState = new();
         PauseHandler pauseHandler = new PauseHandler(loggerService);
         AddressReadWriteBreakpoints memoryBreakpoints = new();
@@ -38,13 +37,8 @@ public class SingleStepTestMinimalMachine : IDisposable {
         Memory memory = new(memoryBreakpoints, new Ram(A20Gate.EndOfHighMemoryArea + 1u), new A20Gate(), mmu, false);
         Memory = memory;
         EmulatorBreakpointsManager emulatorBreakpointsManager = new(pauseHandler, state, memory, memoryBreakpoints, ioBreakpoints);
-        for (uint address = 0; address < memory.Length; address++) {
-            // monitor what is written in ram so that we can restore it to 0 after
-            AddressBreakPoint breakPoint = new AddressBreakPoint(BreakPointType.MEMORY_WRITE, address,
-                (breakPoint, address) => _modifiedAddresses.Add((uint)address), false
-            );
-            emulatorBreakpointsManager.ToggleBreakPoint(breakPoint, true);
-        }
+        emulatorBreakpointsManager.ToggleBreakPoint(new UnconditionalBreakPoint(BreakPointType.MEMORY_WRITE,
+            (_, address) => _modifiedAddresses.Add((uint)address), removeOnTrigger: false), true);
         IOPortDispatcher ioPortDispatcher =
             new(emulatorBreakpointsManager.IoReadWriteBreakpoints, state, loggerService, false);
         CallbackHandler callbackHandler = new(state, loggerService);
@@ -54,7 +48,8 @@ public class SingleStepTestMinimalMachine : IDisposable {
         CfgNodeExecutionCompiler executionCompiler = new CfgNodeExecutionCompiler(new CfgNodeExecutionCompilerMonitor(loggerService), loggerService, JitMode.InterpretedOnly, TestJitSettings.Rewriter, TestJitSettings.GeneratorIr);
         _cfgNodeExecutionCompiler = executionCompiler;
         Cpu = new CfgCpu(memory, state, ioPortDispatcher, callbackHandler, dualPic,
-            emulatorBreakpointsManager, pauseHandler, functionCatalogue, false, false, true, true, false, loggerService,
+            emulatorBreakpointsManager, pauseHandler, functionCatalogue, false, false, true, true,
+            enableSpeculativeExploration: enableSpeculativeExploration, loggerService,
             loggerState, executionCompiler, new SequentialIdAllocator());
     }
 

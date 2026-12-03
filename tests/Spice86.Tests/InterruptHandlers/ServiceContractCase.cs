@@ -29,7 +29,7 @@ public sealed record ServiceContractCase {
     public ushort? CallbackNumber { get; init; }
 
     /// <summary>Whether the machine is built with XMS enabled.</summary>
-    public bool NeedsXms { get; init; }
+    public bool? NeedsXms { get; init; } = false;
 
     /// <summary>Whether the machine is built with EMS enabled.</summary>
     public bool NeedsEms { get; init; }

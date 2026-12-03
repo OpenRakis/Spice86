@@ -39,6 +39,18 @@ public class BaseInstructionParser {
     protected bool HasOperandSize8(ushort opcode) {
         return (opcode & SizeMask) == 0;
     }
+
+    protected IVisitableAstNode[] WithIoPrivilegeCheck(params IVisitableAstNode[] operations) =>
+        _state.SupportsProtectedMode
+            ? [new InstructionExecutionHelperCallNode(InstructionExecutionHelperOperation.EnsureIoPrivilege), .. operations]
+            : operations;
+
+    protected IVisitableAstNode LoadSegment(int index, ValueNode selector) =>
+        _state.SupportsProtectedMode
+            ? new InstructionExecutionHelperCallNode(InstructionExecutionHelperOperation.LoadSegmentRegister,
+                _astBuilder.Constant.ToNode((uint)index), selector)
+            : _astBuilder.Assign(DataType.UINT16, _astBuilder.Register.SReg(index), selector);
+
     protected BitWidth GetBitWidth(InstructionField<ushort> opcodeField, bool is32) {
         return HasOperandSize8(opcodeField.Value) ? BitWidth.BYTE_8 : is32 ? BitWidth.DWORD_32 : BitWidth.WORD_16;
     }
@@ -168,11 +180,11 @@ public class BaseInstructionParser {
             MethodCallValueNode ioRead = _astBuilder.Io.IoRead(dataType, portNode);
             displayAst = new InstructionNode(InstructionOperation.IN, accumulator, portNode);
             execAst = _astBuilder.WithIpAdvancement(instr,
-                _astBuilder.Assign(dataType, accumulator, ioRead));
+                WithIoPrivilegeCheck(_astBuilder.Assign(dataType, accumulator, ioRead)));
         } else {
             MethodCallNode ioWrite = _astBuilder.Io.IoWrite(dataType, portNode, accumulator);
             displayAst = new InstructionNode(InstructionOperation.OUT, portNode, accumulator);
-            execAst = _astBuilder.WithIpAdvancement(instr, ioWrite);
+            execAst = _astBuilder.WithIpAdvancement(instr, WithIoPrivilegeCheck(ioWrite));
         }
         return (displayAst, execAst);
     }

@@ -483,8 +483,10 @@ public sealed class IrInterruptServiceCallsTest {
     /// frame's SS/SP/CS/FLAGS/DF; the contract's input reads come from the argument children. Its
     /// may-writes are the contract's writes only, the popped frame restoring each flag's pre-call
     /// value except declared flag results.</summary>
-    [Fact]
-    public void DirectEffectsWriteOnlyTheResultTargets() {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DirectEffectsWriteOnlyTheResultTargets(bool writesFrame) {
         // Arrange: int 17h WriteCharacter, declared Writes = Ah|Carry.
         InterruptServiceEntry entry = InterruptServiceAttributes
             .Of(typeof(SystemBiosInt17Handler), ServiceSelector.Ah)
@@ -493,6 +495,7 @@ public sealed class IrInterruptServiceCallsTest {
             [(RegisterNode)IrValueSets.NodeOf(CpuValues.Al),
                 (RegisterNode)IrValueSets.NodeOf(CpuValues.Dx)]) {
             Results = [new RegisterNode(DataType.UINT8, 4), new CpuFlagNode(Flags.Carry)],
+            WritesFrame = writesFrame,
             ReturnSegment = new SegmentVariableNode(0x1000),
             ReturnOffset = new OffsetLiteralNode(0x1234)
         };
@@ -503,16 +506,19 @@ public sealed class IrInterruptServiceCallsTest {
         // Assert
         effects.MustWrite.Should().Be(CpuValues.Ah | CpuValues.Carry,
             "only the result targets are must-written");
-        effects.Reads.Should().Be(
-            CpuValues.Ss | CpuValues.Sp | CpuValues.Cs
-                | CpuValues.StatusFlags | CpuValues.Direction,
-            "the call pushes the interrupt frame; input reads come from the argument children");
+        CpuValues expectedReads = CpuValues.Ss | CpuValues.Sp;
+        if (writesFrame) {
+            expectedReads |= CpuValues.Cs | CpuValues.StatusFlags | CpuValues.Direction;
+        }
+        effects.Reads.Should().Be(expectedReads,
+            "a framed call reads FLAGS and CS, and the entry hook reads the stack");
         effects.MayWrite.Should().Be(CpuValues.Ah | CpuValues.Carry,
             "may-write is the contract's writes; the popped frame keeps each flag's pre-call " +
             "value except declared flag results");
-        effects.TokenReads.Should().Be(IrTokens.Memory,
-            "a direct call still touches memory conservatively");
-        effects.TokenWrites.Should().Be(IrTokens.Memory);
+        effects.TokenReads.Should().Be(IrTokens.Memory | IrTokens.CpuControl,
+            "a direct call saves the caller's interrupt state");
+        effects.TokenWrites.Should().Be(IrTokens.Memory | IrTokens.CpuControl,
+            "a direct call clears and restores interrupt state");
         effects.MayFault.Should().BeFalse();
         effects.DeliversInterrupts.Should().BeFalse();
     }

@@ -239,10 +239,14 @@ internal sealed class IrSegmentValues {
                 Right: ConstantNode direction }) {
             return new SegmentValue.Known(direction.Value != 0 ? (ushort)1 : (ushort)0);
         }
-        if (statement.Node is not BinaryOperationNode {
+        ValueNode right;
+        if (LoadedSegmentValue(statement, info.Value) is { } selector) {
+            right = selector;
+        } else if (statement.Node is BinaryOperationNode {
                 BinaryOperation: BinaryOperation.ASSIGN, Left: RegisterNode left,
-                Right: ValueNode right }
-            || !IrSegmentValueResolver.CoversWord(info.Value, left)) {
+                Right: ValueNode assigned } && IrSegmentValueResolver.CoversWord(info.Value, left)) {
+            right = assigned;
+        } else {
             return SegmentValue.Unknown.Instance;
         }
         if (IrSegmentValueResolver.ConstantWordOf(right) is { } constant) {
@@ -264,6 +268,18 @@ internal sealed class IrSegmentValues {
             return StackValue(statement, visiting);
         }
         return SegmentValue.Unknown.Instance;
+    }
+
+    private static ValueNode? LoadedSegmentValue(IrStatement statement, IrSsaValue value) {
+        if (statement.Node is InstructionExecutionHelperCallNode {
+                Operation: InstructionExecutionHelperOperation.LoadSegmentRegister,
+                Arguments: [ConstantNode register, ValueNode selector]
+            }
+            && register.Value <= (ulong)(IrSsaValue.Gs - IrSsaValue.Es)
+            && value == IrSsaValue.Es + (int)register.Value) {
+            return selector;
+        }
+        return null;
     }
 
     /// <summary>The value <paramref name="statement"/> reads off the stack: every stack read of the

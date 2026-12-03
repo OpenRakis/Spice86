@@ -273,11 +273,11 @@ Also, while in Seer, set Settings/Configuration/Assembly/Disassembly Mode to
 | **CPU** | 8086/8088 fully implemented and tested |
 |  | 80186 (BOUND instruction missing) |
 |  | 80286 (protected mode not implemented) |
-|  | 80386 (partial support, protected mode not implemented) |
+|  | 80386 (partial protected-mode support, including paging and task gates) |
 |  | Only 16-bit instructions fully supported |
 |  | Most 32-bit instructions implemented but not fully tested |
 |  | No FPU except detection instructions |
-| **Memory** | 1MB address space with segmented addressing |
+| **Memory** | Segmented addressing; 16 MB of RAM by default, configurable up to 64 MB with `--RamSizeKb` |
 |  | A20 Gate support |
 |  | EMS 3.2 implemented |
 |  | XMS 4.0 is implemented |

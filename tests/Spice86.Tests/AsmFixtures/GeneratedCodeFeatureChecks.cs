@@ -288,7 +288,7 @@ internal static class GeneratedCodeFeatureChecks {
     ];
 
     public static readonly GeneratedCodeCheck[] DosExecModesAndOverlays = [
-        new(MethodSignature, "public virtual (ushort result, ushort result2, ushort result3, bool result4, bool result5, bool result6, bool result7, bool result8) unknown_016F_0246_01936(ushort word1, ushort word2) {"),
+        new(MethodSignature, "public virtual (ushort result, ushort result2, ushort result3, ushort result4, bool result5, bool result6, bool result7, bool result8, bool result9) unknown_016F_0246_01936(ushort word1, ushort word2) {"),
         new(Contains, "(AX, CarryFlag) = ServiceCall(cs1, 0x01E3, Dos, () => Dos.LoadProgramOnly(Dos.StringDecoder.GetDosString(DS, 0x02F1, '\\0'), ES, 0x0371, 0x4B01), r => CarryOnInterruptStack(r.failed));"),
         new(Contains, "return Returned;"),
         new(Contains, "InterruptCall(cs1, 0x01C0, 0x60, cs2, 0x0118, unknown_01D9_0118_01EA8Entry);"),

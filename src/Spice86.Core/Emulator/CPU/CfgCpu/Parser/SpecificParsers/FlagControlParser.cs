@@ -29,7 +29,13 @@ public class FlagControlParser : BaseInstructionParser {
         CfgInstruction instr = new(_idAllocator.AllocateId(), context.Address, context.OpcodeField, context.Prefixes, 1);
         BinaryOperationNode flagAssignment = _astBuilder.Assign(DataType.BOOL, flagNode, _astBuilder.Constant.ToNode(DataType.BOOL, value));
         InstructionNode displayAst = new InstructionNode(displayOp);
-        IVisitableAstNode execAst = _astBuilder.WithIpAdvancement(instr, flagAssignment);
+        IVisitableAstNode execAst;
+        if (displayOp == InstructionOperation.CLI) {
+            execAst = _astBuilder.WithIpAdvancement(instr,
+                WithIoPrivilegeCheck(flagAssignment));
+        } else {
+            execAst = _astBuilder.WithIpAdvancement(instr, flagAssignment);
+        }
         instr.AttachAsts(displayAst, execAst);
         // CLI (opcode 0xFA) must start a new CfgBlock so external interrupt delivery
         // happens at the boundary just before interrupts are disabled.
@@ -45,7 +51,8 @@ public class FlagControlParser : BaseInstructionParser {
         BinaryOperationNode flagAssignment = _astBuilder.Assign(DataType.BOOL, flagNode, _astBuilder.Constant.ToNode(DataType.BOOL, 1UL));
         IVisitableAstNode setInterruptShadowing = _astBuilder.Flag.SetInterruptShadowingIfInterruptDisabled();
         InstructionNode displayAst = new InstructionNode(InstructionOperation.STI);
-        IVisitableAstNode execAst = _astBuilder.WithIpAdvancement(instr, setInterruptShadowing, flagAssignment);
+        IVisitableAstNode execAst = _astBuilder.WithIpAdvancement(instr,
+            WithIoPrivilegeCheck(setInterruptShadowing, flagAssignment));
         instr.AttachAsts(displayAst, execAst);
         // STI must terminate its CfgBlock so external interrupt delivery happens at the
         // boundary just after interrupts are enabled (after the one-instruction shadow).

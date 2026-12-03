@@ -1,6 +1,7 @@
 namespace Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Ir.Memory;
 
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast;
+using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Instruction;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Operations;
 using Spice86.Core.Emulator.CPU.CfgCpu.ControlFlowGraph;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Value;
@@ -109,6 +110,10 @@ internal sealed class GlobalAccessClassification {
     /// location classes sorted by value.</summary>
     public IReadOnlyList<GlobalClassInfo> Classes { get; private set; } = [];
 
+    /// <summary>Location classes with proven addresses, including locations accessed through a register class.</summary>
+    public IEnumerable<GlobalClassInfo> LocationClasses =>
+        _locationByValue.OrderBy(pair => pair.Key).Select(pair => pair.Value);
+
     /// <summary>Every emitted table class, in the same order as <see cref="Classes"/>.</summary>
     public IReadOnlyList<TableClassInfo> TableClasses { get; private set; } = [];
 
@@ -149,7 +154,7 @@ internal sealed class GlobalAccessClassification {
     /// <see cref="IrValueRanges"/> per method.</summary>
     public static GlobalAccessClassification Build(
         IEnumerable<(IrMethod Method, IrSegmentValues Values, IrSsa Ssa)> methods,
-        ProgramImages images) {
+        ProgramImages images, bool unifyRegisterAccesses = false) {
         GlobalAccessClassification classification = new(images);
         List<(IrMethod Method, IrSegmentValues Values, IrSsa Ssa)> prepared = [.. methods];
         foreach ((IrMethod method, _, _) in prepared) {
@@ -182,8 +187,36 @@ internal sealed class GlobalAccessClassification {
                 }
             }
         }
+        if (unifyRegisterAccesses) {
+            classification.UnifyRegisterAccesses();
+        }
         classification.OrderClasses();
         return classification;
+    }
+
+    private void UnifyRegisterAccesses() {
+        foreach ((SegmentedPointerNode pointer, Target target) in _targets.ToArray()) {
+            if (target.Class.SegmentValue is null
+                || !IrGlobalAccesses.TryAccess(pointer, out ConstantMemoryAccess access)
+                || access.Segment == SegmentRegisterIndex.CsIndex
+                || !_registerClass.TryGetValue(access.Segment, out GlobalClassInfo? registerClass)) {
+                continue;
+            }
+            RegisterGlobalPropertyKey key = new(access.Segment, access.Offset, access.Width);
+            registerClass.Properties.TryAdd((access.Offset, access.Width),
+                new GlobalClassProperty(access.Offset, access.Width, key));
+            _targets[pointer] = new Target(registerClass, key);
+        }
+        _classesByAccess.Clear();
+        foreach ((SegmentedPointerNode pointer, Target target) in _targets) {
+            if (!IrGlobalAccesses.TryAccess(pointer, out ConstantMemoryAccess access)) {
+                continue;
+            }
+            if (!_classesByAccess.TryGetValue(access, out HashSet<GlobalClassInfo>? classes)) {
+                classes = _classesByAccess[access] = [];
+            }
+            classes.Add(target.Class);
+        }
     }
 
     /// <summary>Where an access sits: its method, block and statement index (the count for a
@@ -194,10 +227,16 @@ internal sealed class GlobalAccessClassification {
         Func<IrSsaValue, IrSsaValue, bool> SameValue);
 
     private void CollectImmediateValue(IrStatement statement) {
-        if (statement.Node is BinaryOperationNode {
+        ValueNode? right = statement.Node switch {
+            BinaryOperationNode {
                 BinaryOperation: BinaryOperation.ASSIGN, Left: SegmentRegisterNode,
-                Right: ValueNode right }
-            && IrSegmentValueResolver.ConstantWordOf(right) is { } value) {
+                Right: ValueNode assigned } => assigned,
+            InstructionExecutionHelperCallNode {
+                Operation: InstructionExecutionHelperOperation.LoadSegmentRegister,
+                Arguments: [_, ValueNode selector] } => selector,
+            _ => null
+        };
+        if (right is not null && IrSegmentValueResolver.ConstantWordOf(right) is { } value) {
             _immediateSetValues.Add(value);
         }
     }
@@ -357,10 +396,12 @@ internal sealed class GlobalAccessClassification {
         foreach (GlobalClassInfo classInfo in _locationByValue.Values) {
             classInfo.SetFromImmediate = classInfo.SegmentValue is { } segmentValue && _immediateSetValues.Contains(segmentValue);
         }
+        HashSet<GlobalClassInfo> used = [.. _targets.Values.Select(target => target.Class)];
         Classes = IrGlobalAccesses.RegistersInClassOrder
-            .Where(_registerClass.ContainsKey)
+            .Where(register => _registerClass.TryGetValue(register, out GlobalClassInfo? info) && used.Contains(info))
             .Select(register => _registerClass[register])
-            .Concat(_locationByValue.OrderBy(pair => pair.Key).Select(pair => pair.Value))
+            .Concat(_locationByValue.OrderBy(pair => pair.Key).Select(pair => pair.Value)
+                .Where(used.Contains))
             .ToList();
         TableClasses = IrGlobalAccesses.RegistersInClassOrder
             .Where(_tableRegisterClass.ContainsKey)

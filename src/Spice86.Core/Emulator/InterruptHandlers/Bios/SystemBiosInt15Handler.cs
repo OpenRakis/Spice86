@@ -94,6 +94,13 @@ public class SystemBiosInt15Handler : InterruptHandler {
     /// <inheritdoc />
     public override void Run() {
         byte operation = State.AH;
+        if (!HasRunnable(operation)) {
+            if (LoggerService.IsEnabled(LogLevel.Warning)) {
+                LoggerService.LogWarning("INT 15h: unsupported function AH={AH:X2}, AL={AL:X2}", operation, State.AL);
+            }
+            Unsupported();
+            return;
+        }
         Run(operation);
     }
 
@@ -205,7 +212,7 @@ public class SystemBiosInt15Handler : InterruptHandler {
 
     /// <summary>Returns the contiguous extended memory size in KB above 1MB.</summary>
     public (ushort extendedMemoryKB, bool failed) GetExtendedMemorySize() {
-        ushort ax = _a20Gate.IsEnabled || _configuration.Xms is true
+        ushort ax = _a20Gate.IsEnabled || _configuration.Xms is not false
             ? (ushort)0 //Either the HMA is not accessible, or the DOS driver protects it.
             : (ushort)(A20Gate.EndOfHighMemoryArea - A20Gate.StartOfHighMemoryArea);
         return (ax, false);
