@@ -48,9 +48,13 @@ internal sealed class MouseDriverStateStorage(IMouseDriver driver, IMouseDevice 
             MinY = reader.ReadInt32(),
             MaxY = reader.ReadInt32()
         };
+        double mouseXRelative = reader.ReadDouble();
+        double mouseYRelative = reader.ReadDouble();
         MouseDeviceState mouse = device.CaptureState() with {
-            MouseXRelative = reader.ReadDouble(),
-            MouseYRelative = reader.ReadDouble(),
+            MouseXRelative = mouseXRelative,
+            MouseYRelative = mouseYRelative,
+            PreviousMouseXRelative = mouseXRelative,
+            PreviousMouseYRelative = mouseYRelative,
             DeltaX = reader.ReadDouble(),
             DeltaY = reader.ReadDouble(),
             DoubleSpeedThreshold = reader.ReadInt32(),
