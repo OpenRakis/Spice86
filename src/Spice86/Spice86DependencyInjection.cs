@@ -1026,7 +1026,9 @@ public class Spice86DependencyInjection : IDisposable {
 
                 _debuggerTabRegistry.Dispose();
                 _dumpProgressUiService?.Dispose();
-                _mcpHttpTransport?.DisposeAsync().AsTask().GetAwaiter().GetResult();
+                if(_mcpHttpTransport is not null) {
+                    Task.Run(() => _mcpHttpTransport.DisposeAsync().AsTask()).GetAwaiter().GetResult();
+                }
 
                 ProgramExecutor.Dispose();
 
