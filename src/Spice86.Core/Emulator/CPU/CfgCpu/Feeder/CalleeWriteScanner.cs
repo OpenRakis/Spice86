@@ -292,7 +292,7 @@ internal sealed class CalleeWriteScanner {
             List<CfgInstruction>? targets = node.StaticSuccessorAddresses.Count == 0
                 ? ObservedTargetNodes(node)
                 : NodesAt(node.StaticSuccessorAddresses);
-            return targets is null ? RegionNode.Escape : new RegionNode(0, false, targets, null, false);
+            return targets is null ? RegionNode.Escape : new RegionNode(RegisterWriteSet.MayWrite(node), false, targets, null, false);
         }
         List<CfgInstruction>? successors = NodesAt(node.StaticSuccessorAddresses);
         if (node.StaticSuccessorAddresses.Count == 0 || successors is null) {

@@ -78,6 +78,24 @@ public class CalleeWriteScannerTest : SpeculativeTestBase {
     }
 
     [Fact]
+    public void LoopJumpWritesCx() {
+        // L: lodsb; stosb; loop L; ret
+        DecodeRoutine(0x100, 0xAC, 0xAA, 0xE2, 0xFC, 0xC3);
+
+        ushort mask = CreateScanner(returnsBalanced: true).MayWrite(At(0x100));
+
+        Assert.NotEqual(0, mask & (ushort)RegisterBits.Cx);
+    }
+
+    [Fact]
+    public void OrdinaryJumpDoesNotWriteCx() {
+        // mov bx,1; jmp done; done: ret
+        DecodeRoutine(0x100, 0xBB, 0x01, 0x00, 0xEB, 0x00, 0xC3);
+
+        Assert.Equal(Regs(RegisterBits.Bx), CreateScanner(returnsBalanced: true).MayWrite(At(0x100)));
+    }
+
+    [Fact]
     public void PathEndingInAnIndirectJumpMayReachAReturn() {
         // cmp ax,0; je err; mov bx,1; ret; err: mov di,0; jmp si - the indirect jump may come back
         DecodeRoutine(0x100, 0x83, 0xF8, 0x00, 0x74, 0x04, 0xBB, 0x01, 0x00, 0xC3,
