@@ -617,6 +617,19 @@ public sealed class SpeculativeExplorerCandidateTest : SpeculativeTestBase {
         }
     }
 
+    private void WriteBytes(SegmentedAddress address, params byte[] bytes) {
+        uint phys = MemoryUtils.ToPhysicalAddress(address.Segment, address.Offset);
+        for (int i = 0; i < bytes.Length; i++) {
+            Memory.UInt8[phys + (uint)i] = bytes[i];
+        }
+    }
+
+    private CfgInstruction ParseInserted(SegmentedAddress address) {
+        CfgInstruction instruction = Parser.ParseInstructionAt(address);
+        NodeIndex.Insert(instruction);
+        return instruction;
+    }
+
     private void WriteCallNear(SegmentedAddress address, SegmentedAddress target) {
         uint phys = MemoryUtils.ToPhysicalAddress(address.Segment, address.Offset);
         short relative = (short)(target.Offset - (address.Offset + 3));
@@ -661,6 +674,48 @@ public sealed class SpeculativeExplorerCandidateTest : SpeculativeTestBase {
         // Assert
         NodeIndex.HasAddress(target).Should().BeTrue(
             "CS is never cleared by a call: a ret/retf/iret always lands in a known CS");
+    }
+
+    [Fact]
+    public void DependentEvaluationThatAddsAnotherDependentDoesNotThrow() {
+        // Arrange: the indirect call bx at 0x20 is the first dependent of the nop anchor. Its
+        // evaluation decodes the continuation missing from the callee proof chain of the direct
+        // call at 0x30; proving that chain decodes the continuation at 0x33 under the same anchor,
+        // where jmp cx becomes a second dependent while the first evaluation is still active.
+        SegmentedAddress anchorAddress = new(0x200, 0x10);
+        SegmentedAddress addedDependentTarget = new(0x200, 0x70);
+        WriteBytes(anchorAddress, 0x90);
+        WriteBytes(new SegmentedAddress(0x200, 0x11), 0x74, 0x0D);
+        WriteBytes(new SegmentedAddress(0x200, 0x13), 0xEB, 0x1B);
+        WriteBytes(new SegmentedAddress(0x200, 0x20), 0xFF, 0xD3);
+        WriteCallNear(new SegmentedAddress(0x200, 0x30), new SegmentedAddress(0x200, 0x40));
+        WriteBytes(new SegmentedAddress(0x200, 0x33), 0xFF, 0xE1);
+        WriteBytes(new SegmentedAddress(0x200, 0x40), 0xFF, 0xD2);
+        WriteBytes(new SegmentedAddress(0x200, 0x42), 0xC3);
+        WriteCallNear(new SegmentedAddress(0x200, 0x50), new SegmentedAddress(0x200, 0x60));
+        WriteBytes(new SegmentedAddress(0x200, 0x53), 0xC3);
+        WriteBytes(new SegmentedAddress(0x200, 0x60), 0xC3);
+        WriteNop(addedDependentTarget);
+        WriteRet(new SegmentedAddress(0x200, 0x71));
+        RegisterImage();
+        CfgInstruction xIndirectCall = ParseInserted(new SegmentedAddress(0x200, 0x40));
+        ParseInserted(new SegmentedAddress(0x200, 0x42));
+        CfgInstruction zCall = ParseInserted(new SegmentedAddress(0x200, 0x50));
+        ParseInserted(new SegmentedAddress(0x200, 0x60));
+        NodeLinker.Link(InstructionSuccessorType.Normal, xIndirectCall, zCall);
+        _explorer.RecordCallReturnEvidence(new SegmentedAddress(0x200, 0x60), true);
+        CfgInstruction anchor = Parser.ParseInstructionAt(anchorAddress);
+        NodeIndex.Insert(anchor);
+        State.BX = 0x53;
+        State.CX = addedDependentTarget.Offset;
+        _explorer.ExploreFrom(anchor);
+
+        // Act
+        _explorer.EvaluateAnchorDependents(anchor);
+
+        // Assert
+        NodeIndex.HasAddress(addedDependentTarget).Should().BeTrue(
+            "the dependent added during the loop is evaluated in the same pass");
     }
 
     [Fact]

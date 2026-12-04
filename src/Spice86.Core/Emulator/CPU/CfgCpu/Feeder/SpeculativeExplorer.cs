@@ -1362,8 +1362,8 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         }
         RetryPending(anchor);
         if (_anchorDependents.TryGetValue(anchor, out List<AnchorDependent>? dependents)) {
-            foreach (AnchorDependent dependent in dependents) {
-                EvaluateDependent(anchor, dependent);
+            for (int i = 0; i < dependents.Count; i++) {
+                EvaluateDependent(anchor, dependents[i]);
             }
         }
         // The walk was a one-shot cost: a reloaded instruction that claimed nothing must not keep
