@@ -1040,7 +1040,6 @@ internal static class AsmFixtureCatalog {
         AsmRunSettings settings = new() {
             BinName = "speculative_set_vector",
             MaxCycles = 0x400000,
-            EnablePit = true,
             InstallInterruptVectors = true,
             AsmHandlersSegment = 0xD000
         };
@@ -1066,7 +1065,6 @@ internal static class AsmFixtureCatalog {
         AsmRunSettings settings = new() {
             BinName = "speculative_ivt_write",
             MaxCycles = 0x400000,
-            EnablePit = true,
             InstallInterruptVectors = true,
             AsmHandlersSegment = 0xD000
         };
