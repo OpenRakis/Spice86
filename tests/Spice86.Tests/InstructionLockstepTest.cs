@@ -19,7 +19,7 @@ public sealed class InstructionLockstepTest {
     [InlineData("console_ah09_ctrl_c_break.ivt.spec")]
     public void StrictOutputWithoutRewritesMatchesTheInterpreterAtEveryInstruction(string key) {
         // Act
-        IReadOnlyList<(string Variant, string? Failure, int Compared)> results =
+        IReadOnlyList<LockstepResult> results =
             GeneratedCodeMachineTestRunner.RunLockstep(GeneratedScenarioCatalog.Case(key), AsmFidelity.Optimized);
 
         // Assert
@@ -37,7 +37,7 @@ public sealed class InstructionLockstepTest {
     [InlineData("dataflow_overwritten_stores.spec", "before instruction 5 at F000:0014: EAX i=0x2000 g=0x0")]
     public void StrictOutputWithRewritesFailsAtTheFirstDifferentInstruction(string key, string expected) {
         // Act
-        IReadOnlyList<(string Variant, string? Failure, int Compared)> results =
+        IReadOnlyList<LockstepResult> results =
             GeneratedCodeMachineTestRunner.RunLockstep(GeneratedScenarioCatalog.Case(key), AsmFidelity.Optimized);
 
         // Assert

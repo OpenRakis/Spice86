@@ -223,8 +223,9 @@ doc: the condition and what goes wrong without it.
   and flags at every probe and RAM at the sampled ones, so a RAM difference that comes and goes
   between two samples is not seen. Both stop comparing at their first hardware interrupt, which
   generated code takes at an event check. The generated run must compare every instruction the
-  interpreted run recorded unless both took an interrupt. An execution that never reaches a printed
-  instruction in either run (the batch file scenarios) compares none and passes.
+  interpreted run recorded unless both took an interrupt. An execution whose interpreted run recorded
+  no instruction and took no interrupt fails, unless its scenario is marked with
+  `WithNoGuestInstructions` (a batch script of shell built-ins), and a marked one must end that way.
   The final-state gate at this level also compares the final registers and flags (not IP) and
   fails on any site that skips stack writes. Cases under `AbandonedStackSlotsUnobserved` are
   skipped, and timing-dependent executions and two cases that read a time-dependent device status

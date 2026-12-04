@@ -34,6 +34,9 @@ internal sealed class InstructionLockstepObserver : IInstructionProbeObserver {
     /// <summary>How many probes were compared.</summary>
     public int Compared => _index;
 
+    /// <summary>How far the comparison reached, set by <see cref="Finish"/>.</summary>
+    public LockstepCoverage Coverage { get; private set; }
+
     /// <summary>Starts observing the generated code of <paramref name="machine"/>.</summary>
     public void Install(Machine machine) {
         _machine = machine;
@@ -54,7 +57,11 @@ internal sealed class InstructionLockstepObserver : IInstructionProbeObserver {
             _machine = null;
         }
         int recorded = _trace.Snapshots.Count;
-        if (Failure is not null || _index == recorded || (_deliveredInterrupt && _trace.EndedByHardwareInterrupt)) {
+        bool bothInterrupted = _deliveredInterrupt && _trace.EndedByHardwareInterrupt;
+        Coverage = bothInterrupted ? LockstepCoverage.InterruptTruncated
+            : _index == 0 && recorded == 0 ? LockstepCoverage.NoObservation
+            : LockstepCoverage.Full;
+        if (Failure is not null || _index == recorded || bothInterrupted) {
             return;
         }
         Failure = _deliveredInterrupt

@@ -255,7 +255,7 @@ internal sealed class GeneratedCodeMachineTestRunner {
 
     /// <summary>Runs one catalogue case discovered fresh through <see cref="RunLockstep(CfgPartitionedProgram, AsmRunSettings, IReadOnlyList{AsmScenario}, GenerationPolicy)"/>,
     /// under the case's own relaxations and <paramref name="fidelity"/>.</summary>
-    public static IReadOnlyList<(string Variant, string? Failure, int Compared)> RunLockstep(
+    public static IReadOnlyList<LockstepResult> RunLockstep(
         GeneratedScenarioCase scenarioCase, AsmFidelity fidelity) {
         using AsmRunScope discovery = scenarioCase.DiscoveryScenario.Prepare();
         (CfgPartitionedProgram program, _) = GenerateProgram(discovery);
@@ -289,7 +289,9 @@ internal sealed class GeneratedCodeMachineTestRunner {
     /// <see cref="GenerationRelaxation.AbandonedStackSlotsUnobserved"/> is skipped: that relaxation
     /// leaves stack bytes unwritten, which the level does not allow. A case already registered at
     /// <see cref="AsmFidelity.Exact"/> is skipped too: the case of the same fixture without it runs
-    /// the same check under the same key.
+    /// the same check under the same key. An execution with
+    /// <see cref="LockstepCoverage.NoObservation"/> fails unless its scenario is marked with
+    /// <see cref="AsmScenario.WithNoGuestInstructions"/>, and a marked one must end with it.
     /// </summary>
     private static void AssertExactLockstep(CfgPartitionedProgram program, AsmRunSettings discoverySettings,
         IReadOnlyList<AsmScenario> executions) {
@@ -299,9 +301,17 @@ internal sealed class GeneratedCodeMachineTestRunner {
         }
         string key = GoldenKey(discoverySettings);
         bool readsTimeDependentStatus = TimeDependentStatusReads.Contains(key);
-        IReadOnlyList<(string Variant, string? Failure, int Compared)> results = RunLockstep(program,
+        IReadOnlyList<LockstepResult> results = RunLockstep(program,
             discoverySettings, executions, casePolicy with { Fidelity = AsmFidelity.Exact });
         for (int i = 0; i < results.Count; i++) {
+            if (executions[i].RunsNoGuestInstructions) {
+                results[i].Coverage.Should().Be(LockstepCoverage.NoObservation,
+                    "{0} {1} is marked as running no printed guest instruction", key, results[i].Variant);
+            } else {
+                results[i].Coverage.Should().NotBe(LockstepCoverage.NoObservation,
+                    "the lockstep of {0} {1} compared nothing, which only a scenario marked with WithNoGuestInstructions may do",
+                    key, results[i].Variant);
+            }
             if (executions[i].TimingDependentReason is null && !readsTimeDependentStatus) {
                 results[i].Failure.Should().BeNull(
                     "AsmExact code must leave the interpreter's state before every instruction of {0} {1}",
@@ -316,9 +326,9 @@ internal sealed class GeneratedCodeMachineTestRunner {
     /// <see cref="InstructionTrace"/>; the generated run compares every probe with it through an
     /// <see cref="InstructionLockstepObserver"/>. Both runs check the scenario's oracle, and the final
     /// states go through the differential gate. Returns the first lockstep difference of each
-    /// execution, or null, and how many instructions were compared.
+    /// execution, or null, how many instructions were compared and how far the comparison reached.
     /// </summary>
-    public static IReadOnlyList<(string Variant, string? Failure, int Compared)> RunLockstep(
+    public static IReadOnlyList<LockstepResult> RunLockstep(
         CfgPartitionedProgram program, AsmRunSettings discoverySettings,
         IReadOnlyList<AsmScenario> executions, GenerationPolicy policy) {
         GeneratedCSharpProgram generated = new CfgCSharpGenerator(new GeneratorOptions {
@@ -329,7 +339,7 @@ internal sealed class GeneratedCodeMachineTestRunner {
         string goldenKey = GoldenKey(discoverySettings with { GenerationPolicy = policy });
         WriteGeneratedSource(goldenKey + ".probes", generated);
         List<string> printedAddresses = [.. generated.Manifest.AddressMap.Select(entry => entry.Address)];
-        List<(string Variant, string? Failure, int Compared)> results = [];
+        List<LockstepResult> results = [];
         foreach (AsmScenario execution in executions) {
             FinalStateComparison comparison = FinalStateComparison.Of(execution);
             InstructionTrace trace = new(printedAddresses, comparison.UncomparedRamRanges);
@@ -352,7 +362,7 @@ internal sealed class GeneratedCodeMachineTestRunner {
                     new HashSet<SegmentedAddress>(generated.FramelessServiceCallSites),
                     generated.StackSpaceCallSites, generated.DroppedStackSlotSites, comparison);
             }
-            results.Add((variant, observer.Failure, observer.Compared));
+            results.Add(new LockstepResult(variant, observer.Failure, observer.Compared, observer.Coverage));
         }
         return results;
     }
