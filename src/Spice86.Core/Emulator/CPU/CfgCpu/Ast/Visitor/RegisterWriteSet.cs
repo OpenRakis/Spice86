@@ -62,8 +62,12 @@ internal static class RegisterWriteSet {
     /// <paramref name="instruction"/> may write, with the first node the walker had to
     /// over-approximate in <paramref name="unhandled"/>.</summary>
     public static ushort MayWrite(CfgInstruction instruction, out IVisitableAstNode? unhandled) {
+        if (instruction.ExecutionAst is not { } executionAst) {
+            unhandled = null;
+            return (ushort)RegisterBits.AllExceptCs;
+        }
         Walker walker = new();
-        ushort mask = walker.Walk(instruction.ExecutionAst!);
+        ushort mask = walker.Walk(executionAst);
         unhandled = walker.FirstUnhandled;
         return mask;
     }

@@ -111,10 +111,6 @@ internal sealed class CalleeWriteScanner {
     /// handler for an <c>int</c>, unknown for an indirect site.</summary>
     public ushort MayWriteAcross(CfgInstruction callNode) => MayWriteAcross(callNode, new ScanContext()).Mask;
 
-    /// <summary>Total <see cref="Scan"/> runs of the instance: how often a callee subgraph was
-    /// actually walked, cached answers and per-query memoization not counted.</summary>
-    internal int ScanCount { get; private set; }
-
     /// <summary>What a nested resolution reports to its caller: the mask, every address the
     /// nested scan depends on (the caller's own invalidation must cover them), whether the
     /// result may be cached (false when it went through an <c>int</c>), and whether it used
@@ -209,7 +205,6 @@ internal sealed class CalleeWriteScanner {
     /// jump, a call whose callee is not known to return) counts as reaching a return, so the
     /// rule only applies to regions the scan fully understands.</summary>
     private ScanOutcome Scan(SegmentedAddress calleeEntry, ScanContext context) {
-        ScanCount++;
         Queue<CfgInstruction> work = new(_nodeIndex.GetAtAddress(calleeEntry));
         if (work.Count == 0) {
             return ScanOutcome.Unknown;

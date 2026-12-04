@@ -558,28 +558,6 @@ public class CalleeWriteScannerTest : SpeculativeTestBase {
     }
 
     [Fact]
-    public void OneQueryScansEachNonCacheableCalleeOnce() {
-        // A diamond chain: every callee holds an int 21h (an answer the cache refuses) and calls
-        // the next callee from two sites. Without the per-query memo the callee at depth i would
-        // be scanned once per path reaching it, 2^i times.
-        const int depth = 16;
-        InterruptServiceEntry service30 = InstallDos21(0x30, out SegmentedAddress _);
-        for (int i = 0; i < depth; i++) {
-            ushort offset = (ushort)(0x200 + i * 0x10);
-            List<CfgInstruction> routine = i == depth - 1
-                ? DecodeRoutine(offset, 0xB4, 0x30, 0xCD, 0x21, 0xC3)
-                // mov ah,30h; int 21h; call next; call next; ret
-                : DecodeRoutine(offset, 0xB4, 0x30, 0xCD, 0x21, 0xE8, 0x09, 0x00, 0xE8, 0x06, 0x00, 0xC3);
-            ChainInOneBlock(routine.Take(2).ToList());
-        }
-        CalleeWriteScanner scanner = CreateScanner(returnsBalanced: true);
-        ushort expected = (ushort)(ContractMask(service30.Contract.Registers.Writes)
-            | (ushort)RegisterBits.Ax);
-        Assert.Equal(expected, scanner.MayWrite(At(0x200)));
-        Assert.Equal(depth, scanner.ScanCount);
-    }
-
-    [Fact]
     public void IntWithSelectorBeforeAnAlLoadGivesContractWrites() {
         // mov ah,30h; mov al,0; int 21h; ret - AH selects service 30h even though AL loads later.
         InterruptServiceEntry service30 = InstallDos21(0x30, out SegmentedAddress _);

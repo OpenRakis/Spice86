@@ -449,10 +449,14 @@ internal sealed class CalleeReturnScanner {
     /// is accepted with no stack effect.
     /// </summary>
     internal static bool ApplyStackEffect(CfgInstruction node, ref int pushed, ref int? frame, out string? refusal) {
+        if (node.ExecutionAst is not { } executionAst) {
+            refusal = "invalid node";
+            return false;
+        }
         StackScanState state = new() { Pushed = pushed, Frame = frame };
         refusal = null;
         try {
-            if (!ApplyStatement(node.ExecutionAst!, false, state, out refusal)) {
+            if (!ApplyStatement(executionAst, false, state, out refusal)) {
                 return false;
             }
             ushort writes = RegisterWriteSet.MayWrite(node, out IVisitableAstNode? unhandled);
@@ -725,20 +729,6 @@ internal sealed class CalleeReturnScanner {
         BinaryOperationNode binary => MentionsStackRegister(binary.Left) || MentionsStackRegister(binary.Right),
         _ => false
     };
-
-    private static IEnumerable<StackCallValueNode> StackValues(IVisitableAstNode node) {
-        if (node is StackCallValueNode stack) {
-            yield return stack;
-        }
-        if (node is BinaryOperationNode binary) {
-            foreach (StackCallValueNode value in StackValues(binary.Left)) {
-                yield return value;
-            }
-            foreach (StackCallValueNode value in StackValues(binary.Right)) {
-                yield return value;
-            }
-        }
-    }
 
     private static bool TryConst(IVisitableAstNode node, out long value) {
         switch (node) {

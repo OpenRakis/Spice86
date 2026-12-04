@@ -36,11 +36,10 @@ public class ExecutionContextManager : InstructionReplacer, IClearable {
     private readonly HashSet<SegmentedAddress> _pendingEntryPoints = new();
 
     // DOS vectors the emulator itself routes to program code, so a handler the program installs on
-    // one can be invoked by the machine: terminate (22h, via the patched frame the terminate path
-    // writes), break (1Bh) and Ctrl-C (23h), critical error (24h), and the idle call (28h) the
-    // int 21h stdin-wait stub raises. Hardware vectors and the chained vectors the installed
-    // handlers declare are covered through InstalledInterruptHandlers instead.
-    private static readonly HashSet<byte> MachineInvocableDosVectors = [0x1B, 0x22, 0x23, 0x24, 0x28];
+    // one can be invoked by the machine: break (1Bh) and Ctrl-C (23h), critical error (24h), and
+    // the idle call (28h) the int 21h stdin-wait stub raises. Hardware vectors and the chained
+    // vectors the installed handlers declare are covered through InstalledInterruptHandlers instead.
+    private static readonly HashSet<byte> MachineInvocableDosVectors = [0x1B, 0x23, 0x24, 0x28];
 
     // By BIOS convention these vectors hold pointers to data tables, not handlers: 1Dh video
     // parameters, 1Eh diskette parameters, 1Fh 8x8 graphics font for characters 80h-FFh, 41h and
@@ -264,7 +263,7 @@ public class ExecutionContextManager : InstructionReplacer, IClearable {
         || MachineInvocableDosVectors.Contains(vector);
 
     /// <summary>
-    /// Watches the four-byte IVT entry of every vector except the BIOS data-pointer vectors. A
+    /// Watches the four-byte IVT entry of every vector except the unexplored vectors. A
     /// program that writes a handler directly into the table (no int 21h call) gets the same
     /// exploration as one that installs through AH=25h: each write re-evaluates the far pointer at
     /// the next instruction boundary and the new handler is explored with the writing instruction

@@ -44,10 +44,6 @@ internal sealed class RecordArrayRecognizer {
     internal sealed record RecordArrayShape(int SegmentRegisterIndex, ushort Displacement,
         bool IsFar, IReadOnlyList<RecordList> Lists);
 
-    /// <summary>Statistics of one recognition walk, collected only when a caller asks for them
-    /// (a null argument allocates and reads nothing): paths the budget was charged, continuations
-    /// the budget dropped, nodes visited, and every call predecessor the walk could not cross
-    /// because the callee write mask still names the tracked register.</summary>
     /// <summary>Why one backward path of the walk ended without a record list.</summary>
     internal enum WalkStop {
         /// <summary>The cursor has no predecessor at all.</summary>
@@ -66,6 +62,10 @@ internal sealed class RecordArrayRecognizer {
         AlreadyOnPath
     }
 
+    /// <summary>Statistics of one recognition walk, collected only when a caller asks for them
+    /// (a null argument allocates and reads nothing): paths the budget was charged, continuations
+    /// the budget dropped, nodes visited, and every call predecessor the walk could not cross
+    /// because the callee write mask still names the tracked register.</summary>
     internal sealed class WalkDiagnostics {
         public int PathsUsed { get; internal set; }
         public int PathsTruncated { get; internal set; }

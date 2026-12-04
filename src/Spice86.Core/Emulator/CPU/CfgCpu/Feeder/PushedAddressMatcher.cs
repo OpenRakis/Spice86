@@ -4,7 +4,6 @@ using Spice86.Core.Emulator.CPU.CfgCpu.Ast;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Instruction;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Operations;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Value;
-using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Value.Constant;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 using Spice86.Shared.Emulator.Memory;
 
@@ -37,7 +36,7 @@ internal static class PushedAddressMatcher {
                 pushedRegister = inner.RegisterIndex;
                 return true;
             default:
-                ulong? value = AsConstant(parameter);
+                ulong? value = SwitchTableRecognizer.AsConstant(parameter);
                 if (value is null || value > 0xFFFF) {
                     return false;
                 }
@@ -52,9 +51,9 @@ internal static class PushedAddressMatcher {
     internal static bool IsSetterMov(CfgInstruction node, int pushedRegister) =>
         node.DisplayAst is InstructionNode {
             Operation: InstructionOperation.MOV, Parameters: [var target, var source] }
-        && AsRegister(target) is { DataType.BitWidth: BitWidth.WORD_16 } register
+        && SwitchTableRecognizer.AsRegister(target) is { DataType.BitWidth: BitWidth.WORD_16 } register
         && register.RegisterIndex == pushedRegister
-        && AsConstant(source) is not null;
+        && SwitchTableRecognizer.AsConstant(source) is not null;
 
     /// <summary>
     /// Resolves the value a <c>push r16</c> pushes: scans <paramref name="newestFirst"/> (most
@@ -70,7 +69,7 @@ internal static class PushedAddressMatcher {
             }
             if (!IsSetterMov(instruction, pushedRegister)
                 || instruction.DisplayAst is not InstructionNode { Parameters: [_, var source] }
-                || AsConstant(source) is not ulong immediate) {
+                || SwitchTableRecognizer.AsConstant(source) is not ulong immediate) {
                 return null;
             }
             result ??= (ushort)immediate;
@@ -109,7 +108,7 @@ internal static class PushedAddressMatcher {
         // Any write to SP (mov sp, / add sp, / pop sp, / lea sp, ...) changes the stack pointer.
         return parameters.Length > 0
             && op is not InstructionOperation.CMP and not InstructionOperation.TEST
-            && AsRegister(parameters[0]) is { DataType.BitWidth: BitWidth.WORD_16, RegisterIndex: 4 };
+            && SwitchTableRecognizer.AsRegister(parameters[0]) is { DataType.BitWidth: BitWidth.WORD_16, RegisterIndex: 4 };
     }
 
     /// <summary>True when <paramref name="node"/> is a near indirect jump: a register or a memory
@@ -117,20 +116,10 @@ internal static class PushedAddressMatcher {
     internal static bool IsIndirectNearJump(CfgInstruction node) =>
         node.DisplayAst is InstructionNode {
             Operation: InstructionOperation.JMP_NEAR, Parameters: [var parameter] }
-        && (AsRegister(parameter) is not null || AsPointer(parameter) is not null);
-
-    private static RegisterNode? AsRegister(IVisitableAstNode node) =>
-        node is TypeConversionNode conversion ? conversion.Value as RegisterNode : node as RegisterNode;
+        && (SwitchTableRecognizer.AsRegister(parameter) is not null || AsPointer(parameter) is not null);
 
     private static SegmentedPointerNode? AsPointer(IVisitableAstNode node) =>
         node is TypeConversionNode conversion ? conversion.Value as SegmentedPointerNode : node as SegmentedPointerNode;
-
-    private static ulong? AsConstant(IVisitableAstNode node) => node switch {
-        TypeConversionNode { Value: var inner } => AsConstant(inner),
-        ConstantNode constant => constant.Value,
-        InstructionFieldNode field => field.ConstantValue,
-        _ => null
-    };
 
     /// <summary>Conservative register-write test: a destination operand naming the register on an
     /// instruction that stores (anything but cmp/test), or an xchg naming it on either side.</summary>
@@ -139,10 +128,10 @@ internal static class PushedAddressMatcher {
             return false;
         }
         bool names = parameters.Length > 0
-            && AsRegister(parameters[0]) is { RegisterIndex: var index } && index == registerIndex;
+            && SwitchTableRecognizer.AsRegister(parameters[0]) is { RegisterIndex: var index } && index == registerIndex;
         if (op == InstructionOperation.XCHG) {
             return names || parameters.Length > 1
-                && AsRegister(parameters[1]) is { RegisterIndex: var other } && other == registerIndex;
+                && SwitchTableRecognizer.AsRegister(parameters[1]) is { RegisterIndex: var other } && other == registerIndex;
         }
         return names && op is not InstructionOperation.CMP and not InstructionOperation.TEST
             and not InstructionOperation.PUSH;

@@ -97,11 +97,10 @@ public class InstructionsFeeder : IClearable {
     }
 
     /// <summary>
-    /// Explores an interrupt handler the program just installed (through int 21h AH=25h) as an
+    /// Explores an interrupt handler the program just installed in the interrupt vector table as an
     /// <see cref="ExploreSource.InterruptVector"/> candidate. Candidates still pending on
-    /// <paramref name="trigger"/> were already retried at the start of this execution of the
-    /// <c>int</c> node, which carries <see cref="CfgInstruction.HasDiscoveryDependents"/>. No-op
-    /// when speculative exploration is disabled.
+    /// <paramref name="trigger"/> were already retried at the start of its current execution.
+    /// No-op when speculative exploration is disabled.
     /// </summary>
     internal void ExploreInstalledHandler(SegmentedAddress handler, CfgInstruction? trigger) {
         if (_speculativeExplorer is null) {

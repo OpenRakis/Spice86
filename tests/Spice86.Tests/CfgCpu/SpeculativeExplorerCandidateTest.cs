@@ -491,12 +491,14 @@ public sealed class SpeculativeExplorerCandidateTest : SpeculativeTestBase {
         NodeIndex.HasAddress(firstContinuation).Should().BeTrue(
             "the callee's speculative subgraph proved it returns");
 
-        // Act: the sweep discards the callee entry; a second call site asks for the same callee.
+        // Act: the sweep discards the callee entry and its proof. The callee bytes then decode invalid,
+        // so a stale proof is the only way the second call could wire its continuation.
         CfgInstruction calleeEntry = NodeIndex.GetAtAddress(new SegmentedAddress(0x200, 0x80)).First();
         new SpeculativeReachabilityPruner(ReplacerRegistry).Sweep(calleeEntry);
+        WriteInvalidBytes(new SegmentedAddress(0x200, 0x80));
         CfgInstruction secondCall = Parser.ParseInstructionAt(new SegmentedAddress(0x200, 0x30));
         NodeIndex.Insert(secondCall);
-        _explorer.ExploreCallContinuationForCallee(secondCall, new SegmentedAddress(0x200, 0x80));
+        _explorer.ExploreFrom(secondCall);
 
         // Assert
         NodeIndex.HasAddress(new SegmentedAddress(0x200, 0x33)).Should().BeFalse(

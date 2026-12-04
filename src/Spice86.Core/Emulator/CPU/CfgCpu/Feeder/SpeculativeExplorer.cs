@@ -113,7 +113,6 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
     private readonly Dictionary<CfgInstruction, ushort> _anchorKnownUnion = new();
     private readonly HashSet<(uint Start, int Size, CfgInstruction Site)> _watchedSiteCells = new();
     private readonly Dictionary<TableDependent, ushort> _evaluatedTableSegments = new();
-    private int _refusedAnchorSiteForms;
 
     /// <summary>One evaluation a site registered on its anchor asks to run at each anchor
     /// execution.</summary>
@@ -575,13 +574,6 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         return node is null ? "" : _nodeToString.ToAssemblyString(node);
     }
 
-    private static string DescribeRecordList(RecordArrayRecognizer.RecordList list) {
-        string count = list.CountConstant is { } constant
-            ? constant.ToString()
-            : $"cell {((SegmentRegisterIndex)list.CountSegmentRegisterIndex).ToString().Replace("Index", "")}:{list.CountCellOffset:X4}";
-        return $"{list.Base:X4}+{list.Stride:X4}*{count}";
-    }
-
     /// <summary>Takes back the record-array targets of <paramref name="site"/> that contradict the
     /// target the site just observed: when one of the site's non-speculative Normal successors is not
     /// among the records any evaluation read, the records did not describe this transfer, so every
@@ -712,18 +704,6 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
 
     private ushort ReadSegmentWord(ushort segment, uint offset) =>
         (ushort)(SneakilyReadCodeByte(segment, offset) | SneakilyReadCodeByte(segment, offset + 1) << 8);
-
-    /// <summary>
-    /// The call-continuation rule with an explicitly given callee entry, for callers that know
-    /// the callee without a static successor on the call node (table entries now, other sources
-    /// later). Enqueues the continuation when the callee is known to return, else records the call
-    /// site pending on it.
-    /// </summary>
-    internal void ExploreCallContinuationForCallee(CfgInstruction callNode, SegmentedAddress calleeEntry) {
-        Queue<ExploreItem> worklist = new();
-        TryExploreCallContinuationForCallee(callNode, calleeEntry, worklist);
-        Drain(worklist);
-    }
 
     private void TryExploreCallContinuationForCallee(CfgInstruction callNode, SegmentedAddress calleeEntry, Queue<ExploreItem> worklist) {
         if (!_nodeIndex.Contains(callNode) || !IsUsable(callNode) || HasCallToReturnSuccessor(callNode)) {
@@ -1256,7 +1236,6 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         bool isFar = display.Operation is InstructionOperation.JMP_FAR or InstructionOperation.CALL_FAR;
         if (!isFar && SwitchTableRecognizer.AsRegister(parameter) is { DataType.BitWidth: BitWidth.WORD_16 } register) {
             if (!IsKnown(item.KnownRegisters, register.RegisterIndex)) {
-                _refusedAnchorSiteForms++;
                 return;
             }
             AddDependent(item.Anchor, new RegisterDependent(site, isCall, register.RegisterIndex));
@@ -1265,25 +1244,21 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         if (parameter is not SegmentedPointerNode pointer
             || SwitchTableRecognizer.GetSegmentRegisterIndex(pointer) is not int segmentRegisterIndex
             || !IsKnown(item.KnownRegisters, 8 + segmentRegisterIndex)) {
-            _refusedAnchorSiteForms++;
             return;
         }
         int expectedSize = isFar ? 4 : 2;
         if (pointer.DataType.BitWidth is not (BitWidth.WORD_16 or BitWidth.DWORD_32)
             || pointer.DataType.BitWidth != (isFar ? BitWidth.DWORD_32 : BitWidth.WORD_16)) {
-            _refusedAnchorSiteForms++;
             return;
         }
         if (SwitchTableRecognizer.AsConstant(pointer.Offset) is ulong constOffset) {
             if (constOffset > 0xFFFF) {
-                _refusedAnchorSiteForms++;
                 return;
             }
             AddDependent(item.Anchor, new CellDependent(site, isCall, expectedSize, segmentRegisterIndex, null, (ushort)constOffset));
             return;
         }
         if (!SwitchTableRecognizer.TryGetIndexExpression(pointer.Offset, out int indexRegister, out ushort displacement)) {
-            _refusedAnchorSiteForms++;
             return;
         }
         if (!IsKnown(item.KnownRegisters, indexRegister)) {
@@ -1301,7 +1276,6 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
                 AddDependent(item.Anchor, unknownIndexDependent);
                 return;
             }
-            _refusedAnchorSiteForms++;
             return;
         }
         AddDependent(item.Anchor, new CellDependent(site, isCall, expectedSize, segmentRegisterIndex, indexRegister, displacement));
@@ -1778,9 +1752,12 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
 
         List<string> lines = ["Callees not proven to return"];
         foreach ((ReportRootKey key, List<SegmentedAddress> members, int pendingCount) in groups) {
-            string rootDescription = key.CycleText is { } cycleText
-                ? $"cycle {cycleText}"
-                : $"{key.Root!.Value}: {DescribeRootResult(key.Root!.Value)}";
+            string rootDescription = "";
+            if (key.CycleText is { } cycleText) {
+                rootDescription = $"cycle {cycleText}";
+            } else if (key.Root is { } root) {
+                rootDescription = $"{root}: {DescribeRootResult(root)}";
+            }
             lines.Add($"Root {rootDescription}; blocks {pendingCount} pending calls");
             foreach (SegmentedAddress callee in members) {
                 string blocked = _blockedCalleeProof.TryGetValue(callee, out BlockedOn blocker)

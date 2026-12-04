@@ -79,7 +79,7 @@ internal static class CalleeSavedRegisters {
             | bracketed) & ~Sp & ~Cs);
     }
 
-    /// <summary>Rule 2: walks the entry's straight-line run, recording one <see cref="Slot"/>
+    /// <summary>Walks the entry's straight-line run, recording one <see cref="Slot"/>
     /// per push it understands. Null when the entry is not a single node or a stack effect
     /// cannot be tracked; the caller maps that to "nothing saved".</summary>
     private static List<Slot>? EntryRun(SegmentedAddress entry, CfgNodeIndex nodeIndex,
@@ -391,7 +391,7 @@ internal static class CalleeSavedRegisters {
         return run;
     }
 
-    /// <summary>Rule 3: the register bits one return node provably restores. Walks the
+    /// <summary>The register bits one return node provably restores. Walks the
     /// straight-line run ending at <paramref name="ret"/> backwards, lists its pops in order,
     /// requires them to mirror the slots, and grants each matched slot's registers minus what
     /// later run nodes write. Records a <see cref="PopBinding"/> per granted pop for the depth
@@ -403,6 +403,9 @@ internal static class CalleeSavedRegisters {
         List<Pop> pops = [];
         bool pushAfterPop = false;
         foreach (CfgInstruction runNode in run) {
+            if (runNode.ExecutionAst is null) {
+                return 0;
+            }
             foreach (IVisitableAstNode statement in Statements(runNode)) {
                 if (statement is StackCallNode { Operation: StackOperation.Push or StackOperation.PushAll }) {
                     pushAfterPop |= pops.Count > 0;
@@ -500,10 +503,14 @@ internal static class CalleeSavedRegisters {
         _ => null
     };
 
-    private static IEnumerable<IVisitableAstNode> Statements(CfgInstruction node) =>
-        node.ExecutionAst is BlockNode block ? block.Statements : [node.ExecutionAst!];
+    private static IEnumerable<IVisitableAstNode> Statements(CfgInstruction node) {
+        if (node.ExecutionAst is BlockNode block) {
+            return block.Statements;
+        }
+        return node.ExecutionAst is { } executionAst ? [executionAst] : [];
+    }
 
-    /// <summary>Rule 4: replays every path over the visited nodes tracking stack depth, and
+    /// <summary>Replays every path over the visited nodes tracking stack depth, and
     /// returns the register bits whose pops did not provably read their slot: a pop of a
     /// matched slot must find the depth the slot was pushed at (<c>leave</c>: the frame).</summary>
     private static ushort VerifyDepths(SegmentedAddress entry, IReadOnlySet<CfgInstruction> visited,
