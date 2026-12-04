@@ -112,10 +112,6 @@ internal sealed class McpHttpHost : IAsyncDisposable {
         }
     }
 
-    public async ValueTask StopAsync() {
-        await DisposeAsync();
-    }
-
     public async ValueTask DisposeAsync() {
         if (_disposed) {
             return;

@@ -24,6 +24,6 @@ public class McpHttpHostTest {
         Action act = () => host.Start(services, port);
 
         act.Should().Throw<IOException>();
-        await host.StopAsync();
+        await host.DisposeAsync();
     }
 }
