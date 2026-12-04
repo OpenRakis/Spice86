@@ -118,8 +118,8 @@ internal sealed class McpHttpHost : IAsyncDisposable {
         }
         _disposed = true;
         if (_app != null) {
-            await _app.StopAsync();
-            await _app.DisposeAsync();
+            await _app.StopAsync().ConfigureAwait(false);
+            await _app.DisposeAsync().ConfigureAwait(false);
             _app = null;
         }
         _mcpFileLogger?.Dispose();
