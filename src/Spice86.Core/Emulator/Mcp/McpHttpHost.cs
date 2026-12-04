@@ -112,8 +112,8 @@ internal sealed class McpHttpHost : IAsyncDisposable {
         }
     }
 
-    public void Stop() {
-        Task.Run(() => DisposeAsync().AsTask()).GetAwaiter().GetResult();
+    public async ValueTask StopAsync() {
+        await DisposeAsync();
     }
 
     public async ValueTask DisposeAsync() {
