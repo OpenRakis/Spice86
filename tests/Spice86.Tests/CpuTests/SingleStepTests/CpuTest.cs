@@ -20,7 +20,7 @@ public class CpuTest {
     /// Deserialize from JSON using DTO approach
     /// </summary>
     public static CpuTest FromJson(string json) {
-        var dto = JsonSerializer.Deserialize<CpuTestDto>(json)
+        CpuTestDto dto = JsonSerializer.Deserialize<CpuTestDto>(json)
             ?? throw new JsonException("Failed to deserialize CpuTest");
         
         var test = new CpuTest {
