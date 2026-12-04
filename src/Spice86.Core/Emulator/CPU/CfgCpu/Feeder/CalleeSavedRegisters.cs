@@ -521,7 +521,7 @@ internal static class CalleeSavedRegisters {
                 // A node outside the visited set never reaches a return.
                 continue;
             }
-            if (seen.Count > 4 * CalleeReturnScanner.MaxNodes) {
+            if (seen.Count > CalleeReturnScanner.MaxPathStates) {
                 return 0xFFFF;
             }
             CfgInstruction node = state.Node;

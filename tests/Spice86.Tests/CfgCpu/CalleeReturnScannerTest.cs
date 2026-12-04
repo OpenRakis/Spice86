@@ -158,6 +158,23 @@ public class CalleeReturnScannerTest : SpeculativeTestBase {
     }
 
     [Fact]
+    public async Task LoopPushingEveryLapIsRefusedInsteadOfWalkingForever() {
+        // next: xor dx,dx; div bx; push dx; inc cx; or ax,ax; jz print; jmp next
+        // print: pop dx; nop; loop print; ret
+        DecodeRoutine(0x100, 0x31, 0xD2, 0xF7, 0xF3, 0x52, 0x41, 0x09, 0xC0,
+            0x74, 0x02, 0xEB, 0xF4, 0x5A, 0x90, 0xE2, 0xFB, 0xC3);
+
+        Task<CalleeReturnScanner.ScanResult> scanTask = Task.Run(() => ScanDetailed(0x100));
+
+        Task completed = await Task.WhenAny(scanTask,
+            Task.Delay(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken));
+        Assert.Same(scanTask, completed);
+        CalleeReturnScanner.ScanResult result = await scanTask;
+        Assert.Equal(CalleeReturnScanner.Outcome.Refused, result.Outcome);
+        Assert.Equal("over 2048 path states", result.Reason);
+    }
+
+    [Fact]
     public void IndirectCallIsBlockedOnTheFirstTargetNotKnownToReturn() {
         List<CfgInstruction> routine = DecodeRoutine(0x100, 0xFF, 0xD5, 0xC3);
         CfgInstruction target1 = DecodeRoutine(0x200, 0xC3)[0];

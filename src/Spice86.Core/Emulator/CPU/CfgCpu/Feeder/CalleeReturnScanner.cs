@@ -56,6 +56,9 @@ internal sealed class CalleeReturnScanner {
     /// <summary>Maximum number of distinct instructions a callee subgraph may span.</summary>
     public const int MaxNodes = 512;
 
+    /// <summary>Maximum number of distinct node-and-state paths one callee walk may visit.</summary>
+    public const int MaxPathStates = 4 * MaxNodes;
+
     public enum Outcome {
         /// <summary>Every path ends in a balanced <c>ret</c>/<c>ret n</c>.</summary>
         Near,
@@ -244,6 +247,11 @@ internal sealed class CalleeReturnScanner {
             if (nodes.Count > MaxNodes) {
                 failureAt = node.Address;
                 failureReason = $"over {MaxNodes} nodes";
+                return WalkStatus.Refused;
+            }
+            if (visited.Count > MaxPathStates) {
+                failureAt = node.Address;
+                failureReason = $"over {MaxPathStates} path states";
                 return WalkStatus.Refused;
             }
             FlowKind flow = ClassifyFlow(node, callMayReturn, targetMayReturn,
