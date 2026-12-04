@@ -265,12 +265,13 @@ internal sealed class GeneratedCodeMachineTestRunner {
 
     /// <summary>
     /// Cases whose program reads a device status bit that depends on emulated time (the PIT read-back
-    /// output bit, the OPL timer flags) into a register. Generated code advances the cycle count once per
+    /// output bit, the OPL timer flags, the CRT retrace bit) into a register. Generated code advances the cycle count once per
     /// event check and the interpreter once per instruction, so the bit differs between the two runs at
     /// the read; the oracles do not observe it. Their lockstep result is not asserted.
     /// </summary>
     private static readonly HashSet<string> TimeDependentStatusReads = new(StringComparer.Ordinal) {
         "device_operations.opl3.spec",
+        "ega_ril_write_register.ivt.spec",
         "opl_write_delay.a20.ivt.opl3.spec"
     };
 

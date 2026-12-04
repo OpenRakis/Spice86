@@ -220,11 +220,12 @@ doc: the condition and what goes wrong without it.
   generates the program its discovery recorded at the `Exact` level with instruction probes. The
   `asm-exact.yml` workflow runs it on pull requests that touch the generator, the CPU or the
   fixtures, and on every push to master. The interpreted run records the registers and flags
-  before every printed instruction, and a RAM hash before a sample of them: every instruction up
-  to the 256th, then a stride that doubles whenever more than 256 hashes are kept, so a long run
-  keeps 128 to 256 hashes spread over its whole length. The generated run compares the registers
-  and flags at every probe and RAM at the sampled ones, so a RAM difference that comes and goes
-  between two samples is not seen. Both stop comparing at their first hardware interrupt, which
+  before every printed instruction, and the net memory writes since the previous one: the last
+  byte written at each address, seen through an internal write breakpoint on the memory indexers.
+  The generated run records its writes the same way and compares registers, flags and net writes
+  at every probe, so equal net writes at every probe mean equal memory before every instruction. A
+  failure lists the differing addresses with both values. Writes that skip the breakpoint (a device
+  writing RAM directly) are left to the final-state comparison. Both stop comparing at their first hardware interrupt, which
   generated code takes at an event check. The generated run must compare every instruction the
   interpreted run recorded unless both took an interrupt. An execution that compared no instruction
   (the interpreted run recorded none, or both runs took an interrupt before the first one) fails,
@@ -232,7 +233,7 @@ doc: the condition and what goes wrong without it.
   and a marked one must end that way.
   The final-state gate at this level also compares the final registers and flags (not IP) and
   fails on any site that skips stack writes. Cases under `AbandonedStackSlotsUnobserved` are
-  skipped, and timing-dependent executions and two cases that read a time-dependent device status
+  skipped, and timing-dependent executions and three cases that read a time-dependent device status
   are not held to the lockstep. `InstructionLockstepTest` runs the same check on default output: a
   fixture without rewrites passes, and each rewrite family fails at the first instruction it
   changes.

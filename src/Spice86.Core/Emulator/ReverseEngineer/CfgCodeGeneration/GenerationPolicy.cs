@@ -44,7 +44,7 @@ internal sealed record GenerationPolicy(GenerationRelaxation Relaxations,
     public bool RemovesSavePairs => Fidelity == AsmFidelity.Optimized;
 
     /// <summary>Whether a register web may print as a C# local.</summary>
-    public bool PromotesRegisterLocals => Fidelity != AsmFidelity.Exact;
+    public bool PromotesRegisterLocals => Fidelity == AsmFidelity.Optimized;
 
     /// <summary>Whether a flow into a method of another segment assigns CS before it. The optimized
     /// level does not: the method it enters runs with the caller's CS until its own far transfer.</summary>
@@ -54,7 +54,7 @@ internal sealed record GenerationPolicy(GenerationRelaxation Relaxations,
     /// past the per-instruction ones (typed service calls, device operations and the speculative guard
     /// merge among them), stack runs, frame slots, direction steps, proved segment values in global
     /// names and proved index ranges in table names.</summary>
-    public bool CombinesInstructions => Fidelity != AsmFidelity.Exact;
+    public bool CombinesInstructions => Fidelity == AsmFidelity.Optimized;
 
     /// <summary>Whether unknown memory is treated as ordinary RAM.</summary>
     public bool AssumeUnknownMemoryIsRam =>

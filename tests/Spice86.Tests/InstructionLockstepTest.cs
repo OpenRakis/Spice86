@@ -31,7 +31,7 @@ public sealed class InstructionLockstepTest {
 
     [Theory]
     [InlineData("idiom_typed_signature.spec", "before instruction 3 at F000:0008: ECX i=0x5 g=0x0")]
-    [InlineData("idiom_call_sites.spec", "before instruction 2 at F000:0007: ESP i=0xFFFE g=0x0, RAM")]
+    [InlineData("idiom_call_sites.spec", "before instruction 2 at F000:0007: ESP i=0xFFFE g=0x0, writes 0x0FFFE i=0x42 g=-, 0x0FFFF i=0x00 g=-")]
     [InlineData("idiom_stack_save_restore.spec", "before instruction 3 at F000:0008: EAX i=0x1111 g=0x0")]
     [InlineData("idiom_dead_store.spec", "before instruction 2 at F000:0003: EAX i=0x2000 g=0x0")]
     [InlineData("dataflow_overwritten_stores.spec", "before instruction 5 at F000:0014: EAX i=0x2000 g=0x0")]

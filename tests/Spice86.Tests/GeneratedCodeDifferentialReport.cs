@@ -248,7 +248,7 @@ internal static class GeneratedCodeDifferentialReport {
                 differences.Add($"devices: {string.Join("; ", deviceDifferences)}");
             }
         }
-        if (policy.Fidelity != AsmFidelity.Optimized) {
+        if (policy.Fidelity == AsmFidelity.Exact) {
             differences.AddRange(FaithfulDifferences(emulated, generated, framelessServiceCallSites,
                 stackSpaceCallSites, droppedStackSlotSites, comparison));
         }

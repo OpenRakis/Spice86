@@ -7,13 +7,13 @@ using Spice86.Shared.Emulator.Memory;
 
 /// <summary>
 /// The generated side of the lockstep: at each instruction probe, compares the machine with the next
-/// snapshot of the interpreted <see cref="InstructionTrace"/>, and RAM with its hash at the same
-/// index. The first difference is kept in <see cref="Failure"/>; comparing stops there, and at the
+/// snapshot of the interpreted <see cref="InstructionTrace"/>, and the net memory writes made since
+/// the previous probe with the interpreted ones at the same index. The first difference is kept in <see cref="Failure"/>; comparing stops there, and at the
 /// first hardware interrupt delivery of either run.
 /// </summary>
 internal sealed class InstructionLockstepObserver : IInstructionProbeObserver {
     private readonly InstructionTrace _trace;
-    private readonly IReadOnlyList<(uint Address, int Length, string Reason)> _uncomparedRam;
+    private readonly NetMemoryWrites _netWrites;
     private Machine? _machine;
     private int _index;
     private bool _stopped;
@@ -25,7 +25,7 @@ internal sealed class InstructionLockstepObserver : IInstructionProbeObserver {
     public InstructionLockstepObserver(InstructionTrace trace,
         IReadOnlyList<(uint Address, int Length, string Reason)> uncomparedRam) {
         _trace = trace;
-        _uncomparedRam = uncomparedRam;
+        _netWrites = new NetMemoryWrites(uncomparedRam);
     }
 
     /// <summary>The first difference, with the instruction index and address, or null.</summary>
@@ -41,6 +41,7 @@ internal sealed class InstructionLockstepObserver : IInstructionProbeObserver {
     public void Install(Machine machine) {
         _machine = machine;
         machine.InstructionProbeObserver = this;
+        _netWrites.Install(machine);
         machine.CfgCpu.InterruptGate.InterruptDelivered += OnDelivered;
     }
 
@@ -53,6 +54,7 @@ internal sealed class InstructionLockstepObserver : IInstructionProbeObserver {
     public void Finish() {
         if (_machine is { } machine) {
             machine.InstructionProbeObserver = null;
+            _netWrites.Uninstall();
             machine.CfgCpu.InterruptGate.InterruptDelivered -= OnDelivered;
             _machine = null;
         }
@@ -91,9 +93,9 @@ internal sealed class InstructionLockstepObserver : IInstructionProbeObserver {
             differences.Add($"address i={recorded.Address} g={address}");
         }
         differences.AddRange(recorded.RegisterDifferencesFrom(InstructionSnapshot.Capture(machine.CpuState, address)));
-        if (_trace.RamHashes.TryGetValue(_index, out ulong ramHash)
-            && InstructionTrace.HashRam(machine, _uncomparedRam) != ramHash) {
-            differences.Add("RAM");
+        string writeDifferences = NetMemoryWrites.Differences(_trace.Writes[_index], _netWrites.Take());
+        if (writeDifferences.Length > 0) {
+            differences.Add($"writes {writeDifferences}");
         }
         if (differences.Count > 0) {
             Failure = $"before instruction {_index} at {recorded.Address}: {string.Join(", ", differences)}";
