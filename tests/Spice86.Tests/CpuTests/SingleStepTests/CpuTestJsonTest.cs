@@ -35,7 +35,7 @@ public class CpuTestJsonTest {
         }
         """;
 
-        var ex = Assert.Throws<InvalidTestException>(() => CpuTest.FromJson(json));
+        InvalidTestException ex = Assert.Throws<InvalidTestException>(() => CpuTest.FromJson(json));
         Assert.Contains("Missing required register", ex.Message);
         Assert.Contains("eax", ex.Message.ToLowerInvariant());
     }
@@ -142,7 +142,7 @@ public class CpuTestJsonTest {
         }
         """;
 
-        var ex = Assert.Throws<InvalidTestException>(() => CpuTest.FromJson(json));
+        InvalidTestException ex = Assert.Throws<InvalidTestException>(() => CpuTest.FromJson(json));
         Assert.Contains("exceeds ushort.MaxValue", ex.Message);
     }
 

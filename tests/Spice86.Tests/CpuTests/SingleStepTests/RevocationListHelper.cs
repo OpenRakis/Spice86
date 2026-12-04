@@ -135,7 +135,7 @@ public class RevocationListHelper {
         writer.WriteLine("#");
         writer.WriteLine("# Per-opcode statistics:");
 
-        foreach (var kvp in stats.OpcodeStats.OrderBy(x => x.Key)) {
+        foreach (KeyValuePair<string, TestCounters> kvp in stats.OpcodeStats.OrderBy(x => x.Key)) {
             string opcode = kvp.Key;
             TestCounters counters = kvp.Value;
             int total = counters.Total;
@@ -144,7 +144,7 @@ public class RevocationListHelper {
 
             // Write error reason breakdown for failing opcodes
             if (stats.OpcodeErrorReasons.TryGetValue(opcode, out Dictionary<string, int>? reasons) && reasons.Count > 0) {
-                foreach (var reason in reasons.OrderByDescending(r => r.Value)) {
+                foreach (KeyValuePair<string, int> reason in reasons.OrderByDescending(r => r.Value)) {
                     writer.WriteLine($"#   -> {reason.Key}: {reason.Value}");
                 }
             }
@@ -154,7 +154,7 @@ public class RevocationListHelper {
 
         // Write sample errors for opcodes with failures
         bool hasSamples = false;
-        foreach (var kvp in stats.OpcodeSampleErrors.OrderBy(x => x.Key)) {
+        foreach (KeyValuePair<string, List<string>> kvp in stats.OpcodeSampleErrors.OrderBy(x => x.Key)) {
             if (kvp.Value.Count == 0) {
                 continue;
             }
