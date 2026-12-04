@@ -9,9 +9,6 @@ using Microsoft.Extensions.Logging;
 
 using Serilog;
 using Serilog.Events;
-using Serilog.Sinks.Async;
-
-using Spice86.Logging;
 
 using Spice86.Core.CLI;
 using Spice86.Core.CLI.RuntimeOptions;
@@ -23,7 +20,6 @@ using Spice86.Core.Emulator.CPU.CfgCpu.Feeder;
 using Spice86.Core.Emulator.CPU.CfgCpu.InstructionExecutor.Expressions;
 using Spice86.Core.Emulator.CPU.CfgCpu.InstructionRenderer;
 using Spice86.Core.Emulator.CPU.CfgCpu.Logging;
-using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 using Spice86.Core.Emulator.Devices.Cmos;
 using Spice86.Core.Emulator.Devices.DirectMemoryAccess;
 using Spice86.Core.Emulator.Devices.ExternalInput;
@@ -37,8 +33,6 @@ using Spice86.Core.Emulator.Devices.Timer;
 using Spice86.Core.Emulator.Devices.Video;
 using Spice86.Core.Emulator.Function;
 using Spice86.Core.Emulator.Http;
-using Spice86.Core.Emulator.ReverseEngineer.FunctionPartitioning;
-using Spice86.Core.Emulator.ReverseEngineer.FunctionPartitioning.Model;
 using Spice86.Core.Emulator.InterruptHandlers.Bios;
 using Spice86.Core.Emulator.InterruptHandlers.Bios.Structures;
 using Spice86.Core.Emulator.InterruptHandlers.Common.Callback;
@@ -46,7 +40,6 @@ using Spice86.Core.Emulator.InterruptHandlers.Common.Contracts;
 using Spice86.Core.Emulator.InterruptHandlers.Common.MemoryWriter;
 using Spice86.Core.Emulator.InterruptHandlers.Common.RoutineInstall;
 using Spice86.Core.Emulator.InterruptHandlers.Dos.Ems;
-using Spice86.Core.Emulator.InterruptHandlers.Dos.Xms;
 using Spice86.Core.Emulator.InterruptHandlers.Input.Keyboard;
 using Spice86.Core.Emulator.InterruptHandlers.Input.Mouse;
 using Spice86.Core.Emulator.InterruptHandlers.SystemClock;
@@ -58,19 +51,21 @@ using Spice86.Core.Emulator.Mcp;
 using Spice86.Core.Emulator.Memory;
 using Spice86.Core.Emulator.Memory.Mmu;
 using Spice86.Core.Emulator.OperatingSystem;
-using Spice86.Core.Emulator.OperatingSystem.Structures;
-using Spice86.Core.Emulator.StateSerialization;
-using Spice86.Core.Emulator.StateSerialization.CfgReload;
 using Spice86.Core.Emulator.ReverseEngineer;
-using Spice86.Core.Emulator.ReverseEngineer.ControlFlowGraph;
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration;
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Ir;
+using Spice86.Core.Emulator.ReverseEngineer.ControlFlowGraph;
+using Spice86.Core.Emulator.ReverseEngineer.FunctionPartitioning;
+using Spice86.Core.Emulator.ReverseEngineer.FunctionPartitioning.Model;
+using Spice86.Core.Emulator.StateSerialization;
+using Spice86.Core.Emulator.StateSerialization.CfgReload;
 using Spice86.Core.Emulator.VM;
 using Spice86.Core.Emulator.VM.Breakpoint;
 using Spice86.Core.Emulator.VM.Clock;
 using Spice86.Core.Emulator.VM.CpuSpeedLimit;
 using Spice86.Core.Emulator.VM.DeviceScheduler;
 using Spice86.Core.Emulator.VM.Input.Recording;
+using Spice86.Logging;
 using Spice86.Shared.Diagnostics;
 using Spice86.Shared.Emulator.Memory;
 using Spice86.Shared.Emulator.VM.Breakpoint.Serializable;
@@ -80,7 +75,6 @@ using Spice86.ViewModels;
 using Spice86.ViewModels.Services;
 using Spice86.Views;
 
-using System.Net.Sockets;
 using System.Linq;
 using System.Reflection;
 
@@ -91,6 +85,17 @@ using ILogger = Microsoft.Extensions.Logging.ILogger;
 /// </summary>
 public class Spice86DependencyInjection : IDisposable {
     private readonly LoggerService _loggerService;
+    private readonly McpHttpHost? _mcpHttpTransport;
+    private readonly DeviceSchedulerThread? _vgaTimingThread;
+    private readonly CfgNodeExecutionCompiler _cfgNodeExecutionCompiler;
+    private readonly IShutdownCoordinator _shutdownCoordinator;
+    private readonly DebuggerTabRegistry _debuggerTabRegistry;
+    private readonly DumpProgressUiService? _dumpProgressUiService;
+    private readonly IGuiVideoPresentation? _gui;
+    private readonly IEmulatedClock _emulatedClock;
+    private readonly Spice86HttpApiServer? _httpApiServer;
+    private bool _disposed;
+
     public Machine Machine { get; }
     public ProgramExecutor ProgramExecutor { get; }
 
@@ -111,10 +116,6 @@ public class Spice86DependencyInjection : IDisposable {
     /// </summary>
     public HeadlessGui? HeadlessGui => _gui as HeadlessGui;
 
-    private readonly IGuiVideoPresentation? _gui;
-    private readonly IEmulatedClock _emulatedClock;
-    private readonly Spice86HttpApiServer? _httpApiServer;
-
     /// <summary>
     /// Gets shared MCP services used by the modern MCP tool implementation and UI.
     /// </summary>
@@ -124,7 +125,6 @@ public class Spice86DependencyInjection : IDisposable {
     /// Gets the function catalogue that tracks function calls and provides information for debugging.
     /// </summary>
     public FunctionCatalogue FunctionCatalogue { get; }
-
 
     /// <summary>The mouse state shared between the mouse device, the driver and the GUI.</summary>
     public SharedMouseData SharedMouseData { get; }
@@ -136,17 +136,6 @@ public class Spice86DependencyInjection : IDisposable {
     /// The single id allocator shared by all CFG nodes. Exposed so tests can verify allocator seeding after reload.
     /// </summary>
     public SequentialIdAllocator CfgIdAllocator { get; }
-
-
-
-
-    private readonly McpHttpHost? _mcpHttpTransport;
-    private readonly DeviceSchedulerThread? _vgaTimingThread;
-    private readonly CfgNodeExecutionCompiler _cfgNodeExecutionCompiler;
-    private readonly IShutdownCoordinator _shutdownCoordinator;
-    private readonly DebuggerTabRegistry _debuggerTabRegistry;
-    private readonly DumpProgressUiService? _dumpProgressUiService;
-    private bool _disposed;
 
     public Spice86DependencyInjection(Configuration configuration)
         : this(configuration, null) {
@@ -819,8 +808,6 @@ public class Spice86DependencyInjection : IDisposable {
                 }
             } catch (Exception ex) when (ex is InvalidOperationException or IOException) {
                 loggerService.LogWarning(ex, "Failed to configure MCP HTTP transport on port {Port}; MCP HTTP will be unavailable", configuration.McpHttpPort);
-                mcpHttpTransport.Stop();
-                mcpHttpTransport = null;
             }
         }
 
@@ -1039,7 +1026,7 @@ public class Spice86DependencyInjection : IDisposable {
 
                 _debuggerTabRegistry.Dispose();
                 _dumpProgressUiService?.Dispose();
-                _mcpHttpTransport?.Stop();
+                _mcpHttpTransport?.DisposeAsync().AsTask().GetAwaiter().GetResult();
 
                 ProgramExecutor.Dispose();
 
