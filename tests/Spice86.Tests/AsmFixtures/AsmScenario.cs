@@ -56,6 +56,18 @@ internal sealed class AsmScenario {
         return this;
     }
 
+    /// <summary>Whether the scenario runs no guest instruction the generated program prints (a batch
+    /// script of shell built-ins), so its AsmExact lockstep compares nothing. The lockstep requires
+    /// an empty comparison for such a scenario and a non-empty one for every other.</summary>
+    public bool RunsNoGuestInstructions { get; private set; }
+
+    /// <summary>Returns the same scenario marked as running no printed guest instruction.</summary>
+    /// <returns>The scenario, with <see cref="RunsNoGuestInstructions"/> set.</returns>
+    public AsmScenario WithNoGuestInstructions() {
+        RunsNoGuestInstructions = true;
+        return this;
+    }
+
     /// <summary>CPU cycle at which the host-independence check sleeps the emulation thread, or
     /// <see langword="null"/> when the scenario has no such check. The delayed final state must equal
     /// the plain final state of the same execution mode.</summary>
@@ -134,6 +146,7 @@ internal sealed class AsmScenario {
         return new AsmScenario(Identity, scope => rewriteOracle(_prepareFixture(scope)), ResourceDependencies) {
             PrimaryResourceFileName = PrimaryResourceFileName,
             TimingDependentReason = TimingDependentReason,
+            RunsNoGuestInstructions = RunsNoGuestInstructions,
             EmulationSleepCycle = EmulationSleepCycle,
             UncomparedParts = UncomparedParts,
             UncomparedPartsReason = UncomparedPartsReason,

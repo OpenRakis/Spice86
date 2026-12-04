@@ -118,6 +118,13 @@ public sealed class Machine : IDisposable {
     public Spice86.Core.Emulator.ReverseEngineer.IBranchProbeObserver? BranchProbeObserver { get; set; }
 
     /// <summary>
+    /// The observer told about every instruction start generated code runs, or <see langword="null"/>
+    /// (the default) for none. Only generated code produced with instruction probes contains them. Set it
+    /// on the emulation thread, or while the emulation is paused.
+    /// </summary>
+    public Spice86.Core.Emulator.ReverseEngineer.IInstructionProbeObserver? InstructionProbeObserver { get; set; }
+
+    /// <summary>
     /// INT16H handler.
     /// </summary>
     public KeyboardInt16Handler KeyboardInt16Handler { get; }

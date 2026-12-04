@@ -50,6 +50,7 @@ internal sealed class CfgCSharpGenerator {
     private readonly bool _serviceCallNotifications;
     private readonly bool _branchProbes;
     private readonly bool _deviceOperations;
+    private readonly bool _instructionProbes;
     private readonly int _maxLinesPerFile;
     private readonly bool _printAsmComments;
     private readonly GenerationPolicy _policy;
@@ -114,6 +115,7 @@ internal sealed class CfgCSharpGenerator {
         _serviceCallNotifications = options.ServiceCallNotifications;
         _branchProbes = options.BranchProbes;
         _deviceOperations = options.DeviceOperations;
+        _instructionProbes = options.InstructionProbes;
         _printAsmComments = options.PrintAsmComments;
         _policy = options.Policy;
         _maxDegreeOfParallelism = options.BranchProbes
@@ -163,7 +165,7 @@ internal sealed class CfgCSharpGenerator {
         BranchProbeSites? branchProbes = _branchProbes ? new BranchProbeSites() : null;
         IrMethodEmitter methodEmitter = new(context, cpuFaultWrapper, lowerer, _assemblyRenderer,
             effectBuilder, _collectCensuses, _verify, _serviceCallNotifications, _printAsmComments,
-            branchProbes, _deviceOperations);
+            branchProbes, _deviceOperations, _instructionProbes);
 
         List<GeneratedSourceFile> files = new(2 + plan.Methods.Count);
 
@@ -205,14 +207,18 @@ internal sealed class CfgCSharpGenerator {
         ProgramAnalysis analysis = ProgramAnalysis.Compute(prepared, context, effectBuilder,
             program.Inputs.ProgramImages, progress, parallelOptions);
 
-        analysis = new RoundTwoPreparation().Run(prepared, plan, timers, methodEmitter, context,
-            effectBuilder, lowerer.HardwareInterruptEffect, program.Inputs.ProgramImages, _verify,
-            parallelOptions, progress, analysis);
+        // Without conventions the prepared methods of the first round, with universal call, exit and
+        // fault effects, are final.
+        if (_policy.UsesConventions) {
+            analysis = new RoundTwoPreparation().Run(prepared, plan, timers, methodEmitter, context,
+                effectBuilder, lowerer.HardwareInterruptEffect, program.Inputs.ProgramImages, _verify,
+                parallelOptions, progress, analysis);
+        }
         IReadOnlyList<SegmentedAddress> nonConverged = effectBuilder.NonConvergedSummaryEntries();
         if (nonConverged.Count != 0) {
             progress.Detail($"Call summaries kept conservative after {HardwareInterruptEffectBuilder.MaxSummaryRounds} fixed-point rounds: {nonConverged.Count} SCC(s) entered at {string.Join(", ", nonConverged)}");
         }
-        RewritePreparedBodies(prepared, program, analysis);
+        RewritePreparedBodies(prepared, program, analysis, _policy);
 
         IReadOnlyList<SpeculativeRunFieldPlan> speculativeRunFields = NameSpeculativeRunFields(prepared);
         progress.EndPhase();
@@ -339,16 +345,19 @@ internal sealed class CfgCSharpGenerator {
     private static List<MethodValueManifest> ManifestValues(IReadOnlyList<TypedParameter>? values) =>
         (values ?? []).Select(value => new MethodValueManifest(value.Name, value.Type, value.Register)).ToList();
 
-    /// <summary>Applies DOS call comments, single-case switch simplification and direction-flag
-    /// step folding to the prepared bodies.</summary>
+    /// <summary>Applies DOS call comments, single-case switch simplification and, when the policy
+    /// combines instructions, direction-flag step folding to the prepared bodies.</summary>
     private static void RewritePreparedBodies(
-        PreparedMethod[] prepared, CfgPartitionedProgram program, ProgramAnalysis analysis) {
+        PreparedMethod[] prepared, CfgPartitionedProgram program, ProgramAnalysis analysis,
+        GenerationPolicy policy) {
         ApplyDosCallComments(prepared, program, analysis.SegmentSummaries);
         for (int i = 0; i < prepared.Length; i++) {
             PreparedMethod method = prepared[i];
             prepared[i] = method with { Body = SingleCaseSwitchRewriter.Apply(method.Body) };
         }
-        ApplyDirectionSteps(prepared, analysis.SegmentSummaries);
+        if (policy.CombinesInstructions) {
+            ApplyDirectionSteps(prepared, analysis.SegmentSummaries);
+        }
     }
 
     /// <summary>Folds each direction-flag step the entry summaries prove constant. Runs after

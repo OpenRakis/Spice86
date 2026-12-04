@@ -39,7 +39,15 @@ internal sealed record RegisterLocalPlan(
     IReadOnlySet<TypedParameter> EntryParameters,
     IReadOnlyDictionary<ProcedureCallHelperNode, IReadOnlyList<string?>> CallOutputs,
     IReadOnlyDictionary<ProcedureReturnHelperNode, IReadOnlyList<string?>> ReturnOutputs,
-    IReadOnlyDictionary<ProcedureReturnHelperNode, IReadOnlyList<ReturnExpression?>> ReturnExpressions);
+    IReadOnlyDictionary<ProcedureReturnHelperNode, IReadOnlyList<ReturnExpression?>> ReturnExpressions) {
+    /// <summary>No web promoted: every register prints as the machine register.</summary>
+    public static RegisterLocalPlan Empty { get; } = new(
+        new Dictionary<IVisitableAstNode, SubstitutedRead>(), [], [], new HashSet<IVisitableAstNode>(),
+        new Dictionary<IVisitableAstNode, IVisitableAstNode>(), new HashSet<TypedParameter>(),
+        new Dictionary<ProcedureCallHelperNode, IReadOnlyList<string?>>(),
+        new Dictionary<ProcedureReturnHelperNode, IReadOnlyList<string?>>(),
+        new Dictionary<ProcedureReturnHelperNode, IReadOnlyList<ReturnExpression?>>());
+}
 
 /// <summary>One merged <c>return</c> element: the expression and the output element's type to
 /// print it as.</summary>

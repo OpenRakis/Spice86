@@ -163,11 +163,40 @@ An assumption fills missing knowledge and never overrides a contrary fact: a con
 proved range is a fact and never relaxed. The supplier file's header prints the run's relaxations
 as `// Relaxations: none` or the enabled names.
 
+### ASM fidelity level
+
+The policy also carries an `AsmFidelity` level. `Optimized`, the default, applies every rewrite the
+policy proves. `Exact` (the `AsmExact` option) prints code whose machine state equals the ASM state
+after every instruction: each instruction prints from its own lift. The policy predicates say which
+stages run:
+
+| Predicate | Off under `Exact` |
+|---|---|
+| `CombinesInstructions` | the IR passes after SSA build 1, the speculative guard merge included (unreachable blocks are removed before SSA build 1 instead), stack runs, frame slots, direction-step folding, proved segment values in global names, proved index ranges in table names |
+| `UsesConventions` | the second preparation round, typed signatures, stack arguments |
+| `RemovesSavePairs` | push / pop save pair removal |
+| `PromotesRegisterLocals` | register locals |
+
+Under `Exact`, no pass runs on SSA build 1, so each speculative instruction keeps its own guard, and
+an indexed access prints as a memory access through its segment register and index register.
+
+Under `Exact`, a flow into a method of another segment assigns CS first (`SetsCsOnFlowToOtherMethod`).
+The `Optimized` level leaves CS as the caller set it until the next far transfer.
+
+Machine state here means the general and segment registers, the flags and memory. IP is not kept
+per instruction at any level, and the cycle count advances once per event check, so a device
+status that depends on emulated time can read differently from the interpreter. `AsmExact` turns
+device operations off; the option parser refuses it together with `DeviceOperations` or
+`AssumeAbandonedStackSlotsUnobserved`, since both skip writes the ASM does. The supplier header adds
+`. Fidelity: Exact` to the relaxations line.
+
 `GeneratorOptions` carries the other switches. `PrintAsmComments` keeps the `// SSSS:OOOO asm`
 comment of every instruction (off by default; the manifest's address map keeps the navigation).
 The command line selects these through one option, `--GeneratedCode <LIST>`: a comma list of
 `+name` / `-name` entries (no sign enables) applied left to right. The names are AsmComments,
-BranchProbes, ServiceCallNotifications, DeviceOperations, the four relaxations above and the
+AsmExact, InstructionProbes (each instruction calls `InstructionStart(cs, ip)` before it runs, which
+reports the address to `Machine.InstructionProbeObserver`), BranchProbes,
+ServiceCallNotifications, DeviceOperations, the four relaxations above and the
 `CheckBuild` preset, which enables the service-call notifications and the branch probes and splits
 device operations back into single port accesses, so a check build can be compared access-by-access
 with the emulated original; a later entry may override part of the preset.
@@ -187,6 +216,27 @@ doc: the condition and what goes wrong without it.
 - **Interpreted-vs-generated differential**: the generated program is compiled and run against the
   same oracle, and its final machine state is compared with the interpreted run's. A difference in
   a byte either run could have written fails the gate.
+- **AsmExact lockstep**: with `SPICE86_ASM_EXACT=1`, each `AsmScenarioTest.CatalogueCase` also
+  generates the program its discovery recorded at the `Exact` level with instruction probes. The
+  `asm-exact.yml` workflow runs it on pull requests that touch the generator, the CPU or the
+  fixtures, and on every push to master. The interpreted run records the registers and flags
+  before every printed instruction, and the net memory writes since the previous one: the last
+  byte written at each address, seen through an internal write breakpoint on the memory indexers.
+  The generated run records its writes the same way and compares registers, flags and net writes
+  at every probe, so equal net writes at every probe mean equal memory before every instruction. A
+  failure lists the differing addresses with both values. Writes that skip the breakpoint (a device
+  writing RAM directly) are left to the final-state comparison. Both stop comparing at their first hardware interrupt, which
+  generated code takes at an event check. The generated run must compare every instruction the
+  interpreted run recorded unless both took an interrupt. An execution that compared no instruction
+  (the interpreted run recorded none, or both runs took an interrupt before the first one) fails,
+  unless its scenario is marked with `WithNoGuestInstructions` (a batch script of shell built-ins),
+  and a marked one must end that way.
+  The final-state gate at this level also compares the final registers and flags (not IP) and
+  fails on any site that skips stack writes. Cases under `AbandonedStackSlotsUnobserved` are
+  skipped, and timing-dependent executions and three cases that read a time-dependent device status
+  are not held to the lockstep. `InstructionLockstepTest` runs the same check on default output: a
+  fixture without rewrites passes, and each rewrite family fails at the first instruction it
+  changes.
 - **Check lines**: scenarios carry `Contains`/`DoesNotContain` assertions on the program-only
   generated text, each proved to fail when the feature line is wrong.
 - **Readability bounds**: per-scenario bounds on generated-code metrics (statement counts, goto

@@ -72,6 +72,9 @@ internal static partial class RegisterLocalPromotion {
         TypedSignatures? typedSignatures,
         Func<IrStatement, CpuValues, bool> callPreserves, RoleNames.RoleNameContext roles,
         GenerationPolicy policy) {
+        if (!policy.PromotesRegisterLocals) {
+            return RegisterLocalPlan.Empty;
+        }
         Dictionary<IVisitableAstNode, SubstitutedRead> reads = new(ReferenceEqualityComparer.Instance);
         List<LocalDeclarationNode> declarations = [];
         HashSet<string> declared = new(StringComparer.Ordinal);

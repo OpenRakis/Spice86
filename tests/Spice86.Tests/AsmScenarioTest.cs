@@ -9,8 +9,9 @@ using Xunit;
 /// first runs interpreted against its oracle, engine assertions and machine goldens, then the
 /// discovery run records the program, its C# is generated, compiled with the metrics gate, and every
 /// variant executes with the compiled override against its own oracle, ending with the
-/// generated-source golden. The cases come from <see cref="GeneratedScenarioCatalog"/> and run in
-/// parallel under the assembly-wide parallel mode.
+/// generated-source golden. With <c>SPICE86_ASM_EXACT=1</c> each case then also runs the AsmExact
+/// lockstep check on the program its discovery recorded. The cases come from
+/// <see cref="GeneratedScenarioCatalog"/> and run in parallel under the assembly-wide parallel mode.
 /// </summary>
 public sealed class AsmScenarioTest {
     /// <summary>Generated-source key of every catalogue case.</summary>
@@ -25,5 +26,4 @@ public sealed class AsmScenarioTest {
         GeneratedScenarioCase scenarioCase = GeneratedScenarioCatalog.Case(generatedSourceKey);
         new GeneratedCodeMachineTestRunner().TestGeneratedCode(
             scenarioCase.DiscoveryScenario, scenarioCase.ExecutionScenarios);
-    }
-}
+    }}

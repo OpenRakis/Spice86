@@ -12,8 +12,10 @@ internal static class GenerationPolicyExtensions {
         (GenerationRelaxation.SavedSlotsWrittenOnlyByPops, ".sav")];
 
     /// <summary>The golden-key suffix of the policy: each enabled relaxation's suffix part
-    /// concatenated in flag order, empty in strict mode.</summary>
+    /// concatenated in flag order, then <c>.asmexact</c> under <see cref="AsmFidelity.Exact"/>; empty
+    /// in strict mode.</summary>
     public static string GoldenSuffix(this GenerationPolicy policy) => string.Concat(GoldenSuffixParts
         .Where(part => policy.Relaxations.HasFlag(part.Flag))
-        .Select(part => part.Suffix));
+        .Select(part => part.Suffix))
+        + (policy.Fidelity == AsmFidelity.Exact ? ".asmexact" : "");
 }

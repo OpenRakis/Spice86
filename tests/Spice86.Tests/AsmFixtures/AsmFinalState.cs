@@ -44,8 +44,12 @@ internal sealed record AsmFinalState(byte[] Ram,
     /// cleared.</summary>
     public MachineDeviceState? DeviceState { get; init; }
 
-    /// <summary>Captures the RAM of a finished run. Final registers are not compared: a terminal
-    /// <c>hlt</c> observes memory only, so the two runs may legitimately differ in registers.</summary>
+    /// <summary>The CPU registers and flags when the run ended; the address is the final CS:IP.</summary>
+    public InstructionSnapshot Cpu { get; init; } = InstructionSnapshot.Zero;
+
+    /// <summary>Captures the state of a finished run. Only a run under an ASM-faithful generation
+    /// level compares the final registers: an optimized run may leave them different, since a
+    /// terminal <c>hlt</c> observes memory only.</summary>
     /// <param name="run">The finished run.</param>
     /// <param name="settings">Settings of the run, deciding which extended regions are compared.</param>
     /// <returns>The captured state.</returns>
@@ -69,7 +73,8 @@ internal sealed record AsmFinalState(byte[] Ram,
             DriveFiles = run.Result.Observations
                 .Get<DriveFileRecorder>(AsmRunScope.DriveFilesObservation).WrittenFiles,
             DeviceRegisters = DeviceRegisterSnapshot.Capture(run.Machine),
-            DeviceState = Normalize(run.Machine.CaptureDeviceState(MachineDevices.All))
+            DeviceState = Normalize(run.Machine.CaptureDeviceState(MachineDevices.All)),
+            Cpu = InstructionSnapshot.Capture(run.Machine.CpuState, run.Machine.CpuState.IpSegmentedAddress)
         };
     }
 

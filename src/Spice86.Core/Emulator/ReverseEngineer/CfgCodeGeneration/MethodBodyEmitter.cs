@@ -20,6 +20,8 @@ internal static class MethodBodyEmitter {
     /// <param name="nodesOf">The CFG nodes each block holds; identifies which block a boundary's node belongs to.</param>
     /// <param name="localsDeclaredInDominatingBlocks">Whether locals declared in a block that dominates
     /// the branch's block count as declared for condition nesting.</param>
+    /// <param name="instructionProbes">Whether each instruction start prints a probe call, which keeps
+    /// <see cref="ConditionCombiner"/> from moving it.</param>
     /// <exception cref="InvalidOperationException">The structured body can fall off its end.</exception>
     public static (BlockNode Body, GotoCensus Census, GotoTargets Targets) Structure<TBlock>(
         BlockNode entryDispatch,
@@ -29,7 +31,8 @@ internal static class MethodBodyEmitter {
         HashSet<IGotoTarget> entryTargets,
         Func<TBlock, IEnumerable<ICfgNode>> nodesOf,
         bool allowLocalsDeclaredInBlock,
-        bool localsDeclaredInDominatingBlocks) where TBlock : class {
+        bool localsDeclaredInDominatingBlocks,
+        bool instructionProbes = false) where TBlock : class {
         MethodStructurizer.Inputs<TBlock> inputs = MethodStructurizer.PrepareInputs(loweredBlocks,
             loops, methodName, localsDeclaredInDominatingBlocks);
         Dictionary<GotoNode, GotoKeepReason> placedRefusals = new(ReferenceEqualityComparer.Instance);
@@ -50,7 +53,7 @@ internal static class MethodBodyEmitter {
         body = TailDuplicator.Apply(body, loweredBlocks, loops);
         HashSet<IGotoTarget> jumpTargets = new(GotoTargetCollector.Collect(body).Labels);
         jumpTargets.UnionWith(entryTargets);
-        body = ConditionCombiner.Apply(body, jumpTargets);
+        body = ConditionCombiner.Apply(body, jumpTargets, instructionProbes);
         // TailDuplicator and ConditionCombiner can move or delete the boundaries a goto's follow was
         // computed against, leaving a goto directly before its target's anchor.
         body = FallthroughGotoRemover.Remove(body);

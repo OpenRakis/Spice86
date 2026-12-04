@@ -1,0 +1,52 @@
+name: AsmExact lockstep
+
+# Generates every catalogue case at the AsmExact level and checks it against the interpreter
+# before every instruction (SPICE86_ASM_EXACT=1). The plain test workflow leaves this step out.
+# On a pull request it runs when code the check depends on changes; on master it runs on every
+# push, which catches changes outside these paths and interactions between merged PRs.
+on:
+  pull_request:
+    paths:
+      - 'src/Spice86.Core/Emulator/ReverseEngineer/**'
+      - 'src/Spice86.Core/Emulator/CPU/**'
+      - 'tests/Spice86.Tests/AsmFixtures/**'
+      - 'tests/Spice86.Tests/Resources/cpuTests/asmsrc/**'
+      - 'tests/Spice86.Tests/Resources/GeneratedCodeReadability/**'
+      - 'tests/Spice86.Tests/GeneratedCodeMachineTestRunner.cs'
+      - 'tests/Spice86.Tests/GeneratedCodeDifferentialReport.cs'
+      - 'tests/Spice86.Tests/AsmScenarioTest.cs'
+      - 'Directory.Packages.props'
+      - 'global.json'
+      - '.github/workflows/asm-exact.yml'
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: asm-exact-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lockstep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build
+        run: dotnet build src/Spice86.sln -c Release
+
+      - name: Catalogue with the AsmExact lockstep
+        env:
+          SPICE86_ASM_EXACT: '1'
+        run: dotnet test --project tests/Spice86.Tests -c Release --no-build -- --filter-class '*AsmScenarioTest*'

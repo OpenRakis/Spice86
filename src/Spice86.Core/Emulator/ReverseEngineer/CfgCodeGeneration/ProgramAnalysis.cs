@@ -46,14 +46,19 @@ internal sealed record ProgramAnalysis(IrSegmentSummaries SegmentSummaries, IrCa
         IrCallingConventions observed = results[1];
         progress.Detail($"Calling conventions fixed point finished in {conventions.Iterations} iterations");
         progress.Detail($"Observed conventions fixed point finished in {observed.Iterations} iterations");
+        // Without conventions no method is typed and no call passes stack arguments: both analyses
+        // run over no method, which is their "nothing typed" result.
+        IReadOnlyList<PreparedMethod> typedCandidates = context.Policy.UsesConventions ? methods : [];
         progress.Step(4, PartCount, "typed signatures");
-        TypedSignatures signatures = TypedSignatures.Compute(methods, conventions);
+        TypedSignatures signatures = TypedSignatures.Compute(typedCandidates, conventions);
         progress.Step(5, PartCount, "globals classification");
         GlobalAccessClassification classes = GlobalAccessClassification.Build(
-            methods.Select(method => (method.IrMethod, summaries.ValuesFor(method.Method), method.Ssa)),
+            methods.Select(method => (method.IrMethod,
+                context.Policy.CombinesInstructions ? summaries.ValuesFor(method.Method) : null,
+                method.Ssa)),
             images);
         progress.Step(6, PartCount, "stack arguments");
-        StackArguments stackArguments = StackArguments.Compute(methods, signatures,
+        StackArguments stackArguments = StackArguments.Compute(typedCandidates, signatures,
             context, effectBuilder, images);
         return new ProgramAnalysis(summaries, conventions, observed, signatures, classes,
             stackArguments);

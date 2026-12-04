@@ -1435,6 +1435,17 @@ public class CSharpOverrideHelper {
     }
 
     /// <summary>
+    /// An instruction probe: tells <see cref="Machine.InstructionProbeObserver"/> that the instruction at
+    /// <paramref name="cs"/>:<paramref name="ip"/> starts. Generated code produced with the instruction probe
+    /// option calls it before the statements of each instruction.
+    /// </summary>
+    /// <param name="cs">The segment of the instruction.</param>
+    /// <param name="ip">The offset of the instruction.</param>
+    public void InstructionStart(ushort cs, ushort ip) {
+        Machine.InstructionProbeObserver?.OnInstructionStart(new SegmentedAddress(cs, ip));
+    }
+
+    /// <summary>
     /// A branch probe: reports the value of a condition to <see cref="Machine.BranchProbeObserver"/> and
     /// returns it. Generated code produced with the branch probe option wraps the condition of each
     /// <c>if</c>, loop and conditional expression in a call of this method.

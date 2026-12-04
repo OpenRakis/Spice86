@@ -43,7 +43,8 @@ internal sealed class IrMethodEmitter(
     bool serviceCallNotifications,
     bool printAsmComments,
     BranchProbeSites? branchProbes = null,
-    bool deviceOperations = true) {
+    bool deviceOperations = true,
+    bool instructionProbes = false) {
 
     private readonly IrLifter _lifter = new(context, lowerer, assemblyRenderer);
     private readonly bool _printAsmComments = printAsmComments;
@@ -118,7 +119,8 @@ internal sealed class IrMethodEmitter(
                     .Select(entry => (IGotoTarget)entry.Block).ToHashSet();
                 (BlockNode lowered, GotoCensus gotos, GotoTargets gotoTargets) = MethodBodyEmitter.Structure(
                     dispatch, loweredBlocks, loops, irMethod.Name, entryTargets, block => block.Origins,
-                    allowLocalsDeclaredInBlock: true, localsDeclaredInDominatingBlocks: true);
+                    allowLocalsDeclaredInBlock: true, localsDeclaredInDominatingBlocks: true,
+                    instructionProbes);
                 return (dispatch, lowered, gotos, gotoTargets);
             });
         FrameSlotPlan? framePlan = timer.Measure("frame slots", () => BuildFramePlan(irMethod, pipeline.Ssa, method));
@@ -151,9 +153,13 @@ internal sealed class IrMethodEmitter(
     }
 
     /// <summary>The frame slot plan of <paramref name="irMethod"/> when it accesses SS through a
-    /// register term: the frame analysis runs only then (every other method has nothing to prove).
+    /// register term and the policy combines instructions: the frame analysis runs only then (every
+    /// other method has nothing to prove).
     /// </summary>
     private FrameSlotPlan? BuildFramePlan(IrMethod irMethod, IrSsa ssa, MethodPlan method) {
+        if (!context.Policy.CombinesInstructions) {
+            return null;
+        }
         bool stackAccess = irMethod.Blocks.SelectMany(block => block.Statements).Any(statement =>
             IrAstChildren.Descendants(statement.Node).OfType<SegmentedPointerNode>()
                 .Any(pointer => pointer.Segment is SegmentRegisterNode {
@@ -220,7 +226,9 @@ internal sealed class IrMethodEmitter(
                 parameterReads = analysis.TypedSignatures.BuildParameterReads(prepared.IrMethod,
                     ssa, signature);
             }
-            body = StackRuns.Apply(body);
+            if (context.Policy.CombinesInstructions) {
+                body = StackRuns.Apply(body);
+            }
             return new AnalyzedMethod(prepared, signature, parameterReads, registerLocals, body,
                 removedSaves, ssa);
         });
@@ -345,7 +353,7 @@ internal sealed class IrMethodEmitter(
             CSharpExpressionPrinter expressions = new(context.SegmentVariables,
                 context.Program.Inputs.IoPorts, analyzed, analysis);
             return (new CSharpStatementPrinter(target, expressions, LabelOf, _printAsmComments,
-                serviceCallNotifications), expressions);
+                serviceCallNotifications, instructionProbes), expressions);
         }
         void PrintAfterCopyIns(CSharpSourceWriter target, CSharpStatementPrinter printer,
             CSharpExpressionPrinter expressions, bool printFrame) {

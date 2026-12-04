@@ -1,0 +1,50 @@
+namespace Spice86.Tests.AsmFixtures;
+
+using Spice86.Core.Emulator.CPU;
+using Spice86.Shared.Emulator.Memory;
+
+/// <summary>The machine registers and flags before one instruction runs, as the lockstep compares
+/// them between the interpreted and the generated run.</summary>
+/// <param name="Address">The address of the instruction about to run.</param>
+/// <param name="Registers">The values of <see cref="RegisterNames"/>, in that order.</param>
+internal sealed record InstructionSnapshot(SegmentedAddress Address, uint[] Registers) {
+    /// <summary>The compared registers, the compared flags (one bit each), then every other bit of
+    /// the flags register (<c>FLAGS</c>, with the named flag bits cleared).</summary>
+    public static readonly string[] RegisterNames = [
+        "EAX", "EBX", "ECX", "EDX", "ESI", "EDI", "EBP", "ESP", "CS", "DS", "ES", "SS", "FS", "GS",
+        "CF", "PF", "AF", "ZF", "SF", "TF", "IF", "DF", "OF", "FLAGS"
+    ];
+
+    private static readonly int[] FlagBits = [0, 2, 4, 6, 7, 8, 9, 10, 11];
+
+    private static readonly uint FlagBitsMask = FlagBits.Aggregate(0u, (mask, bit) => mask | (1u << bit));
+
+    /// <summary>Every register and flag zero, for a final state built without a machine.</summary>
+    public static readonly InstructionSnapshot Zero = new(default, new uint[RegisterNames.Length]);
+
+    /// <summary>Takes the snapshot of <paramref name="state"/> before the instruction at
+    /// <paramref name="address"/>.</summary>
+    public static InstructionSnapshot Capture(State state, SegmentedAddress address) {
+        uint flags = state.Flags.FlagRegister;
+        uint[] registers = [
+            state.EAX, state.EBX, state.ECX, state.EDX, state.ESI, state.EDI, state.EBP, state.ESP,
+            state.CS, state.DS, state.ES, state.SS, state.FS, state.GS,
+            .. FlagBits.Select(bit => (flags >> bit) & 1),
+            flags & ~FlagBitsMask
+        ];
+        return new InstructionSnapshot(address, registers);
+    }
+
+    /// <summary>The register and flag differences from <paramref name="generated"/>, one
+    /// <c>NAME i=.. g=..</c> part each, or an empty list when they are equal. The address is not
+    /// compared.</summary>
+    public List<string> RegisterDifferencesFrom(InstructionSnapshot generated) {
+        List<string> differences = [];
+        for (int i = 0; i < Registers.Length; i++) {
+            if (Registers[i] != generated.Registers[i]) {
+                differences.Add($"{RegisterNames[i]} i=0x{Registers[i]:X} g=0x{generated.Registers[i]:X}");
+            }
+        }
+        return differences;
+    }
+}
