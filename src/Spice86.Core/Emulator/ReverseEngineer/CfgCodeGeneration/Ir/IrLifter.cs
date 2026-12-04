@@ -167,7 +167,7 @@ internal sealed class IrLifter(
         string comment = InstructionBoundary.AsmCommentText(assemblyRenderer, node)
             ?? throw new NotSupportedException($"IR lifting does not support node {node.GetType().FullName} at {node.Address}.");
         flattener.Add(new InstructionStartNode(comment) {
-            Address = node.Address, ChoosesVariant = node is CfgSelectorNode
+            Address = node.Address, OmitsProbe = node is CfgSelectorNode
         }, node, string.Empty);
     }
 

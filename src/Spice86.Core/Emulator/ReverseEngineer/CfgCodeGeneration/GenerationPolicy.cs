@@ -51,9 +51,9 @@ internal sealed record GenerationPolicy(GenerationRelaxation Relaxations,
     public bool SetsCsOnFlowToOtherMethod => Fidelity == AsmFidelity.Exact;
 
     /// <summary>Whether statements of several instructions may combine or disappear: the IR passes
-    /// past the per-instruction ones (typed service calls and device operations among them, the
-    /// speculative guard merge not), stack runs, frame slots, direction steps and proved segment
-    /// values in global names.</summary>
+    /// past the per-instruction ones (typed service calls, device operations and the speculative guard
+    /// merge among them), stack runs, frame slots, direction steps, proved segment values in global
+    /// names and proved index ranges in table names.</summary>
     public bool CombinesInstructions => Fidelity != AsmFidelity.Exact;
 
     /// <summary>Whether unknown memory is treated as ordinary RAM.</summary>

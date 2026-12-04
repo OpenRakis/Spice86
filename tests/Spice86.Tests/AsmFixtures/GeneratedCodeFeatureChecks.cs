@@ -83,10 +83,17 @@ internal static class GeneratedCodeFeatureChecks {
         new(DoesNotContain, "result = NearCall32(")
     ];
 
-    /// <summary>AsmExact merges the speculative guards of a straight-line run into one guard: the
-    /// merge decides only when changed code bytes are found, not the machine state.</summary>
+    /// <summary>AsmExact keeps one guard per speculative instruction: no guard merge runs.</summary>
     public static readonly GeneratedCodeCheck[] SpeculativeRunAsmExact = [
-        new(Contains, "VerifySpeculativeRunOrFail(")
+        new(Contains, "VerifySpeculativeEntryOrFail("),
+        new(DoesNotContain, "VerifySpeculativeRunOrFail(")
+    ];
+
+    /// <summary>AsmExact prints an indexed access through its registers: no value range proof names
+    /// it as a table element.</summary>
+    public static readonly GeneratedCodeCheck[] DataTablesAsmExact = [
+        new(Contains, "AL = UInt8[DS, BX + 0x60];"),
+        new(DoesNotContain, "DsTables")
     ];
 
     public static readonly GeneratedCodeCheck[] IdiomContracts = [

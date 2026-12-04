@@ -58,9 +58,11 @@ internal sealed class InstructionLockstepObserver : IInstructionProbeObserver {
         }
         int recorded = _trace.Snapshots.Count;
         bool bothInterrupted = _deliveredInterrupt && _trace.EndedByHardwareInterrupt;
-        Coverage = bothInterrupted ? LockstepCoverage.InterruptTruncated
-            : _index == 0 && recorded == 0 ? LockstepCoverage.NoObservation
-            : LockstepCoverage.Full;
+        if (_index == 0 && (recorded == 0 || bothInterrupted)) {
+            Coverage = LockstepCoverage.NoObservation;
+        } else {
+            Coverage = bothInterrupted ? LockstepCoverage.InterruptTruncated : LockstepCoverage.Full;
+        }
         if (Failure is not null || _index == recorded || bothInterrupted) {
             return;
         }

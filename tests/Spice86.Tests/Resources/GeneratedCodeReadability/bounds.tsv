@@ -613,6 +613,8 @@ data_strings.ivt.spec	program	2	0	0	0	7	11	11	3	3	6	0	0	39	6	AluCalls<=1 AluCall
 data_strings.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	138	1	AluCalls<=4 AluCalls+Casts<=5 AluCalls+StatusFlagReads<=4 CheckExternalEvents<=14 GotoStatements<=0 RawMemoryAccesses<=0
 data_tables.spec	program	0	0	0	0	11	15	15	6	6	6	1	0	83	2	AluCalls<=1 CheckExternalEvents<=3 GotoStatements<=0 RawMemoryAccesses<=5 StatusFlagReads<=0
 data_tables.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	12	0	AluCalls<=0 CheckExternalEvents<=0 GotoStatements<=0 RawMemoryAccesses<=0 StatusFlagReads<=0
+data_tables.spec.asmexact	program	0	0	0	0	48	39	39	1	1	1	0	0	99	2	-
+data_tables.spec.asmexact	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
 dataflow_alias_traps.spec	program	0	0	0	0	9	17	16	8	14	17	0	0	105	4	deviceCalls.Vga>=16
 dataflow_alias_traps.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
 dataflow_alias_traps_286.spec	program	0	0	0	0	6	8	8	3	4	3	0	0	39	2	-
@@ -1071,7 +1073,7 @@ speculative_mixed_block.spec	program	0	0	0	0	0	0	0	1	1	1	0	0	13	1	-
 speculative_mixed_block.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
 speculative_run_same_offset.spec	program	0	0	0	0	4	7	7	0	0	0	0	0	40	1	-
 speculative_run_same_offset.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
-speculative_run_same_offset.spec.asmexact	program	0	0	0	0	6	7	7	0	0	0	0	0	32	1	-
+speculative_run_same_offset.spec.asmexact	program	0	0	0	0	6	7	7	0	0	0	0	0	38	1	-
 speculative_run_same_offset.spec.asmexact	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
 speculative_smc_guard.spec	program	0	0	0	0	0	0	0	1	1	1	0	0	17	1	-
 speculative_smc_guard.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	6	0	-

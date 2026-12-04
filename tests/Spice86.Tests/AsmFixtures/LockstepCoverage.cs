@@ -8,10 +8,11 @@ internal enum LockstepCoverage {
     Full,
 
     /// <summary>Both runs took a hardware interrupt, at points that need not match, so comparing
-    /// stopped at the first one.</summary>
+    /// stopped at the first one, after at least one compared instruction.</summary>
     InterruptTruncated,
 
-    /// <summary>The interpreted run recorded no printed instruction and the generated run fired no
-    /// probe, so nothing was compared, and not both runs took a hardware interrupt.</summary>
+    /// <summary>Nothing was compared: the generated run fired no probe, and either the interpreted
+    /// run recorded no printed instruction or both runs took a hardware interrupt before the first
+    /// one.</summary>
     NoObservation
 }

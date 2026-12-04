@@ -217,10 +217,7 @@ internal static class IrPassPipeline {
         editor = new IrEditor(ssa1, timer);
         previousStep = "ssa build 1";
         if (!policy.CombinesInstructions) {
-            // The guard merge is the one pass that runs here: it changes only where a changed code
-            // byte is found, not any register, flag or memory value.
-            Pass(IrPass.SpeculativeGuardMerge.ToString(),
-                () => IrSpeculativeGuardMerge.Apply(method, editor, policy));
+            // No pass runs on this SSA: it is built for the comments and the censuses only.
             RebuildWebs();
             return Finish();
         }

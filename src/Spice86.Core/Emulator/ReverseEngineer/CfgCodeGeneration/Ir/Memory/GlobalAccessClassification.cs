@@ -146,8 +146,9 @@ internal sealed class GlobalAccessClassification {
 
     /// <summary>Classifies every global and table access of <paramref name="methods"/> against
     /// their statement's resolved segment values and the index ranges of one
-    /// <see cref="IrValueRanges"/> per method. A method without segment values proves no segment
-    /// value, so each of its accesses is named by its segment register.</summary>
+    /// <see cref="IrValueRanges"/> per method. A method without segment values uses no proof: each
+    /// of its constant accesses is named by its own segment register, and no indexed access becomes
+    /// a table access.</summary>
     public static GlobalAccessClassification Build(
         IEnumerable<(IrMethod Method, IrSegmentValues? Values, IrSsa Ssa)> methods,
         ProgramImages images) {
@@ -161,7 +162,7 @@ internal sealed class GlobalAccessClassification {
             }
         }
         foreach ((IrMethod method, IrSegmentValues? values, IrSsa ssa) in prepared) {
-            IrValueRanges ranges = IrValueRanges.Compute(method, ssa);
+            IrValueRanges? ranges = values is null ? null : IrValueRanges.Compute(method, ssa);
             foreach (IrBlock block in method.Blocks) {
                 for (int index = 0; index < block.Statements.Count; index++) {
                     IrStatement statement = block.Statements[index];
@@ -188,10 +189,10 @@ internal sealed class GlobalAccessClassification {
     }
 
     /// <summary>Where an access sits: its method, block and statement index (the count for a
-    /// terminator), the value ranges, the instruction origin for the shape tag, and the segment
+    /// terminator), the value ranges (none when the method has no segment values), the instruction origin for the shape tag, and the segment
     /// value lookups of its position.</summary>
     private sealed record AccessContext(IrMethod Method, IrBlock Block, int Index,
-        IrValueRanges Ranges, ICfgNode Origin, Func<IrSsaValue, SegmentValue> ValueAt,
+        IrValueRanges? Ranges, ICfgNode Origin, Func<IrSsaValue, SegmentValue> ValueAt,
         Func<IrSsaValue, IrSsaValue, bool> SameValue);
 
     private void CollectImmediateValue(IrStatement statement) {
@@ -246,7 +247,8 @@ internal sealed class GlobalAccessClassification {
     /// <summary>Whether <paramref name="pointer"/> is a table access whose index range keeps its
     /// last element inside the segment, and records the class and property it prints through.</summary>
     private void ClassifyTable(SegmentedPointerNode pointer, AccessContext context) {
-        if (pointer.Segment is not SegmentRegisterNode segment
+        if (context.Ranges is not { } ranges
+            || pointer.Segment is not SegmentRegisterNode segment
             || segment.RegisterIndex == (int)SegmentRegisterIndex.SsIndex
             || !IrGlobalAccesses.TryTableAccess(pointer,
                 out (RegisterNode Index, ushort Base) access)) {
@@ -258,7 +260,7 @@ internal sealed class GlobalAccessClassification {
             return;
         }
         int width = (int)pointer.DataType.BitWidth / 8;
-        IrValueRange range = context.Ranges.RangeAt(access.Index, context.Block, context.Index);
+        IrValueRange range = ranges.RangeAt(access.Index, context.Block, context.Index);
         if (range.IsEmpty || range.Max > 0x7FFF
             || (ulong)access.Base + (ulong)width * range.Max + (ulong)width - 1 > 0xFFFF) {
             TableRangeMisses++;

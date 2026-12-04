@@ -172,10 +172,13 @@ stages run:
 
 | Predicate | Off under `Exact` |
 |---|---|
-| `CombinesInstructions` | the IR passes after SSA build 1 except `IrSpeculativeGuardMerge`, which changes only where a changed code byte is found (unreachable blocks are removed before SSA build 1 instead), stack runs, frame slots, direction-step folding, proved segment values in global names |
+| `CombinesInstructions` | the IR passes after SSA build 1, the speculative guard merge included (unreachable blocks are removed before SSA build 1 instead), stack runs, frame slots, direction-step folding, proved segment values in global names, proved index ranges in table names |
 | `UsesConventions` | the second preparation round, typed signatures, stack arguments |
 | `RemovesSavePairs` | push / pop save pair removal |
 | `PromotesRegisterLocals` | register locals |
+
+Under `Exact`, no pass runs on SSA build 1, so each speculative instruction keeps its own guard, and
+an indexed access prints as a memory access through its segment register and index register.
 
 Under `Exact`, a flow into a method of another segment assigns CS first (`SetsCsOnFlowToOtherMethod`).
 The `Optimized` level leaves CS as the caller set it until the next far transfer.
@@ -223,9 +226,10 @@ doc: the condition and what goes wrong without it.
   and flags at every probe and RAM at the sampled ones, so a RAM difference that comes and goes
   between two samples is not seen. Both stop comparing at their first hardware interrupt, which
   generated code takes at an event check. The generated run must compare every instruction the
-  interpreted run recorded unless both took an interrupt. An execution whose interpreted run recorded
-  no instruction and took no interrupt fails, unless its scenario is marked with
-  `WithNoGuestInstructions` (a batch script of shell built-ins), and a marked one must end that way.
+  interpreted run recorded unless both took an interrupt. An execution that compared no instruction
+  (the interpreted run recorded none, or both runs took an interrupt before the first one) fails,
+  unless its scenario is marked with `WithNoGuestInstructions` (a batch script of shell built-ins),
+  and a marked one must end that way.
   The final-state gate at this level also compares the final registers and flags (not IP) and
   fails on any site that skips stack writes. Cases under `AbandonedStackSlotsUnobserved` are
   skipped, and timing-dependent executions and two cases that read a time-dependent device status

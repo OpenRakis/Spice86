@@ -845,6 +845,9 @@ internal static class AsmScenarioCatalog {
             PartitionScenario("data_segment_values").WithGeneratedCodeChecks(GeneratedCodeFeatureChecks.DataSegmentValues)
                 .WithTimingDependentState("the program installs an IRQ0 handler and its asynchronous landing point is timing-dependent"),
             PartitionScenario("data_tables"),
+            AsmScenario.FromFixture("data_tables", () => AsmFixtureCatalog.Partition("data_tables")
+                .WithGenerationPolicy(AsmExactPolicy))
+                .WithGeneratedCodeChecks(GeneratedCodeFeatureChecks.DataTablesAsmExact),
             // The data_strings fixture's check lines keep the 09h comment on its generic InterruptCall
             // (real dispatch: printing can terminate the program), retain the 40h write comment next to
             // its named call, and call the open service by name with the snapshot's literal as the
