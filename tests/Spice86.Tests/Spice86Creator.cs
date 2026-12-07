@@ -1,6 +1,9 @@
 namespace Spice86.Tests;
 
+using System.Security.Cryptography;
+
 using Spice86.Core.CLI;
+using Spice86.Shared.Utils;
 using Spice86.Core.Emulator.CPU;
 using Spice86.Core.Emulator.Devices.Input.Mouse;
 using Spice86.Core.Emulator.Devices.Sound;
@@ -65,7 +68,8 @@ public sealed class Spice86Creator : IDisposable {
             settings.EnableSpeculativeCfgExploration, TestClockStartTime,
             settings.CheckBuild, clockJitterSeed: settings.ClockJitterSeed,
             reproducibleRun: settings.ReproducibleRun,
-            replayInput: settings.ReplayInput, replayInputBy: settings.ReplayInputBy, mouse: settings.Mouse) {
+            replayInput: settings.ReplayInput, replayInputBy: settings.ReplayInputBy, mouse: settings.Mouse,
+            ghidraSymbols: settings.GhidraSymbols) {
         EnableUmb = settings.EnableUmb;
         HltStopsEmulation = settings.HltStopsEmulation;
         _settings = settings;
@@ -85,7 +89,8 @@ public sealed class Spice86Creator : IDisposable {
         bool enableSpeculativeCfgExploration, DateTimeOffset? clockStartTime,
         bool checkBuild, double timeMultiplier = 1, int? clockJitterSeed = null,
         long? reproducibleRun = null, string? replayInput = null,
-        ReplayInputKey replayInputBy = ReplayInputKey.Cycle, MouseType mouse = MouseType.Ps2) {
+        ReplayInputKey replayInputBy = ReplayInputKey.Cycle, MouseType mouse = MouseType.Ps2,
+        string? ghidraSymbols = null) {
         string executablePath = Path.IsPathRooted(binName) ? binName : $"Resources/cpuTests/{binName}.bin";
         if (overrideSupplierClassName != null && overrideSupplier != null) {
             throw new ArgumentException("Provide either an override supplier instance or an override supplier class name, not both.");
@@ -103,6 +108,15 @@ public sealed class Spice86Creator : IDisposable {
             Guid.NewGuid().ToString()
         );
         _exportFolder = exportFolder;
+        if (ghidraSymbols is not null) {
+            // The recorded-data root is per-program: EmulatorStateSerializationFolderFactory appends
+            // the exe's SHA-256 as a subdirectory before the symbols file is read.
+            string programHash = ConvertUtils.ByteArrayToHexString(
+                SHA256.HashData(File.ReadAllBytes(executablePath)));
+            string dataDirectory = Path.Join(exportFolder, programHash);
+            Directory.CreateDirectory(dataDirectory);
+            File.WriteAllText(Path.Join(dataDirectory, "spice86dumpGhidraSymbols.txt"), ghidraSymbols);
+        }
         _configuration = new Configuration {
             Exe = executablePath,
             CpuModel = cpuModel ?? CpuModel.ZET_86,

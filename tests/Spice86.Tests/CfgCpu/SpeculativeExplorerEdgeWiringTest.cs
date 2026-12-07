@@ -2,6 +2,11 @@ namespace Spice86.Tests.CfgCpu;
 
 using FluentAssertions;
 
+using Microsoft.Extensions.Logging;
+
+using NSubstitute;
+using NSubstitute.Core;
+
 using Spice86.Core.Emulator.CPU.CfgCpu.ControlFlowGraph;
 using Spice86.Core.Emulator.CPU.CfgCpu.Feeder;
 using Spice86.Core.Emulator.CPU.CfgCpu.Linker;
@@ -22,7 +27,7 @@ public sealed class SpeculativeExplorerEdgeWiringTest : SpeculativeTestBase {
     private readonly SpeculativeExplorer _explorer;
 
     public SpeculativeExplorerEdgeWiringTest() {
-        _explorer = new SpeculativeExplorer(Memory, Parser, NodeIndex, NodeLinker);
+        _explorer = CreateExplorer();
     }
 
     /// <summary>
@@ -266,8 +271,9 @@ public sealed class SpeculativeExplorerEdgeWiringTest : SpeculativeTestBase {
         Memory.UInt8[physA] = 0xE8; // CALL rel16
         Memory.UInt16[physA + 1] = 0x001D; // rel16 = 0x1D -> target = 0x703 + 0x1D = 0x720
 
-        // Write a RET at the callee so exploration terminates there
-        WriteRet(addrCallee);
+        // Write a HLT at the callee so exploration terminates there without the callee-return
+        // scan being able to prove the callee returns
+        Memory.UInt8[MemoryUtils.ToPhysicalAddress(addrCallee.Segment, addrCallee.Offset)] = 0xF4;
         // Write a NOP at the continuation
         WriteNop(addrContinuation);
 
@@ -286,6 +292,72 @@ public sealed class SpeculativeExplorerEdgeWiringTest : SpeculativeTestBase {
         bool hasContinuation = NodeIndex.GetAtAddress(addrContinuation)
             .Any(n => n.IsSpeculative);
         hasContinuation.Should().BeFalse("call continuation should NOT be speculated");
+    }
+
+    [Fact]
+    public void BlockedNestedCalleeProofIsRetriedAfterTheNestedCalleeProves() {
+        // call A at 0x700; A calls the provable B at 0x740 and returns. A sorts before B,
+        // so the first scan of A happens before B has a proof.
+        SegmentedAddress callAddress = new(0, 0x700);
+        SegmentedAddress continuationAddress = new(0, 0x703);
+        SegmentedAddress calleeA = new(0, 0x720);
+        SegmentedAddress calleeB = new(0, 0x740);
+        uint physCall = MemoryUtils.ToPhysicalAddress(callAddress.Segment, callAddress.Offset);
+        Memory.UInt8[physCall] = 0xE8;
+        Memory.UInt16[physCall + 1] = 0x001D; // 0x703 + 0x1d = 0x720
+        WriteRet(continuationAddress);
+        uint physA = MemoryUtils.ToPhysicalAddress(calleeA.Segment, calleeA.Offset);
+        Memory.UInt8[physA] = 0xE8;
+        Memory.UInt16[physA + 1] = 0x001D; // 0x723 + 0x1d = 0x740
+        WriteRet(new SegmentedAddress(0, 0x723));
+        WriteRet(calleeB);
+        CfgInstruction observedCall = Parser.ParseInstructionAt(callAddress);
+        NodeIndex.Insert(observedCall);
+
+        _explorer.ExploreFrom(observedCall);
+
+        observedCall.SuccessorsPerType.TryGetValue(InstructionSuccessorType.CallToReturn, out ISet<ICfgNode>? continuations)
+            .Should().BeTrue("the outer callee must prove after its nested callee proves");
+        continuations!.Select(node => node.Address).Should().Contain(continuationAddress);
+        List<string> informationMessages = [];
+        foreach (ICall call in LoggerService.ReceivedCalls()) {
+            if (call.GetMethodInfo().Name != "Log" || (LogLevel)call.GetArguments()[0]! != LogLevel.Information) {
+                continue;
+            }
+            informationMessages.Add(call.GetArguments()[2]!.ToString()!);
+        }
+        informationMessages.Should().NotContain(message =>
+            message.StartsWith("Callee ") || message.StartsWith("Record array at"));
+    }
+
+    [Fact]
+    public void BlockedNestedCalleeProofUsesTheInnerCallDistance() {
+        // Near call A at 0x700; A makes a direct far call to the provable B at 0100:0040
+        // and returns near. The retry gate must use the inner far-call distance, not the
+        // outer near-call distance.
+        SegmentedAddress callAddress = new(0, 0x700);
+        SegmentedAddress continuationAddress = new(0, 0x703);
+        SegmentedAddress calleeA = new(0, 0x720);
+        SegmentedAddress calleeB = new(0x100, 0x40);
+        uint physCall = MemoryUtils.ToPhysicalAddress(callAddress.Segment, callAddress.Offset);
+        Memory.UInt8[physCall] = 0xE8;
+        Memory.UInt16[physCall + 1] = 0x001D; // 0x703 + 0x1d = 0x720
+        WriteRet(continuationAddress);
+        uint physA = MemoryUtils.ToPhysicalAddress(calleeA.Segment, calleeA.Offset);
+        Memory.UInt8[physA] = 0x9A;
+        Memory.UInt16[physA + 1] = calleeB.Offset;
+        Memory.UInt16[physA + 3] = calleeB.Segment;
+        WriteRet(new SegmentedAddress(0, 0x725));
+        uint physB = MemoryUtils.ToPhysicalAddress(calleeB.Segment, calleeB.Offset);
+        Memory.UInt8[physB] = 0xCB; // retf
+        CfgInstruction observedCall = Parser.ParseInstructionAt(callAddress);
+        NodeIndex.Insert(observedCall);
+
+        _explorer.ExploreFrom(observedCall);
+
+        observedCall.SuccessorsPerType.TryGetValue(InstructionSuccessorType.CallToReturn, out ISet<ICfgNode>? continuations)
+            .Should().BeTrue("the outer callee must prove when its inner far callee proves Far");
+        continuations!.Select(node => node.Address).Should().Contain(continuationAddress);
     }
 
     /// <summary>
@@ -645,8 +717,8 @@ public sealed class SpeculativeExplorerEdgeWiringTest : SpeculativeTestBase {
         // CALL NEAR 0xE10: E8 rel16 where rel16 = 0xE10 - 0xE03 = 0x0D
         Memory.UInt8[physA] = 0xE8;
         Memory.UInt16[physA + 1] = 0x000D;
-        // RET at callee 0xE10
-        WriteRet(new SegmentedAddress(0, 0xE10));
+        // HLT at callee 0xE10: the callee-return scan cannot prove it returns
+        Memory.UInt8[MemoryUtils.ToPhysicalAddress(0, 0xE10)] = 0xF4;
         // NOP at continuation 0xE03
         WriteNop(new SegmentedAddress(0, 0xE03));
 

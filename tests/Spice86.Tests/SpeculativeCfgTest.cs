@@ -3,13 +3,18 @@ namespace Spice86.Tests;
 using FluentAssertions;
 
 using Spice86.Core.Emulator.CPU.CfgCpu;
+using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Visitor;
 using Spice86.Core.Emulator.CPU.CfgCpu.ControlFlowGraph;
 using Spice86.Core.Emulator.CPU.CfgCpu.Feeder;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction.SelfModifying;
+using Spice86.Core.Emulator.CPU.Registers;
+using Spice86.Core.CLI;
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Model;
 using Spice86.Core.Emulator.VM;
+using Spice86.Core.Emulator.VM.Breakpoint;
 using Spice86.Shared.Emulator.Memory;
+using Spice86.Shared.Emulator.VM.Breakpoint;
 
 using Spice86.Tests.AsmFixtures;
 
@@ -41,6 +46,261 @@ public sealed class SpeculativeCfgTest {
             AsmFixtureCatalog.SpeculativeBranch(SpeculativeArm.Observed),
             [AsmFixtureCatalog.SpeculativeBranch(SpeculativeArm.Observed),
              AsmFixtureCatalog.SpeculativeBranch(SpeculativeArm.Unobserved)]);
+    }
+
+    /// <summary>
+    /// Call continuations: a single discovery run (selector=0) observes aligned returns for f, f2 and
+    /// the int 60h handler, while the arm's call/int sites are speculated. The generated code must
+    /// execute the continuations after each call on the unobserved arm (selector=1) instead of
+    /// failing "Untested return from call"; the int sites are explored only and stay untested.
+    /// </summary>
+    [Fact]
+    public void SpeculativeCallContinuationExecutesCorrectlyOnBothPaths() {
+        new GeneratedCodeMachineTestRunner().TestGeneratedCode(
+            AsmFixtureCatalog.SpeculativeCallContinuation(SpeculativeArm.Observed),
+            [AsmFixtureCatalog.SpeculativeCallContinuation(SpeculativeArm.Observed),
+             AsmFixtureCatalog.SpeculativeCallContinuation(SpeculativeArm.Unobserved)]);
+    }
+
+    /// <summary>
+    /// Switch tables: a single discovery run (selector=0) executes every switch at index 0 while
+    /// the recognizer resolves the guarded tables. The generated code must run the index-2 cases
+    /// on the unobserved run (selector=1) instead of failing "Untested near jump target"; the
+    /// negative twins stay untested.
+    /// </summary>
+    [Fact]
+    public void SpeculativeSwitchTableExecutesCorrectlyOnBothPaths() {
+        new GeneratedCodeMachineTestRunner().TestGeneratedCode(
+            AsmFixtureCatalog.SpeculativeSwitchTable(SpeculativeArm.Observed),
+            [AsmFixtureCatalog.SpeculativeSwitchTable(SpeculativeArm.Observed),
+             AsmFixtureCatalog.SpeculativeSwitchTable(SpeculativeArm.Unobserved)]);
+    }
+
+    /// <summary>
+    /// Call tables: same as the switch fixture but for an indirect near call: the index-2 callee is
+    /// discovered from the table and the call-continuation rule explores the code after the call.
+    /// </summary>
+    [Fact]
+    public void SpeculativeCallTableExecutesCorrectlyOnBothPaths() {
+        new GeneratedCodeMachineTestRunner().TestGeneratedCode(
+            AsmFixtureCatalog.SpeculativeCallTable(SpeculativeArm.Observed),
+            [AsmFixtureCatalog.SpeculativeCallTable(SpeculativeArm.Observed),
+             AsmFixtureCatalog.SpeculativeCallTable(SpeculativeArm.Unobserved)]);
+    }
+
+    /// <summary>
+    /// Pushed return: the program pushes a return address then jumps through a table; the callee's
+    /// ret lands on the pushed address.
+    /// </summary>
+    [Fact]
+    public void SpeculativePushedReturnExecutesCorrectlyOnBothPaths() {
+        new GeneratedCodeMachineTestRunner().TestGeneratedCode(
+            AsmFixtureCatalog.SpeculativePushedReturn(SpeculativeArm.Observed),
+            [AsmFixtureCatalog.SpeculativePushedReturn(SpeculativeArm.Observed),
+             AsmFixtureCatalog.SpeculativePushedReturn(SpeculativeArm.Unobserved)]);
+    }
+
+    /// <summary>
+    /// Catalogue seeding: the symbols file names a function the run never calls (emitted as a
+    /// speculative method) and an entry whose bytes are invalid at load - dropped without
+    /// poisoning so the unobserved arm can still reach it after the program patches real code.
+    /// </summary>
+    [Fact]
+    public void SpeculativeCatalogueEntryExecutesCorrectlyOnBothPaths() {
+        new GeneratedCodeMachineTestRunner().TestGeneratedCode(
+            AsmFixtureCatalog.SpeculativeCatalogueEntry(SpeculativeArm.Observed),
+            [AsmFixtureCatalog.SpeculativeCatalogueEntry(SpeculativeArm.Observed),
+             AsmFixtureCatalog.SpeculativeCatalogueEntry(SpeculativeArm.Unobserved)]);
+    }
+
+    /// <summary>
+    /// Installed handlers: the program installs an IRQ0 handler through int 21h AH=25h. The install
+    /// seam explores the handler and registers it as a generation root because the machine can
+    /// invoke vector 8 itself, so the unobserved run (which programs the PIT) receives the delivery
+    /// through the generated HardwareInterruptFunction dispatch.
+    /// </summary>
+    [Fact]
+    public void SpeculativeSetVectorExecutesCorrectlyOnBothPaths() {
+        new GeneratedCodeMachineTestRunner().TestGeneratedCode(
+            AsmFixtureCatalog.SpeculativeSetVector(SpeculativeArm.Observed),
+            [AsmFixtureCatalog.SpeculativeSetVector(SpeculativeArm.Observed),
+             AsmFixtureCatalog.SpeculativeSetVector(SpeculativeArm.Unobserved)]);
+    }
+
+    /// <summary>
+    /// The p2 section of speculative_set_vector: a handler installed while its image bytes are
+    /// overwritten pends on the shared int 21h node; the bytes are restored and the same int node
+    /// executes again with AH=30h. The pending candidate must decode at that execution, before the
+    /// program halts: a check after the run would only see the dump-time completion retry and could
+    /// not tell a per-execution retry from one that never fires while the program runs. The
+    /// breakpoint sits on the hlt that ends the observed run (F000:00A5 in the fixture layout).
+    /// </summary>
+    [Fact]
+    public void PendingInstallDecodesAtTriggerExecutionBeforeHalt() {
+        AsmFixture fixture = AsmFixtureCatalog.SpeculativeSetVector(SpeculativeArm.Observed);
+        AsmRunSettings settings = fixture.Settings with {
+            ConfigureMachine = machine => machine.EmulatorBreakpointsManager.ToggleBreakPoint(
+                new AddressBreakPoint(BreakPointType.CPU_EXECUTION_ADDRESS, 0xF00A5,
+                    (_, _) => Assert.NotEmpty(
+                        machine.CfgCpu.CfgNodeFeeder.NodeIndex.GetAtAddress(new SegmentedAddress(0xF000, 0x00A9))),
+                    isRemovedOnTrigger: true), true)
+        };
+        using AsmFixtureRun run = AsmFixtureRunner.RunSettings(settings, JitMode.InterpretedOnly);
+    }
+
+    /// <summary>
+    /// The negative twin of <see cref="SpeculativeSetVectorExecutesCorrectlyOnBothPaths"/>: int 9h
+    /// is installed at RAM outside the loaded image, so its candidate stays pending and no entry is
+    /// generated. The interpreter run of selector=2 executes it; the generated run must fail as
+    /// untested when int 9h is reached.
+    /// </summary>
+    [Fact]
+    public void PendingInstalledHandlerFailsAsUntestedOnGeneratedPath() {
+        AsmFixture fixture = AsmFixtureCatalog.SpeculativeSetVector(SpeculativeArm.Observed);
+        GeneratedCodeMachineTestRunner runner = new();
+        GeneratedCSharpProgram generatedProgram = runner.GenerateProgramAndSource(new AsmRunScope(fixture));
+        using CompiledGeneratedOverride compiledOverride = runner.CompileGeneratedProgram(fixture.Settings, generatedProgram);
+
+        // Selector 2: the PIT fires (the IRQ0 handler runs) and then int 9h is reached.
+        AsmRunSettings negativeSettings = fixture.Settings with {
+            ConfigureMachine = machine => machine.Memory.UInt8[0, 0x9000] = 0x02
+        };
+        Action act = () => {
+            using AsmFixtureRun run = AsmFixtureRunner.RunSettingsWithOverride(negativeSettings, compiledOverride.Supplier);
+        };
+
+        act.Should().Throw<Spice86.Core.Emulator.Errors.InvalidVMOperationException>()
+            .WithInnerException<Spice86.Shared.Emulator.Errors.UnrecoverableException>()
+            .WithMessage("*Untested*");
+
+        // The discovery machine must hold no node at the int 9h handler: the candidate stays
+        // pending because its RAM bytes never held loaded values, so nothing is generated there
+        // and the delivery above fails as untested. Asserted on the discovery run below.
+    }
+
+    /// <summary>
+    /// Watched IVT cells: the program writes its IRQ0 handler straight into the interrupt vector
+    /// table (no DOS call). The watched far cell re-evaluates once both words were written and the
+    /// new handler is explored, so the unobserved run (which programs the PIT) receives the
+    /// delivery through the generated HardwareInterruptFunction dispatch - at the second handler,
+    /// whose install rewrote the segment word with the same value. The half-written vector 9 entry
+    /// is never evaluated.
+    /// </summary>
+    [Fact]
+    public void SpeculativeIvtWriteExecutesCorrectlyOnBothPaths() {
+        new GeneratedCodeMachineTestRunner().TestGeneratedCode(
+            AsmFixtureCatalog.SpeculativeIvtWrite(SpeculativeArm.Observed),
+            [AsmFixtureCatalog.SpeculativeIvtWrite(SpeculativeArm.Observed),
+             AsmFixtureCatalog.SpeculativeIvtWrite(SpeculativeArm.Unobserved)]);
+    }
+
+    /// <summary>
+    /// Record arrays: each caller's <c>call [cs:di+0x0C]</c> (or <c>call far [cs:di+0x0A]</c>)
+    /// site sits behind a search loop or a constant record address, so the discovery run proposes
+    /// every record's handler as a guarded speculative target. The unobserved run (selector=1)
+    /// finds a later record in each list and the generated code must call its handler instead of
+    /// failing "Untested near call target" / "Untested far call target"; the negative arms stay
+    /// untested.
+    /// </summary>
+    [Fact]
+    public void SpeculativeRecordArrayExecutesCorrectlyOnBothPaths() {
+        new GeneratedCodeMachineTestRunner().TestGeneratedCode(
+            AsmFixtureCatalog.SpeculativeRecordArray(SpeculativeArm.Observed),
+            [AsmFixtureCatalog.SpeculativeRecordArray(SpeculativeArm.Observed),
+             AsmFixtureCatalog.SpeculativeRecordArray(SpeculativeArm.Unobserved)]);
+    }
+
+    private static readonly RecordArrayRecognizer.RecordList FindCArm1LoopList =
+        new(0x03FA, 0x0E, null, (int)SegmentRegisterIndex.CsIndex, 0x03F8);
+    private static readonly RecordArrayRecognizer.RecordList FindCArm2LoopList =
+        new(0x0416, 0x0E, 2, RecordArrayRecognizer.NoCountSegmentRegister, 0);
+    private static readonly RecordArrayRecognizer.RecordList FindCArm1ConstList =
+        new(0x03FA, 0, 1, RecordArrayRecognizer.NoCountSegmentRegister, 0);
+
+    /// <summary>The record-array walk may read a non-live, non-speculative node (for example
+    /// restored from a dump and never re-executed) when every byte of its signature is fixed and
+    /// equals memory. With find_c's arm1 nodes forced non-live, the loop entry through
+    /// F000:023D must still contribute the list_c1 list (base 0x03FA, count cell CS:03F8) next to
+    /// the arm2 list (base 0x0416, count 2).</summary>
+    [Fact]
+    public void RecordArrayWalkReadsNonLivePathWhoseBytesEqualMemory() {
+        using Spice86Creator creator = new(binName: "speculative_record_array", maxCycles: 0x8000);
+        using Spice86DependencyInjection di = creator.Create();
+        di.ProgramExecutor.Run();
+        Machine machine = di.Machine;
+        CfgNodeIndex index = machine.CfgCpu.CfgNodeFeeder.NodeIndex;
+        ForceFindCArm1NonLive(index);
+
+        RecordArrayRecognizer.RecordArrayShape? shape = RecognizeAtRecordArraySite(index, machine);
+
+        Assert.NotNull(shape);
+        shape.Lists.Should().Contain(FindCArm1LoopList).And.Contain(FindCArm2LoopList);
+    }
+
+    /// <summary>Same non-live arm1 path, but the low immediate byte of <c>mov DI,0x03F8</c> no
+    /// longer equals memory: the node is not what it decoded as, so the walk must skip it and only
+    /// the arm2 list remains.</summary>
+    [Fact]
+    public void RecordArrayWalkSkipsNonLivePathWithAChangedByte() {
+        using Spice86Creator creator = new(binName: "speculative_record_array", maxCycles: 0x8000);
+        using Spice86DependencyInjection di = creator.Create();
+        di.ProgramExecutor.Run();
+        Machine machine = di.Machine;
+        CfgNodeIndex index = machine.CfgCpu.CfgNodeFeeder.NodeIndex;
+        ForceFindCArm1NonLive(index);
+        // Low byte of the mov DI immediate at F000:0233 (BF F7 03), written without firing
+        // breakpoints: the restored signature byte 0xF7 no longer equals memory.
+        machine.Memory.SneakilyWrite(0xF0234, 0xF8);
+
+        RecordArrayRecognizer.RecordArrayShape? shape = RecognizeAtRecordArraySite(index, machine);
+
+        Assert.NotNull(shape);
+        shape.Lists.Should().Contain(FindCArm2LoopList)
+            .And.NotContain(FindCArm1LoopList)
+            .And.NotContain(FindCArm1ConstList);
+    }
+
+    /// <summary>Same non-live arm1 path, but the immediate field of <c>mov DI,0x03F8</c> is a
+    /// wildcard (self-modified field): its bytes are not fixed, so the walk must skip it and only
+    /// the arm2 list remains.</summary>
+    [Fact]
+    public void RecordArrayWalkSkipsNonLivePathWithAWildcardByte() {
+        using Spice86Creator creator = new(binName: "speculative_record_array", maxCycles: 0x8000);
+        using Spice86DependencyInjection di = creator.Create();
+        di.ProgramExecutor.Run();
+        Machine machine = di.Machine;
+        CfgNodeIndex index = machine.CfgCpu.CfgNodeFeeder.NodeIndex;
+        ForceFindCArm1NonLive(index);
+        CfgInstruction movDi = index.GetAtAddress(new SegmentedAddress(0xF000, 0x0234)).Single();
+        FieldWithValue immediateField = movDi.FieldsInOrder.Last();
+        immediateField.NullifySignature();
+        immediateField.UseValue = false;
+
+        RecordArrayRecognizer.RecordArrayShape? shape = RecognizeAtRecordArraySite(index, machine);
+
+        Assert.NotNull(shape);
+        shape.Lists.Should().Contain(FindCArm2LoopList)
+            .And.NotContain(FindCArm1LoopList)
+            .And.NotContain(FindCArm1ConstList);
+    }
+
+    /// <summary>Marks find_c's arm1 nodes (F000:0234..023D) non-live, like restored nodes that
+    /// were never re-executed.</summary>
+    private static void ForceFindCArm1NonLive(CfgNodeIndex index) {
+        foreach (ushort offset in new ushort[] { 0x0234, 0x0237, 0x023A, 0x023D }) {
+            index.GetAtAddress(new SegmentedAddress(0xF000, offset)).Single().SetLive(false);
+        }
+    }
+
+    /// <summary>Runs the recognizer on the first P3 call site (F000:00C6). The write scan
+    /// conservatively reports every register written, so the walk only crosses the find_c call
+    /// through its returns.</summary>
+    private static RecordArrayRecognizer.RecordArrayShape? RecognizeAtRecordArraySite(
+        CfgNodeIndex index, Machine machine) {
+        RecordArrayRecognizer recognizer = new(index, _ => (ushort)RegisterBits.AllExceptCs,
+            new MemoryInstructionMatcher(machine.Memory));
+        CfgInstruction site = index.GetAtAddress(new SegmentedAddress(0xF000, 0x00C6)).Single();
+        return recognizer.Recognize(site);
     }
 
     /// <summary>

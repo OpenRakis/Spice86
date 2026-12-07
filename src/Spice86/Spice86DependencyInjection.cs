@@ -360,9 +360,11 @@ public class Spice86DependencyInjection : IDisposable {
 
         SequentialIdAllocator cfgIdAllocator = new();
         CfgIdAllocator = cfgIdAllocator;
+        LoadedImageRegistry loadedImageRegistry = new();
+        ChangedMemoryMap changedMemoryMap = new(memory, memoryReadWriteBreakpoints, loadedImageRegistry);
         CfgCpu cfgCpu = new(memory, state, ioPortDispatcher, callbackHandler,
             dualPic, emulatorBreakpointsManager, pauseHandler, functionCatalogue,
-            configuration.UseCodeOverrideOption, configuration.FailOnInvalidOpcode, configuration.AllowIvtAddress0, configuration.HltStopsEmulation, configuration.EnableSpeculativeCfgExploration, loggerService, loggerState, cfgNodeExecutionCompiler, cfgIdAllocator, cpuHeavyLogger);
+            configuration.UseCodeOverrideOption, configuration.FailOnInvalidOpcode, configuration.AllowIvtAddress0, configuration.HltStopsEmulation, configuration.EnableSpeculativeCfgExploration, loggerService, loggerState, cfgNodeExecutionCompiler, cfgIdAllocator, changedMemoryMap, installedInterruptHandlers, interruptVectorTable, cpuHeavyLogger);
         ICallTargetRegistry callTargetRegistry = cfgCpu.CallTargetRegistry;
 
         if (loggerService.IsEnabled(LogLevel.Information)) {
@@ -422,7 +424,6 @@ public class Spice86DependencyInjection : IDisposable {
         // memoryAsmWriter is common to InterruptInstaller and
         // AssemblyRoutineInstaller so that they both write at the
         // same address (Bios Segment F000)
-        LoadedImageRegistry loadedImageRegistry = new();
         MemoryAsmWriter memoryAsmWriter = new(memory,
             new SegmentedAddress(
                 configuration.ProvidedAsmHandlersSegment, 0),
@@ -493,7 +494,6 @@ public class Spice86DependencyInjection : IDisposable {
 
         ListingExporter listingExporter = new(cfgCpu, nodeToString);
 
-        ChangedMemoryMap changedMemoryMap = new(memory, memoryReadWriteBreakpoints, loadedImageRegistry);
         InterruptInstaller interruptInstaller = new(interruptVectorTable, memoryAsmWriter,
             functionCatalogue, loggerState, installedInterruptHandlers);
         AssemblyRoutineInstaller assemblyRoutineInstaller =
@@ -763,6 +763,16 @@ public class Spice86DependencyInjection : IDisposable {
 
         _shutdownCoordinator = shutdownCoordinator;
 
+        // Reload a previously dumped CFG graph into live state, if requested and available. Must run
+        // before the ProgramExecutor constructor (which loads the initial program image and raises
+        // LoadedImageRegistry events that seed speculative exploration): restored nodes must already
+        // be in the node index when those seeds decode, or duplicate nodes appear at the same
+        // addresses. Reconstruction parses each node's own stored bytes, so it does not depend on
+        // the program image already being loaded in memory; that image only matters later, when
+        // resumed execution memory-matches a reloaded node.
+        CfgGraphReloader? cfgGraphReloader = ReloadCfgGraphIfRequested(configuration, emulationStateDataReader,
+            cfgCpu, state, cfgNodeExecutionCompiler, loggerService, cfgIdAllocator, recordedRunFacts);
+
         ProgramLoadOptions programLoadOptions = RuntimeOptionsMapper.ToProgramLoadOptions(configuration, dosRuntimeState);
         ProgramBootstrapper programBootstrapper = new ProgramBootstrapper(
             programLoadOptions, memory, state, dos.DosInt21Handler, loadedImageRegistry, loggerService);
@@ -778,13 +788,15 @@ public class Spice86DependencyInjection : IDisposable {
             loggerService.LogInformation("Program executor created...");
         }
 
-        // Reload a previously dumped CFG graph into live state, if requested and available. Must run
-        // before CfgCpu.SignalEntry (later, in EmulationLoop) so resumed execution reconnects to the
-        // reloaded graph instead of building a disconnected one. Reconstruction parses each node's own
-        // stored bytes, so it does not depend on the program image already being loaded in memory; that
-        // image only matters later, when resumed execution memory-matches a reloaded node.
-        ReloadCfgGraphIfRequested(configuration, emulationStateDataReader, cfgCpu, state,
-            cfgNodeExecutionCompiler, loggerService, cfgIdAllocator, changedMemoryMap, recordedRunFacts);
+        // The post-restore passes run only now, after the initial program image load: the
+        // call-return evidence rebuild decodes live memory for continuations, and restoring the
+        // changed-memory snapshot earlier would let the loader's own writes be counted as runtime
+        // changes by ChangedMemoryMap.
+        cfgGraphReloader?.RebuildCallReturnEvidence();
+        CfgReloadDump? reloadDump = cfgGraphReloader?.Dump;
+        if (reloadDump?.WatchedAreas is not null || reloadDump?.ChangedRanges is not null) {
+            changedMemoryMap.Restore(ChangedMemorySnapshot.FromReloadDump(reloadDump));
+        }
 
         // Seed emulator-installed hardware interrupt (external event) handlers for speculative
         // exploration and register them as CFG generation roots. The addresses were captured at
@@ -958,25 +970,23 @@ public class Spice86DependencyInjection : IDisposable {
         return configuration;
     }
 
-    private static void ReloadCfgGraphIfRequested(Configuration configuration,
+    private static CfgGraphReloader? ReloadCfgGraphIfRequested(Configuration configuration,
         EmulationStateDataReader emulationStateDataReader, CfgCpu cfgCpu, State state,
         CfgNodeExecutionCompiler cfgNodeExecutionCompiler, ILogger loggerService,
-        SequentialIdAllocator cfgIdAllocator, ChangedMemoryMap changedMemoryMap,
-        RecordedRunFacts recordedRunFacts) {
+        SequentialIdAllocator cfgIdAllocator, RecordedRunFacts recordedRunFacts) {
         if (!configuration.ReloadCfgGraph) {
-            return;
+            return null;
         }
         CfgReloadDump? reloadDump = emulationStateDataReader.ReadCfgReloadFromFileOrNull();
         if (reloadDump == null) {
-            return;
+            return null;
         }
-        new CfgGraphReloader(cfgCpu, state, cfgNodeExecutionCompiler, cfgIdAllocator, recordedRunFacts).Reload(reloadDump);
-        if (reloadDump.WatchedAreas is not null || reloadDump.ChangedRanges is not null) {
-            changedMemoryMap.Restore(ChangedMemorySnapshot.FromReloadDump(reloadDump));
-        }
+        CfgGraphReloader reloader = new(cfgCpu, state, cfgNodeExecutionCompiler, cfgIdAllocator, recordedRunFacts);
+        reloader.Reload(reloadDump);
         if (loggerService.IsEnabled(LogLevel.Information)) {
             loggerService.LogInformation("CFG graph reloaded from dump...");
         }
+        return reloader;
     }
 
     private static IReadOnlyList<CompiledLogExpression> BuildCompiledLogExpressions(

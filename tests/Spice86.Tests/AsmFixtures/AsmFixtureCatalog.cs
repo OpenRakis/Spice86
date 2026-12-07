@@ -921,6 +921,329 @@ internal static class AsmFixtureCatalog {
             .WithEngineAssertions(AsmScenarioEngineAssertions.SpeculativeCallEntry);
     }
 
+    /// <summary>Runs speculative_call_continuation on the observed or unobserved arm: the unobserved
+    /// arm's markers live in the continuations of calls and ints whose callees are known to return.</summary>
+    public static AsmFixture SpeculativeCallContinuation(SpeculativeArm arm) {
+        AsmRunSettings settings = new() {
+            BinName = "speculative_call_continuation", MaxCycles = 200000,
+            InstallInterruptVectors = true, AsmHandlersSegment = 0xD000
+        };
+        if (arm == SpeculativeArm.Unobserved) {
+            settings = settings with { ConfigureMachine = SelectUnobservedArm, VariantName = "unobserved" };
+        }
+        return ResultFixture(settings, result => {
+            foreach ((int offset, byte expected) in CallContinuationChecks(arm)) {
+                result.Memory.UInt8[0, offset].Should().Be(expected,
+                    $"speculative_call_continuation: marker at 0x{offset:X3}");
+            }
+        });
+    }
+
+    /// <summary>Runs speculative_switch_table on the observed (index 0) or unobserved (index 2)
+    /// path: the unobserved markers live in switch-table entries discovered speculatively.</summary>
+    public static AsmFixture SpeculativeSwitchTable(SpeculativeArm arm) {
+        byte[] expectedMemory = new byte[0x417];
+        expectedMemory[0x400] = 0x01;
+        expectedMemory[0x416] = arm == SpeculativeArm.Unobserved ? (byte)0xCB : (byte)0xDD;
+        expectedMemory[0x401] = arm == SpeculativeArm.Unobserved ? (byte)0x11 : (byte)0xDD;
+        expectedMemory[0x402] = arm == SpeculativeArm.Unobserved ? (byte)0x22 : (byte)0xDD;
+        expectedMemory[0x403] = arm == SpeculativeArm.Unobserved ? (byte)0x33 : (byte)0xDD;
+        expectedMemory[0x404] = arm == SpeculativeArm.Unobserved ? (byte)0x44 : (byte)0xDD;
+        expectedMemory[0x405] = arm == SpeculativeArm.Unobserved ? (byte)0x55 : (byte)0xDD;
+        expectedMemory[0x411] = arm == SpeculativeArm.Unobserved ? (byte)0x1A : (byte)0xDD;
+        expectedMemory[0x412] = arm == SpeculativeArm.Unobserved ? (byte)0x1B : (byte)0xDD;
+        expectedMemory[0x413] = arm == SpeculativeArm.Unobserved ? (byte)0x1C : (byte)0xDD;
+        expectedMemory[0x414] = arm == SpeculativeArm.Unobserved ? (byte)0x1D : (byte)0xDD;
+        expectedMemory[0x415] = arm == SpeculativeArm.Unobserved ? (byte)0x1E : (byte)0xDD;
+        expectedMemory[0x406] = arm == SpeculativeArm.Unobserved ? (byte)0x77 : (byte)0xE8;
+        expectedMemory[0x407] = 0xAA;
+        expectedMemory[0x408] = arm == SpeculativeArm.Unobserved ? (byte)0x66 : (byte)0x01;
+        expectedMemory[0x409] = arm == SpeculativeArm.Unobserved ? (byte)0x66 : (byte)0xDD;
+        expectedMemory[0x40A] = arm == SpeculativeArm.Unobserved ? (byte)0x77 : (byte)0xDD;
+        expectedMemory[0x40B] = arm == SpeculativeArm.Unobserved ? (byte)0x88 : (byte)0xDD;
+        expectedMemory[0x40D] = arm == SpeculativeArm.Unobserved ? (byte)0xBB : (byte)0xDD;
+        expectedMemory[0x40E] = arm == SpeculativeArm.Unobserved ? (byte)0xCC : (byte)0xDD;
+        expectedMemory[0x40F] = arm == SpeculativeArm.Unobserved ? (byte)0xEE : (byte)0xDD;
+        expectedMemory[0x410] = arm == SpeculativeArm.Unobserved ? (byte)0xF0 : (byte)0xDD;
+        if (arm == SpeculativeArm.Unobserved) {
+            expectedMemory[0x40C] = 0x99;
+        }
+        return SpeculativeFixture("speculative_switch_table", expectedMemory, arm)
+            .WithEngineAssertions((scope, machine) => {
+                AsmScenarioEngineAssertions.SpeculativeSwitchTableCodeBoundedTableDecodesEveryGapEntry(scope, machine);
+                AsmScenarioEngineAssertions.SpeculativeSwitchTableCodeBoundedInsideEntryRefuses(scope, machine);
+            });
+    }
+
+    /// <summary>Runs speculative_call_table on the observed (entries 0 and 1, the second call
+    /// after the first returned) or unobserved (entry 2) path: the unobserved call target is
+    /// discovered from the call table speculatively on the second resolution.</summary>
+    public static AsmFixture SpeculativeCallTable(SpeculativeArm arm) {
+        byte[] expectedMemory = new byte[0x404];
+        expectedMemory[0x400] = 0x01;
+        expectedMemory[0x401] = arm == SpeculativeArm.Unobserved ? (byte)0x22 : (byte)0x11;
+        expectedMemory[0x402] = arm == SpeculativeArm.Unobserved ? (byte)0x01 : (byte)0x02;
+        if (arm == SpeculativeArm.Observed) {
+            expectedMemory[0x403] = 0x77;
+        }
+        return SpeculativeFixture("speculative_call_table", expectedMemory, arm);
+    }
+
+    /// <summary>Runs speculative_pushed_return on the observed (entry 0) or unobserved (entry 2)
+    /// path: the callee's ret lands on the address pushed before the indirect jump.</summary>
+    public static AsmFixture SpeculativePushedReturn(SpeculativeArm arm) {
+        byte[] expectedMemory = new byte[0x40A];
+        expectedMemory[0x400] = 0x01;
+        expectedMemory[0x401] = arm == SpeculativeArm.Unobserved ? (byte)0xC2 : (byte)0xC0;
+        expectedMemory[0x402] = 0xBB;
+        expectedMemory[0x403] = 0xCC;
+        expectedMemory[0x404] = 0xEE;
+        expectedMemory[0x405] = 0x55;
+        expectedMemory[0x407] = 0x90;
+        expectedMemory[0x408] = 0xDD;
+        expectedMemory[0x409] = 0x66;
+        return SpeculativeFixture("speculative_pushed_return", expectedMemory, arm);
+    }
+
+    /// <summary>Runs speculative_catalogue_entry: the symbols file names cat_pos at F000:0100
+    /// (valid leaf the run never calls, emitted as a speculative method) and cat_neg at F000:0120
+    /// (invalid bytes at image load, patched at startup and reached only on the unobserved arm
+    /// through a conditional jump).</summary>
+    public static AsmFixture SpeculativeCatalogueEntry(SpeculativeArm arm) {
+        byte[] expectedMemory = new byte[0x403];
+        expectedMemory[0x400] = 0x01;
+        if (arm == SpeculativeArm.Observed) {
+            expectedMemory[0x401] = 0x42;
+        } else {
+            expectedMemory[0x402] = 0x77;
+        }
+        AsmRunSettings settings = new() {
+            BinName = "speculative_catalogue_entry",
+            MaxCycles = 1000,
+            GhidraSymbols =
+                "catpos_F000_0100_000F0100 0x000F0100 f\n" +
+                "catneg_F000_0120_000F0120 0x000F0120 f\n"
+        };
+        if (arm == SpeculativeArm.Observed) {
+            return MemoryFixture(settings, expectedMemory);
+        }
+        settings = settings with { ConfigureMachine = SelectUnobservedArm, VariantName = "unobserved" };
+        return MemoryFixture(settings, expectedMemory);
+    }
+
+    /// <summary>Runs speculative_set_vector: on the observed arm the program installs an IRQ0
+    /// handler with int 21h AH=25h but never programs the PIT, then installs a second handler while
+    /// its bytes are overwritten, restores them, and executes the same int node again so the
+    /// pending candidate retries at that execution; on the unobserved arm the PIT fires and the
+    /// first handler writes its marker through the dynamically registered entry point.</summary>
+    public static AsmFixture SpeculativeSetVector(SpeculativeArm arm) {
+        AsmRunSettings settings = new() {
+            BinName = "speculative_set_vector",
+            MaxCycles = 0x400000,
+            InstallInterruptVectors = true,
+            AsmHandlersSegment = 0xD000
+        };
+        if (arm == SpeculativeArm.Observed) {
+            return ResultRegionFixture(settings, ResultRegion(0x4A, (0x40, 2, 0x0000)))
+                .WithEngineAssertions(AsmScenarioEngineAssertions.SpeculativeSetVectorInt9CandidateNeverDecodes);
+        }
+        settings = settings with {
+            ConfigureMachine = machine => machine.Memory.UInt8[0, 0x9000] = 0x01,
+            VariantName = "unobserved"
+        };
+        return ResultRegionFixture(settings, ResultRegion(0x4A, (0x40, 2, 0x5AA5), (0x42, 1, 0x77)))
+            .WithEngineAssertions(AsmScenarioEngineAssertions.SpeculativeSetVectorInt9CandidateNeverDecodes);
+    }
+
+    /// <summary>Runs speculative_ivt_write: on the observed arm the program installs two IRQ0
+    /// handlers straight into the IVT (the second store writes the same segment value),
+    /// half-writes vector 9, then installs IRQ0 twice more in a hot-path loop ending on an
+    /// int 21h node, but never programs the PIT; on the unobserved arm the PIT fires and the
+    /// loop's second handler writes its markers through the dynamically registered entry
+    /// point.</summary>
+    public static AsmFixture SpeculativeIvtWrite(SpeculativeArm arm) {
+        AsmRunSettings settings = new() {
+            BinName = "speculative_ivt_write",
+            MaxCycles = 0x400000,
+            InstallInterruptVectors = true,
+            AsmHandlersSegment = 0xD000
+        };
+        if (arm == SpeculativeArm.Observed) {
+            return ResultRegionFixture(settings, ResultRegion(0x4A, (0x40, 2, 0x0000)));
+        }
+        settings = settings with {
+            ConfigureMachine = machine => machine.Memory.UInt8[0, 0x9000] = 0x01,
+            VariantName = "unobserved"
+        };
+        return ResultRegionFixture(settings, ResultRegion(0x4A, (0x40, 2, 0x5AA5), (0x42, 1, 0x77), (0x44, 2, 0x0B17)));
+    }
+
+    /// <summary>Runs speculative_dump_retry on the observed arm: an IRQ0 handler installed while
+    /// its bytes were untrusted stays pending, is restored, and decodes only at dump time; a
+    /// vector whose target bytes stay changed is never decoded, and a half-written IVT far
+    /// pointer is evaluated at dump time but refused for lack of a program trigger.</summary>
+    public static AsmFixture SpeculativeDumpRetry() {
+        AsmRunSettings settings = new() {
+            BinName = "speculative_dump_retry",
+            MaxCycles = 0x400000,
+            InstallInterruptVectors = true,
+            AsmHandlersSegment = 0xD000
+        };
+        return ResultRegionFixture(settings, ResultRegion(0x4A, (0x40, 2, 0x0001)));
+    }
+
+    /// <summary>Runs speculative_anchor_values: each dispatcher's call arm stays untaken during
+    /// discovery, so the indirect call sites are registered as dependents of their anchor. On the
+    /// unobserved arm every call arm runs: callbacks are dispatched through the register value,
+    /// the constant cell, the rewritten watched cell and the BX-indexed cell the anchor
+    /// evaluations proposed. The S5 call arm puts a leaf call writing only AX between the
+    /// dispatcher and the `call di` site: the anchor's register knowledge survives the
+    /// continuation and resolves it. The S6 leaf writes DI after saving it on the stack and
+    /// restoring it before its return: the callee write scan sees the restore and the site
+    /// resolves the same way. The S7 leaf crosses an indirect call whose observed driver
+    /// target writes only AX: the write scan unions the observed targets and the site
+    /// resolves the same way. The S8 cell site sits past a leaf whose write scan is unknown:
+    /// the continuation keeps CS, which is all a CS cell needs, and the site resolves the
+    /// same way. The S9 leaf guards an early return, then saves DI in a `push di` /
+    /// `pop di` bracket around a call whose callee writes DI: the bracket keeps the
+    /// register restored and the site resolves the same way. The dead arms (a path write
+    /// to DI, a zero cell, a leaf
+    /// writing DI, a leaf whose scan is unknown followed by a register site, a leaf whose pops
+    /// read the wrong slots, a leaf whose observed driver writes DI, a leaf writing DS before
+    /// a DS cell site, a leaf writing DI before the push) stay undiscovered.</summary>
+    public static AsmFixture SpeculativeAnchorValues(SpeculativeArm arm) {
+        byte[] expectedMemory = new byte[0x40D];
+        expectedMemory[0x400] = 0x02;
+        if (arm == SpeculativeArm.Unobserved) {
+            expectedMemory[0x401] = 0x03;
+            expectedMemory[0x402] = 0x02;
+            expectedMemory[0x403] = 0x03;
+            expectedMemory[0x404] = 0x03;
+            expectedMemory[0x405] = 0x02;
+            expectedMemory[0x406] = 0x03;
+            expectedMemory[0x407] = 0x03;
+            expectedMemory[0x408] = 0x03;
+            expectedMemory[0x409] = 0x03;
+            expectedMemory[0x40A] = 0x03;
+            expectedMemory[0x40C] = 0x03;
+        } else {
+            for (int i = 0x401; i <= 0x40A; i++) {
+                expectedMemory[i] = 0x01;
+            }
+            expectedMemory[0x40C] = 0x01;
+        }
+        AsmRunSettings settings = new() { BinName = "speculative_anchor_values", MaxCycles = 0x4000 };
+        if (arm == SpeculativeArm.Observed) {
+            return MemoryFixture(settings, expectedMemory)
+                .WithEngineAssertions(AsmScenarioEngineAssertions.SpeculativeAnchorValuesN8KeepsNoBracketedTarget);
+        }
+        settings = settings with { ConfigureMachine = SelectUnobservedArm, VariantName = "unobserved" };
+        return MemoryFixture(settings, expectedMemory)
+            .WithEngineAssertions(AsmScenarioEngineAssertions.SpeculativeAnchorValuesN8KeepsNoBracketedTarget);
+    }
+
+    /// <summary>Runs speculative_record_array: every caller's <c>call [cs:di+0x0C]</c> (or
+    /// <c>call far [cs:di+0x0A]</c>) site sits behind a search loop or a constant record address,
+    /// so each record's handler is proposed as a guarded target. On the unobserved arm the
+    /// searches find record 2 (record 1 for the P7 compare ladder, whose key table differs): P1
+    /// count-immediate, P2 count-in-header, P3's second list, P4's far handlers on the speculative
+    /// arm, P5's inline loop, P6's loop with a global-path sibling, and P7's ladder all reach the
+    /// proposed handler. The negative arms (DI written after the return, a DI-writing call, a
+    /// register stride, an unrecognized count) stay untested. N5's global path reads DI through
+    /// a register, so the observed-targets refusal fires — but the catalogue cannot show it:
+    /// a RecordArrayDependent proposes the same records while the site is speculative, and the
+    /// proposal is never retracted.</summary>
+    public static AsmFixture SpeculativeRecordArray(SpeculativeArm arm) {
+        byte[] expectedMemory = new byte[0x41F];
+        expectedMemory[0x400] = 0x02;
+        for (int i = 0x401; i <= 0x41E; i++) {
+            expectedMemory[i] = 0x01;
+        }
+        if (arm == SpeculativeArm.Unobserved) {
+            expectedMemory[0x403] = 0x03;
+            expectedMemory[0x406] = 0x03;
+            expectedMemory[0x40A] = 0x03;
+            expectedMemory[0x40E] = 0x03;
+            expectedMemory[0x411] = 0x03;
+            expectedMemory[0x414] = 0x03;
+            expectedMemory[0x416] = 0x03;
+            expectedMemory[0x418] = 0x02;
+            expectedMemory[0x41B] = 0x03;
+            expectedMemory[0x41E] = 0x03;
+        } else {
+            expectedMemory[0x401] = 0x03;
+            expectedMemory[0x404] = 0x03;
+            expectedMemory[0x407] = 0x03;
+            expectedMemory[0x40F] = 0x03;
+            expectedMemory[0x412] = 0x03;
+            expectedMemory[0x415] = 0x03;
+            expectedMemory[0x418] = 0x02;
+            expectedMemory[0x419] = 0x03;
+            expectedMemory[0x41C] = 0x03;
+        }
+        AsmRunSettings settings = new() { BinName = "speculative_record_array", MaxCycles = 0x8000 };
+        if (arm == SpeculativeArm.Observed) {
+            return MemoryFixture(settings, expectedMemory).WithEngineAssertions((scope, machine) => {
+                AsmScenarioEngineAssertions.SpeculativeRecordArrayNegativeSectionsKeepNoRecordHandler(scope, machine);
+                AsmScenarioEngineAssertions.SpeculativeRecordArrayN5RetractsContradictedRecordTarget(scope, machine);
+            });
+        }
+        settings = settings with { ConfigureMachine = SelectUnobservedArm, VariantName = "unobserved" };
+        return MemoryFixture(settings, expectedMemory).WithEngineAssertions((scope, machine) => {
+            AsmScenarioEngineAssertions.SpeculativeRecordArrayNegativeSectionsKeepNoRecordHandler(scope, machine);
+            AsmScenarioEngineAssertions.SpeculativeRecordArrayN5RetractsContradictedRecordTarget(scope, machine);
+        });
+    }
+
+    /// <summary>Runs speculative_record_transitions: a chain of single-instruction
+    /// <c>jmp short</c> blocks between the search hit and the <c>call word [cs:di+0x0C]</c> site,
+    /// so the record-array walk crosses one block change per hop. The P site's path crosses 10
+    /// block changes, inside the transition bound: every record's handler is proposed as a guarded
+    /// target and the unobserved run calls h_p2. The N twin crosses 17, one past the bound, so its
+    /// site keeps only the observed h_n0.</summary>
+    public static AsmFixture SpeculativeRecordTransitions(SpeculativeArm arm) {
+        byte[] expectedMemory = new byte[0x407];
+        expectedMemory[0x400] = 0x02;
+        for (int i = 0x401; i <= 0x406; i++) {
+            expectedMemory[i] = 0x01;
+        }
+        expectedMemory[0x404] = 0x02;
+        expectedMemory[arm == SpeculativeArm.Unobserved ? 0x403 : 0x401] = 0x02;
+        AsmRunSettings settings = new() { BinName = "speculative_record_transitions", MaxCycles = 0x8000 };
+        if (arm == SpeculativeArm.Observed) {
+            return MemoryFixture(settings, expectedMemory)
+                .WithEngineAssertions(AsmScenarioEngineAssertions.SpeculativeRecordTransitionsNegativeSiteKeepsOnlyObservedTarget);
+        }
+        settings = settings with { ConfigureMachine = SelectUnobservedArm, VariantName = "unobserved" };
+        return MemoryFixture(settings, expectedMemory)
+            .WithEngineAssertions(AsmScenarioEngineAssertions.SpeculativeRecordTransitionsNegativeSiteKeepsOnlyObservedTarget);
+    }
+
+    /// <summary>Runs speculative_observed_preservation: the leaf between the search loop and
+    /// <c>call word [cs:di+0x0C]</c> saves DI around a driver the static write scan cannot read; the
+    /// driver's observed balanced returns say what it changes, so every record's handler is proposed
+    /// as a guarded target. On the unobserved arm the search finds record 2 three times. The
+    /// negative sites (a driver that changed DI on one observed return, an unbalanced return) find
+    /// record 1 in both runs and keep only that observed target.</summary>
+    public static AsmFixture SpeculativeObservedPreservation(SpeculativeArm arm) {
+        byte[] expectedMemory = new byte[0x40A];
+        expectedMemory[0x400] = 0x02;
+        for (int i = 0x401; i <= 0x409; i++) {
+            expectedMemory[i] = 0x01;
+        }
+        int searchedHandler = arm == SpeculativeArm.Unobserved ? 0x403 : 0x401;
+        expectedMemory[searchedHandler] = 0x04;
+        expectedMemory[0x404] = 0x02;
+        expectedMemory[0x407] = 0x02;
+        AsmRunSettings settings = new() { BinName = "speculative_observed_preservation", MaxCycles = 0x8000 };
+        if (arm == SpeculativeArm.Unobserved) {
+            settings = settings with { ConfigureMachine = SelectUnobservedArm, VariantName = "unobserved" };
+        }
+        return MemoryFixture(settings, expectedMemory).WithEngineAssertions((scope, machine) => {
+            AsmScenarioEngineAssertions.SpeculativeObservedPreservationN1KeepsOnlyObservedTarget(scope, machine);
+            AsmScenarioEngineAssertions.SpeculativeObservedPreservationN2KeepsOnlyObservedTarget(scope, machine);
+        });
+    }
 
     /// <summary>Runs speculative_invalid_opcode on its observed arm: the observed bytes were written.</summary>
     public static AsmFixture SpeculativeInvalidOpcode() {
@@ -1932,6 +2255,14 @@ internal static class AsmFixtureCatalog {
             .WithEngineAssertions(AsmScenarioEngineAssertions.SpeculativeBranchNoSpec);
     }
 
+    /// <summary>Runs the observed arm of speculative_set_vector with speculative exploration off.</summary>
+    public static AsmFixture SpeculativeSetVectorWithoutSpeculation() {
+        AsmFixture fixture = SpeculativeSetVector(SpeculativeArm.Observed);
+        AsmRunSettings settings = fixture.Settings with { EnableSpeculativeCfgExploration = false };
+        return new AsmFixture(settings, fixture.ExpectedMemory, fixture.AssertResult)
+            .WithEngineAssertions(AsmScenarioEngineAssertions.SpeculativeSetVectorNoSpec);
+    }
+
     /// <summary>Runs intchain with interrupt vectors installed: the INT 8 handler increments the BIOS tick counter once.</summary>
     public static AsmFixture IntChain() {
         AsmRunSettings settings = new() {
@@ -2368,6 +2699,20 @@ internal static class AsmFixtureCatalog {
                 result.Memory.UInt8[0, offset].Should().Be(value, $"{binName}: result byte at {offset:X4}");
             }
         });
+    }
+
+    private static IEnumerable<(int Offset, byte Value)> CallContinuationChecks(SpeculativeArm arm) {
+        yield return (0x400, 0x01);
+        yield return (0x401, arm == SpeculativeArm.Unobserved ? (byte)0x42 : (byte)0xDD);
+        if (arm == SpeculativeArm.Unobserved) {
+            yield return (0x402, 0x33);
+            // S6: the never-called balanced callee is proven to return by its
+            // speculative subgraph, so its continuation is explored and runs.
+            yield return (0x406, 0x44);
+            // S7: the cmp/je callee is proven to return the same way.
+            yield return (0x40D, 0x55);
+        }
+        yield return (0x405, 0xAA);
     }
 
     private static byte[] SpeculativeMemory(byte b400, byte b401, byte b402) {

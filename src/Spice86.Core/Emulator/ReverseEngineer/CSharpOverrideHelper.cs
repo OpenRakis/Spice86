@@ -1620,7 +1620,10 @@ public class CSharpOverrideHelper {
     /// termination resumed at an address discovery did not observe.</exception>
     public (ushort ax, bool carryFlag, ushort ds, ushort es) ExecChild(
         ushort expectedReturnCs, ushort expectedReturnIp, byte vectorNumber) =>
-        _dosChildProcesses.ExecChild(expectedReturnCs, expectedReturnIp, vectorNumber);
+        RunWithInFlightGeneratedCall(
+            new InFlightGeneratedCall(new SegmentedAddress(expectedReturnCs, expectedReturnIp),
+                State.StackPhysicalAddress, NoRedirectedReturns),
+            () => _dosChildProcesses.ExecChild(expectedReturnCs, expectedReturnIp, vectorNumber));
 
     /// <summary>Writes a carry result into the stacked FLAGS of a
     /// <see cref="ServiceCall"/> frame.</summary>
@@ -1753,6 +1756,21 @@ public class CSharpOverrideHelper {
 
     private static readonly SegmentedAddress[] NoRedirectedReturns = [];
     private readonly Dictionary<(SegmentedAddress ExpectedReturn, Func<int, Action>? Target), CallLanding[]> _callLandings = new();
+    private readonly List<InFlightGeneratedCall> _inFlightGeneratedCalls = [];
+
+    private sealed record InFlightGeneratedCall(
+        SegmentedAddress ExpectedReturn,
+        uint ExpectedStackAddress,
+        SegmentedAddress[] RedirectedReturns);
+
+    private T RunWithInFlightGeneratedCall<T>(InFlightGeneratedCall frame, Func<T> action) {
+        _inFlightGeneratedCalls.Add(frame);
+        try {
+            return action();
+        } finally {
+            _inFlightGeneratedCalls.RemoveAt(_inFlightGeneratedCalls.Count - 1);
+        }
+    }
 
     /// <summary>
     /// Whether generated code may only run the call landings and hardware interrupt handlers that
@@ -1765,8 +1783,9 @@ public class CSharpOverrideHelper {
 
     /// <summary>
     /// Arms the mid-call landings discovery observed for the call site expecting to return to
-    /// <paramref name="expectedReturn"/>, for every callee of that site. A landing on another registered
-    /// override fails as untested.
+    /// <paramref name="expectedReturn"/>, for every callee of that site. A landing accepted by an
+    /// enclosing in-flight call unwinds to that call; another unobserved registered override fails
+    /// as untested.
     /// </summary>
     protected void DefineCallLandings(SegmentedAddress expectedReturn, Func<int, Action>?[] targets, params CallLanding[] landings) {
         foreach (Func<int, Action>? target in targets) {
@@ -1782,32 +1801,39 @@ public class CSharpOverrideHelper {
     private bool ExecuteCallEnsuringSameStack(ushort expectedReturnCs, ushort expectedReturnIp,
         ushort targetCs, Func<int, Action> function, Action action, SegmentedAddress[] redirectedReturns, bool interruptCall) {
         uint expectedStackAddress = State.StackPhysicalAddress;
-        // CS is set to the callee's segment for the duration of the call: this is the segment the emulated
-        // CPU runs in while inside the callee, so reads of CS (e.g. a "push CS" idiom) observe the right value.
-        // For near calls targetCs equals expectedReturnCs so CS is unchanged. IP is set to the expected return
-        // offset as a fallback for the chain below; generated code never reads State.IP mid-call
-        // (CheckExternalEvents takes the offset explicitly), and the callee's return action overwrites CS:IP
-        // with the actual return address before the chain runs.
-        State.CS = targetCs;
-        State.IP = expectedReturnIp;
         SegmentedAddress expectedReturn = new SegmentedAddress(expectedReturnCs, expectedReturnIp);
-        ExecuteCallConsumingUnwindTo(function, action, expectedReturn, expectedStackAddress, redirectedReturns);
-        CSharpCallChainCaller caller = new(this, expectedReturn, expectedStackAddress, redirectedReturns);
-        if (!ObservedTransfersOnly) {
-            Machine.CfgCpu.FunctionHandlerInUse.RunOverrideChain(caller, null);
-            return caller.EndedAtRedirectedReturn;
+        InFlightGeneratedCall frame = new(expectedReturn, expectedStackAddress, redirectedReturns);
+        _inFlightGeneratedCalls.Add(frame);
+        try {
+            // CS is set to the callee's segment for the duration of the call: this is the segment the emulated
+            // CPU runs in while inside the callee, so reads of CS (e.g. a "push CS" idiom) observe the right value.
+            // For near calls targetCs equals expectedReturnCs so CS is unchanged. IP is set to the expected return
+            // offset as a fallback for the chain below; generated code never reads State.IP mid-call
+            // (CheckExternalEvents takes the offset explicitly), and the callee's return action overwrites CS:IP
+            // with the actual return address before the chain runs.
+            State.CS = targetCs;
+            State.IP = expectedReturnIp;
+            ExecuteCallConsumingUnwindTo(function, action, expectedReturn, expectedStackAddress, redirectedReturns);
+            CSharpCallChainCaller caller = new(this, expectedReturn, expectedStackAddress, redirectedReturns);
+            if (!ObservedTransfersOnly) {
+                Machine.CfgCpu.FunctionHandlerInUse.RunOverrideChain(caller, null);
+                return caller.EndedAtRedirectedReturn;
+            }
+            Func<int, Action>? landingTarget = interruptCall ? null : function;
+            return RunObservedLandingChain(caller, expectedReturn,
+                _callLandings.GetValueOrDefault((expectedReturn, landingTarget), []));
+        } finally {
+            _inFlightGeneratedCalls.RemoveAt(_inFlightGeneratedCalls.Count - 1);
         }
-        Func<int, Action>? landingTarget = interruptCall ? null : function;
-        return RunObservedLandingChain(caller, expectedReturn,
-            _callLandings.GetValueOrDefault((expectedReturn, landingTarget), []));
     }
 
     /// <summary>
     /// The generated calls' landing dispatch: where the override chain runs whatever override is
     /// registered at a mid-call landing, this loop runs only the entries <paramref name="landings"/>
-    /// arms - the landings discovery observed for this call. Landing on an address another override
-    /// is registered at but the call never observed fails as untested; a landing with no override at
-    /// all unwinds exactly like the chain does.
+    /// arms - the landings discovery observed for this call. A landing that an enclosing in-flight
+    /// call accepts as its return unwinds to that call. Landing on another registered override the
+    /// call never observed fails as untested; a landing with no override at all unwinds exactly like
+    /// the chain does.
     /// </summary>
     private bool RunObservedLandingChain(CSharpCallChainCaller caller, SegmentedAddress expectedReturn,
         CallLanding[] landings) {
@@ -1831,6 +1857,11 @@ public class CSharpOverrideHelper {
             if (landing is { } armed) {
                 caller.RunLanding(armed);
                 continue;
+            }
+            if (IsAcceptedByEnclosingFrame(landedAddress)) {
+                throw new CallStackUnwindException(landedAddress,
+                    $"The call expecting to return to {expectedReturn} transferred control to {landedAddress}, " +
+                    "which an enclosing generated call accepts as its return.");
             }
             if (SearchFunctionOverride(landedAddress) is not null) {
                 throw FailAsUntested(
@@ -1869,6 +1900,16 @@ public class CSharpOverrideHelper {
             return true;
         }
         return CSharpCallChainCaller.IsRedirectedReturn(redirectedReturns, target, State.StackPhysicalAddress, expectedStackAddress);
+    }
+
+    private bool IsAcceptedByEnclosingFrame(SegmentedAddress target) {
+        for (int index = _inFlightGeneratedCalls.Count - 2; index >= 0; index--) {
+            InFlightGeneratedCall frame = _inFlightGeneratedCalls[index];
+            if (IsAcceptedUnwindTarget(target, frame.ExpectedReturn, frame.ExpectedStackAddress, frame.RedirectedReturns)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>

@@ -33,27 +33,36 @@ using System.Linq;
 internal sealed class CfgGraphReloader {
     private readonly State _state;
     private readonly ExecutionContextManager _executionContextManager;
+    private readonly InstructionsFeeder _instructionsFeeder;
     private readonly PreviousInstructions _previousInstructions;
     private readonly SequentialIdAllocator _idAllocator;
     private readonly CfgNodeExecutionCompiler _executionCompiler;
     private readonly CfgNodeIndex _nodeIndex;
     private readonly RecordedRunFacts _recordedRunFacts;
+    private Dictionary<int, ICfgNode>? _nodesById;
 
     public CfgGraphReloader(CfgCpu cfgCpu, State state, CfgNodeExecutionCompiler executionCompiler, SequentialIdAllocator idAllocator,
         RecordedRunFacts recordedRunFacts) {
         _state = state;
         _executionCompiler = executionCompiler;
         _executionContextManager = cfgCpu.ExecutionContextManager;
-        _previousInstructions = cfgCpu.CfgNodeFeeder.InstructionsFeeder.PreviousInstructions;
+        _instructionsFeeder = cfgCpu.CfgNodeFeeder.InstructionsFeeder;
+        _previousInstructions = _instructionsFeeder.PreviousInstructions;
         _nodeIndex = cfgCpu.CfgNodeFeeder.NodeIndex;
         _idAllocator = idAllocator;
         _recordedRunFacts = recordedRunFacts;
     }
 
     /// <summary>
+    /// The dump most recently passed to <see cref="Reload"/>.
+    /// </summary>
+    public CfgReloadDump? Dump { get; private set; }
+
+    /// <summary>
     /// Reconstructs the graph described by <paramref name="dump"/> into live emulator state.
     /// </summary>
     public void Reload(CfgReloadDump dump) {
+        Dump = dump;
         CfgNodeReconstructor reconstructor = new(_state, _executionCompiler);
 
         // 1. Materialize all nodes with their dumped ids, compile each, build the id -> node map.
@@ -102,6 +111,8 @@ internal sealed class CfgGraphReloader {
         // 8. Restore the poison set (addresses proven byte-unstable by prior runs).
         RestorePoisonSet(dump);
 
+        _nodesById = nodesById;
+
         // 9. Restore the hardware interrupt deliveries recorded before the dump (absent in older dumps).
         RestoreHardwareInterruptDeliveries(dump);
 
@@ -109,6 +120,20 @@ internal sealed class CfgGraphReloader {
         MergeRecordedRunFacts(dump);
 
         // 11. LastExecuted / NodeToExecuteNextAccordingToGraph and the context stack stay reset (graph-only scope).
+    }
+
+    /// <summary>
+    /// Rebuilds the call-return evidence index from the reloaded typed edges and re-runs the
+    /// call-continuation rule on every reloaded call node, so continuations are wired again
+    /// without re-executing the program, and marks every restored observed instruction for the
+    /// anchor walk that runs at its first execution. Runs separately from <see cref="Reload"/> because the
+    /// continuation pass decodes live memory: it must run only after the program image is loaded,
+    /// which on the DI path happens after the graph restore itself.
+    /// </summary>
+    public void RebuildCallReturnEvidence() {
+        if (_nodesById is not null) {
+            _instructionsFeeder.RebuildCallReturnEvidence(_nodesById.Values);
+        }
     }
 
     private void RestoreEdges(CfgReloadDump dump, Dictionary<int, ICfgNode> nodesById) {

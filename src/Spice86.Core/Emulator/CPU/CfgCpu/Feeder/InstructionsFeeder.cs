@@ -1,10 +1,15 @@
 namespace Spice86.Core.Emulator.CPU.CfgCpu.Feeder;
 
+using Microsoft.Extensions.Logging;
+
 using Spice86.Core.Emulator.CPU.CfgCpu.ControlFlowGraph;
 using Spice86.Core.Emulator.CPU.CfgCpu.InstructionExecutor.Expressions;
 using Spice86.Core.Emulator.CPU.CfgCpu.Linker;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 using Spice86.Core.Emulator.CPU.CfgCpu.Parser;
+using Spice86.Core.Emulator.Function;
+using Spice86.Core.Emulator.InterruptHandlers.Common.Contracts;
+using Spice86.Core.Emulator.LoadableFile;
 using Spice86.Core.Emulator.Memory;
 using Spice86.Core.Emulator.VM.Breakpoint;
 using Spice86.Shared.Emulator.Memory;
@@ -30,7 +35,9 @@ public class InstructionsFeeder : IClearable {
 
     public InstructionsFeeder(EmulatorBreakpointsManager emulatorBreakpointsManager, IMemory memory, State cpuState,
         InstructionReplacerRegistry replacerRegistry, CfgNodeExecutionCompiler executionCompiler, SequentialIdAllocator idAllocator,
-        NodeLinker? nodeLinker) {
+        NodeLinker? nodeLinker, ChangedMemoryMap changedMemoryMap,
+        InstalledInterruptHandlers installedInterruptHandlers, InterruptVectorTable interruptVectorTable,
+        FunctionCatalogue functionCatalogue, WatchedPointerCells watchedCells, ILogger loggerService) {
         _instructionParser = new(memory, cpuState, idAllocator);
         _executionCompiler = executionCompiler;
         CurrentInstructions = new(memory, emulatorBreakpointsManager, replacerRegistry);
@@ -39,13 +46,16 @@ public class InstructionsFeeder : IClearable {
         NodeIndex = new(replacerRegistry);
         if (nodeLinker is not null) {
             // Speculative exploration is enabled when a node linker is provided
-            _speculativeExplorer = new(memory, _instructionParser, NodeIndex, nodeLinker);
+            _speculativeExplorer = new(replacerRegistry, memory, _instructionParser, NodeIndex, nodeLinker, changedMemoryMap,
+                installedInterruptHandlers, interruptVectorTable, functionCatalogue, watchedCells, cpuState, loggerService);
             SpeculativePromoter promoter = new(executionCompiler, CurrentInstructions, PreviousInstructions);
             SpeculativeReachabilityPruner pruner = new(replacerRegistry);
             _speculativeReconciler = new(promoter, pruner, _signatureReducer, NodeIndex);
         }
     }
     
+    internal bool IsSpeculativeExplorationEnabled => _speculativeExplorer is not null;
+
     public CurrentInstructions CurrentInstructions { get; }
     public PreviousInstructions PreviousInstructions { get; }
     public CfgNodeIndex NodeIndex { get; }
@@ -70,6 +80,88 @@ public class InstructionsFeeder : IClearable {
     /// speculative explorer when enabled, a no-op registry otherwise.</summary>
     public ICallTargetRegistry CallTargetRegistry =>
         _speculativeExplorer is { } explorer ? explorer : ICallTargetRegistry.None;
+
+    /// <summary>Forwards <see cref="SpeculativeExplorer.SpeculativeSeedCreated"/>: a speculative
+    /// seed node just got a block, so subscribers can register it as a generation entry point.</summary>
+    internal event Action<CfgInstruction>? SpeculativeSeedCreated {
+        add {
+            if (_speculativeExplorer is not null) {
+                _speculativeExplorer.SpeculativeSeedCreated += value;
+            }
+        }
+        remove {
+            if (_speculativeExplorer is not null) {
+                _speculativeExplorer.SpeculativeSeedCreated -= value;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Explores an interrupt handler the program just installed in the interrupt vector table as an
+    /// <see cref="ExploreSource.InterruptVector"/> candidate. Candidates still pending on
+    /// <paramref name="trigger"/> were already retried at the start of its current execution.
+    /// No-op when speculative exploration is disabled.
+    /// </summary>
+    internal void ExploreInstalledHandler(SegmentedAddress handler, CfgInstruction? trigger) {
+        if (_speculativeExplorer is null) {
+            return;
+        }
+        _speculativeExplorer.ExploreCandidates(trigger,
+            [new DiscoveryCandidate(handler, null, InstructionSuccessorType.Normal, ExploreSource.InterruptVector)]);
+    }
+
+    /// <summary>
+    /// Re-evaluates the speculative-site dependents an anchor carries (register values, pointer
+    /// cells) with the pre-execution CPU state. Called once per execution of a node flagged
+    /// <see cref="CfgInstruction.HasDiscoveryDependents"/>. No-op when speculative exploration is
+    /// disabled.
+    /// </summary>
+    internal void EvaluateAnchorDependents(CfgInstruction anchor) =>
+        _speculativeExplorer?.EvaluateAnchorDependents(anchor);
+
+    /// <summary>
+    /// Dump-time completion: retries every pending data-sourced candidate and evaluates every
+    /// half-written far watched cell on the memory state as it is now. No-op when speculative
+    /// exploration is disabled.
+    /// </summary>
+    internal void RetryAllPending() =>
+        _speculativeExplorer?.RetryAllPending();
+
+    /// <summary>Builds the speculative discovery report, or null when exploration is disabled.</summary>
+    internal SpeculativeDiscoveryReport? CreateDiscoveryReport() =>
+        _speculativeExplorer?.CreateDiscoveryReport();
+
+    /// <summary>
+    /// Rebuilds the speculative call-return evidence index after a CFG graph reload and re-runs the
+    /// call-continuation rule on every reloaded call node. Also marks every restored observed
+    /// instruction for an anchor walk at its first execution. No-op when speculative exploration is
+    /// disabled.
+    /// </summary>
+    internal void RebuildCallReturnEvidence(IEnumerable<ICfgNode> nodes) =>
+        _speculativeExplorer?.RebuildReturnEvidence(nodes);
+
+    /// <summary>
+    /// Called on every execution of an observed near indirect jmp/call through a word memory
+    /// operand: retries its pending data-sourced candidates, and resolves the switch/call table it
+    /// reads when a new target edge was just linked. No-op when speculative exploration is off.
+    /// </summary>
+    internal void ExploreIndirectTransfer(CfgInstruction transfer, bool newTargetEdge) =>
+        _speculativeExplorer?.ExploreIndirectTransfer(transfer, newTargetEdge);
+
+    /// <summary>Drops every cached callee write scan that visited the site address: a newly
+    /// observed target of an indirect call or jump may have changed the masks of the scans
+    /// that crossed it. No-op when speculative exploration is off.</summary>
+    internal void ForgetScansThrough(SegmentedAddress site) =>
+        _speculativeExplorer?.ForgetScansThrough(site);
+
+    /// <summary>Takes back the record-array targets of the site that contradict a target it just
+    /// observed. No-op when speculative exploration is off.</summary>
+    internal void RetractContradictedRecordTargets(CfgInstruction site) =>
+        _speculativeExplorer?.RetractContradictedRecordTargets(site);
+
+    /// <summary>The per-callee record of registers given back unchanged on observed balanced
+    /// returns. Null when speculative exploration is disabled.</summary>
+    internal ObservedCallPreservation? ObservedCallPreservation => _speculativeExplorer?.CallPreservation;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public CfgInstruction GetInstructionFromMemory(SegmentedAddress address) {
@@ -123,6 +215,10 @@ public class InstructionsFeeder : IClearable {
             existingSpeculative = matchingSpeculative;
         }
         if (_speculativeReconciler.Reconcile(existingSpeculative, parsed, address) is { } observed) {
+            // A promoted speculative node is now observed too: give it the same anchored walk a
+            // freshly parsed instruction gets so it can claim discovery dependents on the
+            // speculative paths it opens.
+            _speculativeExplorer?.ExploreFrom(observed);
             return observed;
         }
         // Signatures differ: run the full uniqueness check (signature reduction against
