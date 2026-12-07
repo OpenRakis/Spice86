@@ -368,6 +368,33 @@ public sealed class SpeculativeExplorerCandidateTest : SpeculativeTestBase {
 
 
     [Fact]
+    public void RemovedAnchorStopsEvaluatingItsDependents() {
+        // Arrange: NOP anchor at 0x200:0x10 falls through to a speculative jmp bx at 0x11.
+        SegmentedAddress anchorAddress = new(0x200, 0x10);
+        SegmentedAddress siteAddress = new(0x200, 0x11);
+        SegmentedAddress target = new(0x200, 0x50);
+        WriteNop(anchorAddress);
+        uint sitePhys = MemoryUtils.ToPhysicalAddress(siteAddress.Segment, siteAddress.Offset);
+        Memory.UInt8[sitePhys] = 0xFF;
+        Memory.UInt8[sitePhys + 1] = 0xE3;
+        WriteNop(target);
+        WriteRet(new SegmentedAddress(0x200, 0x51));
+        RegisterImage();
+        CfgInstruction anchor = Parser.ParseInstructionAt(anchorAddress);
+        NodeIndex.Insert(anchor);
+        _explorer.ExploreFrom(anchor);
+
+        // Act: remove the anchor, then fire the dependent evaluation its execution would have run.
+        ReplacerRegistry.RemoveInstruction(anchor);
+        SetAllGeneralRegisters(target.Offset);
+        _explorer.EvaluateAnchorDependents(anchor);
+
+        // Assert
+        NodeIndex.HasAddress(target).Should().BeFalse(
+            "dependents of a removed anchor must be dropped");
+    }
+
+    [Fact]
     public void ReplacementKeepsTheNewNodeDependents() {
         // Arrange: an observed node and a same-address replacement that already has dependents.
         CfgInstruction oldNode = CreateObservedNode(new SegmentedAddress(0x200, 0x10));
@@ -470,6 +497,147 @@ public sealed class SpeculativeExplorerCandidateTest : SpeculativeTestBase {
         // Assert
         NodeIndex.HasAddress(target).Should().BeFalse(
             "a candidate whose predecessor a sweep removed must be dropped, so retrying submits nothing");
+    }
+
+    [Fact]
+    public void RemovedTriggerDropsItsPendingCandidates() {
+        // Arrange: trusted bytes inside the image at 0x200:0x50, then the first byte is
+        // overwritten so the data-sourced candidate stays pending on its trigger.
+        SegmentedAddress target = new(0x200, 0x50);
+        uint phys = MemoryUtils.ToPhysicalAddress(target.Segment, target.Offset);
+        Memory.UInt8[phys] = 0x90;
+        Memory.UInt8[phys + 1] = 0xC3;
+        RegisterImage();
+        Memory.UInt8[phys] = 0x40;
+        CfgInstruction trigger = CreateTrigger();
+        _explorer.ExploreCandidates(trigger, [
+            new DiscoveryCandidate(target, null, InstructionSuccessorType.Normal, ExploreSource.TableEntry)
+        ]);
+        NodeIndex.HasAddress(target).Should().BeFalse("changed image bytes are not trusted");
+
+        // Act: remove the trigger, restore the bytes, and retry every pending candidate.
+        ReplacerRegistry.RemoveInstruction(trigger);
+        Memory.UInt8[phys] = 0x90;
+        _explorer.RetryAllPending();
+
+        // Assert
+        NodeIndex.HasAddress(target).Should().BeFalse(
+            "a candidate pending on a removed trigger must be dropped");
+    }
+
+    [Fact]
+    public void RemovedPendingCallIsDroppedFromTheDiscoveryReport() {
+        // Arrange: a call chain whose outer callee is blocked on its incomplete inner callee.
+        CfgInstruction call = ExploreBlockedProofChain();
+        SpeculativeDiscoveryReport before = _explorer.CreateDiscoveryReport();
+        before.PendingCalls.Should().Be(2, "both the caller and the nested call wait for a return proof");
+
+        // Act
+        ReplacerRegistry.RemoveInstruction(call);
+
+        // Assert
+        SpeculativeDiscoveryReport after = _explorer.CreateDiscoveryReport();
+        after.PendingCalls.Should().Be(1,
+            "only the nested call remains after the removed caller leaves the report");
+    }
+
+    [Fact]
+    public void RemovedBlockedCalleeDropsItsProofBlock() {
+        // Arrange: a call chain whose outer callee is blocked on its incomplete inner callee.
+        ExploreBlockedProofChain();
+        SpeculativeDiscoveryReport before = _explorer.CreateDiscoveryReport();
+        before.PendingCalls.Should().Be(2, "both the caller and the nested call wait for a return proof");
+        before.Text.Should().Contain("blocked by", "the chain starts with a blocked proof");
+        CfgInstruction outerEntry = NodeIndex.GetAtAddress(new SegmentedAddress(0x200, 0x80)).First();
+
+        // Act
+        ReplacerRegistry.RemoveInstruction(outerEntry);
+
+        // Assert
+        SpeculativeDiscoveryReport after = _explorer.CreateDiscoveryReport();
+        after.Text.Should().NotContain("blocked by",
+            "removing the blocked callee entry must drop its blocked proof state");
+    }
+
+    [Fact]
+    public void RemovedProofBlockerDropsTheDependentProofBlock() {
+        // Arrange: a call chain whose outer callee is blocked on its incomplete inner callee.
+        ExploreBlockedProofChain();
+        SpeculativeDiscoveryReport before = _explorer.CreateDiscoveryReport();
+        before.PendingCalls.Should().Be(2, "both the caller and the nested call wait for a return proof");
+        before.Text.Should().Contain("blocked by", "the chain starts with a blocked proof");
+        CfgInstruction innerEntry = NodeIndex.GetAtAddress(new SegmentedAddress(0x200, 0xA0)).First();
+
+        // Act
+        ReplacerRegistry.RemoveInstruction(innerEntry);
+
+        // Assert
+        SpeculativeDiscoveryReport after = _explorer.CreateDiscoveryReport();
+        after.Text.Should().NotContain("blocked by",
+            "removing the blocker must drop every proof state blocked on it");
+    }
+
+    [Fact]
+    public void KeptAnchorResumesACallContinuation() {
+        // Arrange: the anchor's walk reaches a direct call whose callee cannot yet prove it
+        // returns. Past the call, a CS-relative indirect jump is a dependent of the anchor.
+        SegmentedAddress anchorAddress = new(0x200, 0x10);
+        SegmentedAddress callee = new(0x200, 0x80);
+        SegmentedAddress target = new(0x200, 0x90);
+        WriteNop(anchorAddress);
+        WriteCallNear(new SegmentedAddress(0x200, 0x11), callee);
+        WriteBytes(new SegmentedAddress(0x200, 0x14), 0x2E, 0xFF, 0x26, 0x40, 0x00);
+        Memory.UInt16[MemoryUtils.ToPhysicalAddress(0x200, 0x40)] = target.Offset;
+        WriteInvalidBytes(callee);
+        WriteNop(target);
+        WriteRet(new SegmentedAddress(0x200, 0x91));
+        RegisterImage();
+        CfgInstruction anchor = Parser.ParseInstructionAt(anchorAddress);
+        NodeIndex.Insert(anchor);
+        State.CS = 0x200;
+        _explorer.ExploreFrom(anchor);
+        NodeIndex.HasAddress(target).Should().BeFalse(
+            "the unproven callee keeps the anchored continuation pending");
+
+        // Act: observe evidence that the callee returns, then execute the anchor again.
+        _explorer.RecordCallReturnEvidence(callee, true);
+        _explorer.EvaluateAnchorDependents(anchor);
+
+        // Assert
+        NodeIndex.HasAddress(target).Should().BeTrue(
+            "the pending anchor pair resumes the continuation walk after the proof");
+    }
+
+    [Fact]
+    public void RemovedAnchorDoesNotResumeACallContinuation() {
+        // Arrange: the anchor's walk reaches a direct call whose callee cannot yet prove it
+        // returns. Past the call, a CS-relative indirect jump is a dependent of the anchor.
+        SegmentedAddress anchorAddress = new(0x200, 0x10);
+        SegmentedAddress callee = new(0x200, 0x80);
+        SegmentedAddress target = new(0x200, 0x90);
+        WriteNop(anchorAddress);
+        WriteCallNear(new SegmentedAddress(0x200, 0x11), callee);
+        WriteBytes(new SegmentedAddress(0x200, 0x14), 0x2E, 0xFF, 0x26, 0x40, 0x00);
+        Memory.UInt16[MemoryUtils.ToPhysicalAddress(0x200, 0x40)] = target.Offset;
+        WriteInvalidBytes(callee);
+        WriteNop(target);
+        WriteRet(new SegmentedAddress(0x200, 0x91));
+        RegisterImage();
+        CfgInstruction anchor = Parser.ParseInstructionAt(anchorAddress);
+        NodeIndex.Insert(anchor);
+        State.CS = 0x200;
+        _explorer.ExploreFrom(anchor);
+        NodeIndex.HasAddress(target).Should().BeFalse(
+            "the unproven callee keeps the anchored continuation pending");
+
+        // Act: remove the anchor, then observe evidence that the callee returns.
+        ReplacerRegistry.RemoveInstruction(anchor);
+        _explorer.RecordCallReturnEvidence(callee, true);
+        _explorer.EvaluateAnchorDependents(anchor);
+
+        // Assert
+        NodeIndex.HasAddress(target).Should().BeFalse(
+            "an anchor pair whose anchor is removed must not resume the continuation walk");
     }
 
     [Fact]
@@ -605,6 +773,22 @@ public sealed class SpeculativeExplorerCandidateTest : SpeculativeTestBase {
         // Assert
         NodeIndex.HasAddress(root).Should().BeTrue(
             "changed bytes give another signature and decode normally");
+    }
+
+    private CfgInstruction ExploreBlockedProofChain() {
+        WriteCallNear(new SegmentedAddress(0x200, 0x10), new SegmentedAddress(0x200, 0x80));
+        WriteNop(new SegmentedAddress(0x200, 0x13));
+        WriteRet(new SegmentedAddress(0x200, 0x14));
+        WriteCallNear(new SegmentedAddress(0x200, 0x80), new SegmentedAddress(0x200, 0xA0));
+        WriteRet(new SegmentedAddress(0x200, 0x83));
+        WriteBytes(new SegmentedAddress(0x200, 0xA0), 0x74, 0x0E);
+        WriteRet(new SegmentedAddress(0x200, 0xA2));
+        WriteInvalidBytes(new SegmentedAddress(0x200, 0xB0));
+        RegisterImage();
+        CfgInstruction call = Parser.ParseInstructionAt(new SegmentedAddress(0x200, 0x10));
+        NodeIndex.Insert(call);
+        _explorer.ExploreFrom(call);
+        return call;
     }
 
     private void WriteInvalidBytes(SegmentedAddress address) {
