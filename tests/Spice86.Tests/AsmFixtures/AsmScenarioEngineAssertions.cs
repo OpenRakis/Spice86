@@ -1008,10 +1008,13 @@ internal static class AsmScenarioEngineAssertions {
         AssertPartitionEntryAt(graph, "partition_far_call_chain", new SegmentedAddress(0xF001, 0x0141));
     }
 
-    /// <summary>partition_far_jump_segment_change: the far jump's landing segment is a partition entry.</summary>
-    public static void PartitionFarJumpSegmentChange(AsmRunScope scope, Machine machine) =>
-        AssertPartitionEntryAt(GraphOf(machine), "partition_far_jump_segment_change",
-            new SegmentedAddress(0xF100, 0x004F));
+    /// <summary>partition_far_jump_segment_change: the far jump's landing segment is a partition entry,
+    /// and so is the routine that is far-called and then far-jumped to.</summary>
+    public static void PartitionFarJumpSegmentChange(AsmRunScope scope, Machine machine) {
+        CfgCpuGraph graph = GraphOf(machine);
+        AssertPartitionEntryAt(graph, "partition_far_jump_segment_change", new SegmentedAddress(0xF100, 0x004F));
+        AssertPartitionEntryAt(graph, "partition_far_jump_segment_change", new SegmentedAddress(0xF100, 0x0055));
+    }
 
     /// <summary>partition_sign_conditions: the untested sign arms are dead blocks.</summary>
     public static void PartitionSignConditions(AsmRunScope scope, Machine machine) =>

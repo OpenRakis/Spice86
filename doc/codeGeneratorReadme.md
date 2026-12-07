@@ -180,9 +180,6 @@ stages run:
 Under `Exact`, no pass runs on SSA build 1, so each speculative instruction keeps its own guard, and
 an indexed access prints as a memory access through its segment register and index register.
 
-Under `Exact`, a flow into a method of another segment assigns CS first (`SetsCsOnFlowToOtherMethod`).
-The `Optimized` level leaves CS as the caller set it until the next far transfer.
-
 Machine state here means the general and segment registers, the flags and memory. IP is not kept
 per instruction at any level, and the cycle count advances once per event check, so a device
 status that depends on emulated time can read differently from the interpreter. `AsmExact` turns
