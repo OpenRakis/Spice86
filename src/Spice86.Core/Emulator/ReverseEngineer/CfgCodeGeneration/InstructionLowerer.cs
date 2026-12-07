@@ -294,7 +294,7 @@ internal sealed class InstructionLowerer : IAstVisitor<IVisitableAstNode> {
         foreach (ResolvedCfgEdge edge in movedTargets
                      .OrderBy(edge => edge.Target.Address.Segment)
                      .ThenBy(edge => edge.Target.Address.Offset)) {
-            IVisitableAstNode transfer = Transfer.Emit(edge);
+            IVisitableAstNode transfer = Transfer.Emit(edge, csHoldsTarget: true);
             if (internalProgram && fallthrough is { } resume
                 && !ReferenceEquals(Context.GetPartition(resume.Target), Context.GetPartition(edge.Target))
                 && Context.GetEntries(Context.GetPartition(edge.Target)).Any(entry =>

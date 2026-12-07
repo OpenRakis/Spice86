@@ -55,16 +55,15 @@ internal sealed class TransferEmitter(CfgGeneratorContext context) {
 
     /// <summary>
     /// The transfer along <paramref name="edge"/>: a <c>goto</c> inside the method, a partition return, or a
-    /// cyclic-flow bounce. A <c>goto</c> that crosses a segment is preceded by a CS assignment; a flow into
-    /// another method is too when the policy asks for it. CPU fault edges never come here: <see cref="CpuFaultWrapper"/> lowers them through <see cref="FaultHandler"/>.
+    /// cyclic-flow bounce. A transfer that crosses a segment is preceded by a CS assignment, so the target
+    /// runs with the CS the CPU would have. CPU fault edges never come here: <see cref="CpuFaultWrapper"/> lowers them through <see cref="FaultHandler"/>.
     /// </summary>
     /// <param name="edge">The CFG edge to transfer along.</param>
     /// <param name="allowCallOutContinuation">Whether a call-out edge may be lowered as a partition return (a call continuation).</param>
-    public IVisitableAstNode Emit(ResolvedCfgEdge edge, bool allowCallOutContinuation = false) {
+    /// <param name="csHoldsTarget">Whether the generated code already checked that CS holds the target segment, so no CS assignment is needed.</param>
+    public IVisitableAstNode Emit(ResolvedCfgEdge edge, bool allowCallOutContinuation = false, bool csHoldsTarget = false) {
         IVisitableAstNode transfer = EmitWithoutCs(edge, allowCallOutContinuation);
-        bool insideMethod = transfer is GotoNode;
-        if (edge.Source.Address.Segment == edge.Target.Address.Segment
-            || !insideMethod && !context.Policy.SetsCsOnFlowToOtherMethod) {
+        if (csHoldsTarget || edge.Source.Address.Segment == edge.Target.Address.Segment) {
             return transfer;
         }
         BinaryOperationNode setCs = new(DataType.UINT16,
@@ -229,7 +228,7 @@ internal sealed class TransferEmitter(CfgGeneratorContext context) {
         foreach (ResolvedCfgEdge edge in continuation.RedirectedContinuationEdges) {
             dispatch.Add(new IfElseNode(
                 AddressEquals(new SegmentRegisterNode((int)SegmentRegisterIndex.CsIndex), new InstructionPointerNode(), edge.Target.Address),
-                CodeGenerationAst.Sequence(Emit(edge, allowCallOutContinuation: true)),
+                CodeGenerationAst.Sequence(Emit(edge, allowCallOutContinuation: true, csHoldsTarget: true)),
                 CodeGenerationAst.Empty()));
         }
         dispatch.Add(UntestedMessages.RedirectedReturnTarget(call.Address));

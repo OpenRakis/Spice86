@@ -589,8 +589,8 @@ convention_resolved_calls.spec	program	0	0	4	0	56	68	51	4	5	7	0	0	229	3	deviceCa
 convention_resolved_calls.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	62	0	-
 convention_return_outputs.spec	program	0	0	0	0	26	32	28	3	4	4	1	0	107	2	-
 convention_return_outputs.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	27	0	-
-crack_close_handle8_hook.a20.ivt.spec	program	10	0	0	2	14	29	27	3	5	5	0	0	96	5	-
-crack_close_handle8_hook.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	151	1	-
+crack_close_handle8_hook.a20.ivt.spec	program	10	0	0	2	14	30	28	3	5	5	0	0	97	5	-
+crack_close_handle8_hook.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	144	1	-
 create_child_psp_valid.a20.ivt.spec	program	1	0	0	1	2	8	8	4	9	11	1	0	41	2	serviceCalls.Dos>=3
 create_child_psp_valid.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	138	1	-
 create_directory_empty_path.a20.ivt.spec	program	0	0	0	1	3	3	2	2	2	5	0	0	19	1	StringServiceCalls>=1 serviceCalls.Dos>=1
@@ -839,14 +839,14 @@ int16_ah11_extended_key_scan_code.ivt.spec	program	0	0	0	0	2	5	5	2	2	3	0	0	18	4	
 int16_ah11_extended_key_scan_code.ivt.spec	support	0	0	0	0	13	0	0	5	10	6	0	0	163	1	-
 int16_second_wait_gets_next_key.ivt.spec	program	2	0	4	0	15	18	18	5	10	7	0	0	64	6	serviceCalls.Dos>=1
 int16_second_wait_gets_next_key.ivt.spec	support	1	0	0	0	14	5	5	5	10	6	0	0	164	1	-
-int16_wait_key_through_chained_int9.ivt.spec	program	1	0	3	0	19	17	16	5	9	6	0	0	55	8	serviceCalls.Dos>=1
+int16_wait_key_through_chained_int9.ivt.spec	program	1	0	3	0	19	18	17	5	9	6	0	0	56	8	serviceCalls.Dos>=1
 int16_wait_key_through_chained_int9.ivt.spec	support	0	0	0	0	24	22	0	5	10	6	0	0	164	1	-
 int20_terminates.a20.ivt.spec	program	0	0	0	1	1	2	2	0	0	0	0	0	7	0	serviceCalls.DosInt20>=1
 int20_terminates.a20.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	114	1	-
 int9_keeps_interrupted_flags.ivt.spec.handlersD000	program	0	0	0	0	3	7	7	1	1	1	0	0	25	3	GlobalAccesses>=3 LocationAccesses>=3
 int9_keeps_interrupted_flags.ivt.spec.handlersD000	support	0	0	0	0	3	3	3	4	8	4	0	0	112	0	serviceCalls.UserTimer>=1
-int_service_calls.ivt.spec	program	24	0	0	0	68	90	87	11	21	17	2	0	291	6	-
-int_service_calls.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	163	1	-
+int_service_calls.ivt.spec	program	24	0	0	0	68	91	88	11	21	17	2	0	292	6	-
+int_service_calls.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	156	1	-
 intchain.ivt.spec	program	1	0	0	0	0	0	0	0	0	0	0	0	5	0	-
 intchain.ivt.spec	support	0	0	0	0	3	3	3	4	8	4	0	0	112	1	serviceCalls.UserTimer>=1
 interior_entry.spec	program	0	0	12	0	14	22	19	3	6	5	1	0	105	9	deviceCalls.Pit>=3
@@ -911,8 +911,8 @@ partition_far_call_chain.spec	program	0	0	0	0	41	31	22	6	8	6	0	0	115	1	-
 partition_far_call_chain.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	22	0	-
 partition_far_dispatch.spec	program	0	0	0	0	30	22	16	4	10	4	0	0	63	2	-
 partition_far_dispatch.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	16	0	-
-partition_far_jump_segment_change.spec	program	0	0	0	0	11	14	14	5	8	7	0	0	52	3	-
-partition_far_jump_segment_change.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
+partition_far_jump_segment_change.spec	program	0	0	0	0	16	18	18	6	9	8	0	0	71	1	-
+partition_far_jump_segment_change.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	15	0	-
 partition_indirect_call_jump.spec	program	0	0	0	0	18	21	13	0	0	0	0	0	49	3	-
 partition_indirect_call_jump.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	16	0	-
 partition_jump_into_function_middle.spec	program	0	0	0	0	5	7	7	1	1	2	0	0	23	4	-

@@ -46,10 +46,6 @@ internal sealed record GenerationPolicy(GenerationRelaxation Relaxations,
     /// <summary>Whether a register web may print as a C# local.</summary>
     public bool PromotesRegisterLocals => Fidelity == AsmFidelity.Optimized;
 
-    /// <summary>Whether a flow into a method of another segment assigns CS before it. The optimized
-    /// level does not: the method it enters runs with the caller's CS until its own far transfer.</summary>
-    public bool SetsCsOnFlowToOtherMethod => Fidelity == AsmFidelity.Exact;
-
     /// <summary>Whether statements of several instructions may combine or disappear: the IR passes
     /// past the per-instruction ones (typed service calls, device operations and the speculative guard
     /// merge among them), stack runs, frame slots, direction steps, proved segment values in global

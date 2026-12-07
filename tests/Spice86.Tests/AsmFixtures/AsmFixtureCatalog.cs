@@ -1115,7 +1115,7 @@ internal static class AsmFixtureCatalog {
                 return ResultRegionFixture(new AsmRunSettings { BinName = binName }, ResultRegion(0x40,
                     (0x00, 2, 0xAAAA), (0x02, 2, 0xAAAA), (0x04, 2, 0xF100),
                     (0x06, 2, 0xBBBB), (0x08, 2, 0xBBBB), (0x0A, 2, 0xF100),
-                    (0x0C, 2, 0xF100)));
+                    (0x0C, 2, 0xF100), (0x0E, 2, 0xF100), (0x10, 2, 0xF100)));
             case "partition_sign_conditions":
                 return ResultFixture(new AsmRunSettings { BinName = binName, MaxCycles = 1000 }, result => {
                     result.Memory.UInt16[0x1000, 0x602].Should().Be(0x1000, $"{binName}: start sets SS to 0x1000");
