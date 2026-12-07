@@ -3,7 +3,7 @@ namespace Spice86.Tests.AsmFixtures;
 using Spice86.Core.Emulator.CPU;
 using Spice86.Shared.Emulator.Memory;
 
-/// <summary>The machine registers and flags before one instruction runs, as the lockstep compares
+/// <summary>The machine registers and flags before one instruction runs, as the per-instruction check compares
 /// them between the interpreted and the generated run.</summary>
 /// <param name="Address">The address of the instruction about to run.</param>
 /// <param name="Registers">The values of <see cref="RegisterNames"/>, in that order.</param>

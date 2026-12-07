@@ -57,8 +57,9 @@ internal sealed class AsmScenario {
     }
 
     /// <summary>Whether the scenario runs no guest instruction the generated program prints (a batch
-    /// script of shell built-ins), so its AsmExact lockstep compares nothing. The lockstep requires
-    /// an empty comparison for such a scenario and a non-empty one for every other.</summary>
+    /// script of shell built-ins), so its AsmExact per-instruction check compares nothing. The check
+    /// requires an empty comparison and an empty interpreted trace for such a scenario, and a
+    /// non-empty comparison for every other.</summary>
     public bool RunsNoGuestInstructions { get; private set; }
 
     /// <summary>Returns the same scenario marked as running no printed guest instruction.</summary>

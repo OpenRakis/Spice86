@@ -8,19 +8,19 @@ using Spice86.Tests.AsmFixtures;
 using Xunit;
 
 /// <summary>
-/// The lockstep check on default (strict) output with instruction probes: a program that no rewrite
+/// The per-instruction check on default (strict) output with instruction probes: a program that no rewrite
 /// changes matches the interpreter before every instruction, and a program a rewrite changes fails at
 /// the first instruction whose machine state the rewrite left different.
 /// </summary>
-public sealed class InstructionLockstepTest {
+public sealed class PerInstructionComparisonTest {
     [Theory]
     [InlineData("speculative_call_entry.spec")]
     [InlineData("console_ah02_ctrl_c_break.ivt.spec")]
     [InlineData("console_ah09_ctrl_c_break.ivt.spec")]
     public void StrictOutputWithoutRewritesMatchesTheInterpreterAtEveryInstruction(string key) {
         // Act
-        IReadOnlyList<LockstepResult> results =
-            GeneratedCodeMachineTestRunner.RunLockstep(GeneratedScenarioCatalog.Case(key), AsmFidelity.Optimized);
+        IReadOnlyList<InstructionComparisonResult> results =
+            GeneratedCodeMachineTestRunner.RunInstructionComparison(GeneratedScenarioCatalog.Case(key), AsmFidelity.Optimized);
 
         // Assert
         results.Should().AllSatisfy(result => {
@@ -37,8 +37,8 @@ public sealed class InstructionLockstepTest {
     [InlineData("dataflow_overwritten_stores.spec", "before instruction 5 at F000:0014: EAX i=0x2000 g=0x0")]
     public void StrictOutputWithRewritesFailsAtTheFirstDifferentInstruction(string key, string expected) {
         // Act
-        IReadOnlyList<LockstepResult> results =
-            GeneratedCodeMachineTestRunner.RunLockstep(GeneratedScenarioCatalog.Case(key), AsmFidelity.Optimized);
+        IReadOnlyList<InstructionComparisonResult> results =
+            GeneratedCodeMachineTestRunner.RunInstructionComparison(GeneratedScenarioCatalog.Case(key), AsmFidelity.Optimized);
 
         // Assert
         results.Select(result => result.Failure).Should().Equal(expected);

@@ -7,7 +7,7 @@ using Spice86.Core.Emulator.VM.Breakpoint;
 using Spice86.Shared.Emulator.VM.Breakpoint;
 
 /// <summary>
-/// The interpreted side of the lockstep: a snapshot before every instruction the generated program
+/// The interpreted side of the per-instruction check: a snapshot before every instruction the generated program
 /// prints, in execution order, with the net memory writes made since the previous one. An
 /// execution breakpoint sees every node the interpreter runs; a selector node is skipped (the chosen
 /// instruction follows at the same address) and a <c>rep</c> string instruction runs all its

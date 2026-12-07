@@ -116,11 +116,11 @@ internal sealed class GeneratedCodeMachineTestRunner {
             executionEntries.Add(new GeneratedExecution(() => execution.Prepare(baselineKey),
                 FinalStateComparison.Of(execution), prepareEmulationDelayed));
         }
-        Action<CfgPartitionedProgram>? exactLockstep = AsmExactRun
-            ? program => AssertExactLockstep(program, discoverySettings, executions)
+        Action<CfgPartitionedProgram>? exactInstructionComparison = AsmExactRun
+            ? program => AssertExactInstructionComparison(program, discoverySettings, executions)
             : null;
         return TestGeneratedCodeCore(discoveryScope, executionEntries, interpretedStates,
-            discovery.GeneratedCodeChecks, exactLockstep);
+            discovery.GeneratedCodeChecks, exactInstructionComparison);
     }
 
     /// <summary>Whether an execution scenario is another run of the same scenario variant as the
@@ -168,7 +168,7 @@ internal sealed class GeneratedCodeMachineTestRunner {
     }
 
     /// <param name="afterChecks">Runs last, on the program discovery recorded: the catalogue path
-    /// uses it for the opt-in AsmExact lockstep.</param>
+    /// uses it for the opt-in AsmExact per-instruction check.</param>
     private GeneratedCSharpProgram TestGeneratedCodeCore(AsmRunScope discovery,
         IReadOnlyList<GeneratedExecution> executions,
         IReadOnlyList<(AsmRunSettings Settings, AsmFinalState State)> interpretedStates,
@@ -253,13 +253,13 @@ internal sealed class GeneratedCodeMachineTestRunner {
         }
     }
 
-    /// <summary>Runs one catalogue case discovered fresh through <see cref="RunLockstep(CfgPartitionedProgram, AsmRunSettings, IReadOnlyList{AsmScenario}, GenerationPolicy)"/>,
+    /// <summary>Runs one catalogue case discovered fresh through <see cref="RunInstructionComparison(CfgPartitionedProgram, AsmRunSettings, IReadOnlyList{AsmScenario}, GenerationPolicy)"/>,
     /// under the case's own relaxations and <paramref name="fidelity"/>.</summary>
-    public static IReadOnlyList<LockstepResult> RunLockstep(
+    public static IReadOnlyList<InstructionComparisonResult> RunInstructionComparison(
         GeneratedScenarioCase scenarioCase, AsmFidelity fidelity) {
         using AsmRunScope discovery = scenarioCase.DiscoveryScenario.Prepare();
         (CfgPartitionedProgram program, _) = GenerateProgram(discovery);
-        return RunLockstep(program, discovery.Fixture.Settings, scenarioCase.ExecutionScenarios,
+        return RunInstructionComparison(program, discovery.Fixture.Settings, scenarioCase.ExecutionScenarios,
             discovery.Fixture.Settings.GenerationPolicy with { Fidelity = fidelity });
     }
 
@@ -267,7 +267,7 @@ internal sealed class GeneratedCodeMachineTestRunner {
     /// Cases whose program reads a device status bit that depends on emulated time (the PIT read-back
     /// output bit, the OPL timer flags, the CRT retrace bit) into a register. Generated code advances the cycle count once per
     /// event check and the interpreter once per instruction, so the bit differs between the two runs at
-    /// the read; the oracles do not observe it. Their lockstep result is not asserted.
+    /// the read; the oracles do not observe it. Their comparison failure is not asserted.
     /// </summary>
     private static readonly HashSet<string> TimeDependentStatusReads = new(StringComparer.Ordinal) {
         "device_operations.opl3.spec",
@@ -279,22 +279,23 @@ internal sealed class GeneratedCodeMachineTestRunner {
     public const string AsmExactRunVariable = "SPICE86_ASM_EXACT";
 
     /// <summary>True when <see cref="AsmExactRunVariable"/> is <c>1</c>: every catalogue case then also
-    /// runs <see cref="AssertExactLockstep"/> on the program its discovery recorded.</summary>
+    /// runs <see cref="AssertExactInstructionComparison"/> on the program its discovery recorded.</summary>
     public static bool AsmExactRun => Environment.GetEnvironmentVariable(AsmExactRunVariable) == "1";
 
     /// <summary>
-    /// The whole-catalogue AsmExact step of a case: the lockstep check of <paramref name="program"/>
+    /// The whole-catalogue AsmExact step of a case: the per-instruction check of <paramref name="program"/>
     /// under the case's relaxations and <see cref="AsmFidelity.Exact"/>, which also checks both oracles
     /// and the stronger final-state gate. A timing-dependent execution takes its hardware interrupts at
-    /// different points in the two runs, so only its lockstep result is not asserted. A case under
+    /// different points in the two runs, so only its comparison failure is not asserted. A case under
     /// <see cref="GenerationRelaxation.AbandonedStackSlotsUnobserved"/> is skipped: that relaxation
     /// leaves stack bytes unwritten, which the level does not allow. A case already registered at
     /// <see cref="AsmFidelity.Exact"/> is skipped too: the case of the same fixture without it runs
-    /// the same check under the same key. An execution with
-    /// <see cref="LockstepCoverage.NoObservation"/> fails unless its scenario is marked with
-    /// <see cref="AsmScenario.WithNoGuestInstructions"/>, and a marked one must end with it.
+    /// the same check under the same key. An execution of a scenario marked with
+    /// <see cref="AsmScenario.WithNoGuestInstructions"/> must compare no instruction while the
+    /// interpreted run recorded none; every other execution must compare at least one. A failure
+    /// message says how far the comparison got when it stopped before the end of the interpreted trace.
     /// </summary>
-    private static void AssertExactLockstep(CfgPartitionedProgram program, AsmRunSettings discoverySettings,
+    private static void AssertExactInstructionComparison(CfgPartitionedProgram program, AsmRunSettings discoverySettings,
         IReadOnlyList<AsmScenario> executions) {
         GenerationPolicy casePolicy = discoverySettings.GenerationPolicy;
         if (casePolicy.AssumeAbandonedStackSlotsUnobserved || casePolicy.Fidelity == AsmFidelity.Exact) {
@@ -302,34 +303,40 @@ internal sealed class GeneratedCodeMachineTestRunner {
         }
         string key = GoldenKey(discoverySettings);
         bool readsTimeDependentStatus = TimeDependentStatusReads.Contains(key);
-        IReadOnlyList<LockstepResult> results = RunLockstep(program,
+        IReadOnlyList<InstructionComparisonResult> results = RunInstructionComparison(program,
             discoverySettings, executions, casePolicy with { Fidelity = AsmFidelity.Exact });
         for (int i = 0; i < results.Count; i++) {
+            InstructionComparisonResult result = results[i];
+            string reach = result.Compared < result.Recorded
+                ? $" (compared {result.Compared} of {result.Recorded})"
+                : "";
             if (executions[i].RunsNoGuestInstructions) {
-                results[i].Coverage.Should().Be(LockstepCoverage.NoObservation,
-                    "{0} {1} is marked as running no printed guest instruction", key, results[i].Variant);
+                (result.Compared, result.Recorded).Should().Be((0, 0),
+                    "{0} {1} is marked as running no printed guest instruction, so neither run may reach one",
+                    key, result.Variant);
             } else {
-                results[i].Coverage.Should().NotBe(LockstepCoverage.NoObservation,
-                    "the lockstep of {0} {1} compared nothing, which only a scenario marked with WithNoGuestInstructions may do",
-                    key, results[i].Variant);
+                result.Compared.Should().BePositive(
+                    "the per-instruction check of {0} {1} compared nothing{2}, which only a scenario marked with WithNoGuestInstructions may do",
+                    key, result.Variant, reach);
             }
             if (executions[i].TimingDependentReason is null && !readsTimeDependentStatus) {
-                results[i].Failure.Should().BeNull(
-                    "AsmExact code must leave the interpreter's state before every instruction of {0} {1}",
-                    key, results[i].Variant);
+                result.Failure.Should().BeNull(
+                    "AsmExact code must leave the interpreter's state before every instruction of {0} {1}{2}",
+                    key, result.Variant, reach);
             }
         }
     }
 
     /// <summary>
-    /// The lockstep check: generates <paramref name="program"/> under <paramref name="policy"/> with
+    /// The per-instruction check: generates <paramref name="program"/> under <paramref name="policy"/> with
     /// instruction probes, then runs each execution twice. The interpreted run records an
     /// <see cref="InstructionTrace"/>; the generated run compares every probe with it through an
-    /// <see cref="InstructionLockstepObserver"/>. Both runs check the scenario's oracle, and the final
-    /// states go through the differential gate. Returns the first lockstep difference of each
-    /// execution, or null, how many instructions were compared and how far the comparison reached.
+    /// <see cref="InstructionStateComparer"/>. Both runs check the scenario's oracle, and the final
+    /// states go through the differential gate. Returns the first difference of each
+    /// execution, or null, with how many instructions each run reached and whether each stopped at a
+    /// hardware interrupt.
     /// </summary>
-    public static IReadOnlyList<LockstepResult> RunLockstep(
+    public static IReadOnlyList<InstructionComparisonResult> RunInstructionComparison(
         CfgPartitionedProgram program, AsmRunSettings discoverySettings,
         IReadOnlyList<AsmScenario> executions, GenerationPolicy policy) {
         GeneratedCSharpProgram generated = new CfgCSharpGenerator(new GeneratorOptions {
@@ -340,7 +347,7 @@ internal sealed class GeneratedCodeMachineTestRunner {
         string goldenKey = GoldenKey(discoverySettings with { GenerationPolicy = policy });
         WriteGeneratedSource(goldenKey + ".probes", generated);
         List<string> printedAddresses = [.. generated.Manifest.AddressMap.Select(entry => entry.Address)];
-        List<LockstepResult> results = [];
+        List<InstructionComparisonResult> results = [];
         foreach (AsmScenario execution in executions) {
             FinalStateComparison comparison = FinalStateComparison.Of(execution);
             InstructionTrace trace = new(printedAddresses, comparison.UncomparedRamRanges);
@@ -354,16 +361,17 @@ internal sealed class GeneratedCodeMachineTestRunner {
                 runKey = scope.RunKey;
                 variant = scope.Fixture.Settings.VariantName;
             }
-            InstructionLockstepObserver observer = new(trace, comparison.UncomparedRamRanges);
-            using (AsmRunScope scope = WithMachineSetup(execution, observer.Install).Prepare(runKey)) {
+            InstructionStateComparer comparer = new(trace, comparison.UncomparedRamRanges);
+            using (AsmRunScope scope = WithMachineSetup(execution, comparer.Install).Prepare(runKey)) {
                 using AsmFixtureRun run = AsmFixtureRunner.RunWithOverride(scope, compiled.Supplier);
-                observer.Finish();
+                comparer.Finish();
                 GeneratedCodeDifferentialReport.Check(goldenKey, policy, interpreted,
                     AsmFinalState.Capture(run, scope.Fixture.Settings),
                     new HashSet<SegmentedAddress>(generated.FramelessServiceCallSites),
                     generated.StackSpaceCallSites, generated.DroppedStackSlotSites, comparison);
             }
-            results.Add(new LockstepResult(variant, observer.Failure, observer.Compared, observer.Coverage));
+            results.Add(new InstructionComparisonResult(variant, comparer.Failure, comparer.Compared,
+                comparer.Recorded, comparer.InterpreterInterrupted, comparer.GeneratedInterrupted));
         }
         return results;
     }

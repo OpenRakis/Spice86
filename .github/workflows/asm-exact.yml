@@ -1,4 +1,4 @@
-name: AsmExact lockstep
+name: AsmExact per-instruction check
 
 # Generates every catalogue case at the AsmExact level and checks it against the interpreter
 # before every instruction (SPICE86_ASM_EXACT=1). The plain test workflow leaves this step out.
@@ -30,7 +30,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  lockstep:
+  per-instruction-check:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -46,7 +46,7 @@ jobs:
       - name: Build
         run: dotnet build src/Spice86.sln -c Release
 
-      - name: Catalogue with the AsmExact lockstep
+      - name: Catalogue with the AsmExact per-instruction check
         env:
           SPICE86_ASM_EXACT: '1'
         run: dotnet test --project tests/Spice86.Tests -c Release --no-build -- --filter-class '*AsmScenarioTest*'

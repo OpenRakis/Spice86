@@ -6,12 +6,12 @@ using Spice86.Core.Emulator.VM;
 using Spice86.Shared.Emulator.Memory;
 
 /// <summary>
-/// The generated side of the lockstep: at each instruction probe, compares the machine with the next
+/// The generated side of the per-instruction check: at each instruction probe, compares the machine with the next
 /// snapshot of the interpreted <see cref="InstructionTrace"/>, and the net memory writes made since
 /// the previous probe with the interpreted ones at the same index. The first difference is kept in <see cref="Failure"/>; comparing stops there, and at the
 /// first hardware interrupt delivery of either run.
 /// </summary>
-internal sealed class InstructionLockstepObserver : IInstructionProbeObserver {
+internal sealed class InstructionStateComparer : IInstructionProbeObserver {
     private readonly InstructionTrace _trace;
     private readonly NetMemoryWrites _netWrites;
     private Machine? _machine;
@@ -22,7 +22,7 @@ internal sealed class InstructionLockstepObserver : IInstructionProbeObserver {
     /// <summary>Creates an observer comparing against <paramref name="trace"/>.</summary>
     /// <param name="trace">The interpreted trace of the same scenario variant.</param>
     /// <param name="uncomparedRam">RAM ranges the scenario leaves out of every comparison.</param>
-    public InstructionLockstepObserver(InstructionTrace trace,
+    public InstructionStateComparer(InstructionTrace trace,
         IReadOnlyList<(uint Address, int Length, string Reason)> uncomparedRam) {
         _trace = trace;
         _netWrites = new NetMemoryWrites(uncomparedRam);
@@ -34,8 +34,14 @@ internal sealed class InstructionLockstepObserver : IInstructionProbeObserver {
     /// <summary>How many probes were compared.</summary>
     public int Compared => _index;
 
-    /// <summary>How far the comparison reached, set by <see cref="Finish"/>.</summary>
-    public LockstepCoverage Coverage { get; private set; }
+    /// <summary>How many instructions the interpreted run recorded.</summary>
+    public int Recorded => _trace.Snapshots.Count;
+
+    /// <summary>Whether the interpreted run stopped recording at a hardware interrupt.</summary>
+    public bool InterpreterInterrupted => _trace.EndedByHardwareInterrupt;
+
+    /// <summary>Whether the generated run stopped comparing at a hardware interrupt.</summary>
+    public bool GeneratedInterrupted => _deliveredInterrupt;
 
     /// <summary>Starts observing the generated code of <paramref name="machine"/>.</summary>
     public void Install(Machine machine) {
@@ -58,12 +64,8 @@ internal sealed class InstructionLockstepObserver : IInstructionProbeObserver {
             machine.CfgCpu.InterruptGate.InterruptDelivered -= OnDelivered;
             _machine = null;
         }
-        int recorded = _trace.Snapshots.Count;
-        bool bothInterrupted = _deliveredInterrupt && _trace.EndedByHardwareInterrupt;
-        bool comparedNothing = _index == 0 && (recorded == 0 || bothInterrupted);
-        LockstepCoverage reached = bothInterrupted ? LockstepCoverage.InterruptTruncated : LockstepCoverage.Full;
-        Coverage = comparedNothing ? LockstepCoverage.NoObservation : reached;
-        if (Failure is not null || _index == recorded || bothInterrupted) {
+        int recorded = Recorded;
+        if (Failure is not null || _index == recorded || (_deliveredInterrupt && _trace.EndedByHardwareInterrupt)) {
             return;
         }
         Failure = _deliveredInterrupt

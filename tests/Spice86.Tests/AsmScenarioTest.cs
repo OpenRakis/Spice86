@@ -10,7 +10,7 @@ using Xunit;
 /// discovery run records the program, its C# is generated, compiled with the metrics gate, and every
 /// variant executes with the compiled override against its own oracle, ending with the
 /// generated-source golden. With <c>SPICE86_ASM_EXACT=1</c> each case then also runs the AsmExact
-/// lockstep check on the program its discovery recorded. The cases come from
+/// per-instruction check on the program its discovery recorded. The cases come from
 /// <see cref="GeneratedScenarioCatalog"/> and run in parallel under the assembly-wide parallel mode.
 /// </summary>
 public sealed class AsmScenarioTest {

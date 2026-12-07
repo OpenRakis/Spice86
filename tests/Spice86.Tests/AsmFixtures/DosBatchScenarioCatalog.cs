@@ -2307,7 +2307,7 @@ internal static class DosBatchScenarioCatalog {
     }
 
     /// <summary>A <see cref="Scenario"/> whose script runs only shell built-ins, so the AsmExact
-    /// lockstep compares no instruction.</summary>
+    /// per-instruction check compares no instruction.</summary>
     private static AsmScenario ShellOnlyScenario(string identity, Func<DosProgramRun, AsmFixture> build) {
         return Scenario(identity, build).WithNoGuestInstructions();
     }

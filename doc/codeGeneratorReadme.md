@@ -216,7 +216,7 @@ doc: the condition and what goes wrong without it.
 - **Interpreted-vs-generated differential**: the generated program is compiled and run against the
   same oracle, and its final machine state is compared with the interpreted run's. A difference in
   a byte either run could have written fails the gate.
-- **AsmExact lockstep**: with `SPICE86_ASM_EXACT=1`, each `AsmScenarioTest.CatalogueCase` also
+- **AsmExact per-instruction check**: with `SPICE86_ASM_EXACT=1`, each `AsmScenarioTest.CatalogueCase` also
   generates the program its discovery recorded at the `Exact` level with instruction probes. The
   `asm-exact.yml` workflow runs it on pull requests that touch the generator, the CPU or the
   fixtures, and on every push to master. The interpreted run records the registers and flags
@@ -227,14 +227,14 @@ doc: the condition and what goes wrong without it.
   failure lists the differing addresses with both values. Writes that skip the breakpoint (a device
   writing RAM directly) are left to the final-state comparison. Both stop comparing at their first hardware interrupt, which
   generated code takes at an event check. The generated run must compare every instruction the
-  interpreted run recorded unless both took an interrupt. An execution that compared no instruction
-  (the interpreted run recorded none, or both runs took an interrupt before the first one) fails,
-  unless its scenario is marked with `WithNoGuestInstructions` (a batch script of shell built-ins),
-  and a marked one must end that way.
+  interpreted run recorded unless both took an interrupt; a failure message then says how far the
+  comparison got (`compared N of M`). An execution that compared no instruction fails, unless its
+  scenario is marked with `WithNoGuestInstructions` (a batch script of shell built-ins), and a
+  marked one must compare none while the interpreted run recorded none.
   The final-state gate at this level also compares the final registers and flags (not IP) and
   fails on any site that skips stack writes. Cases under `AbandonedStackSlotsUnobserved` are
   skipped, and timing-dependent executions and three cases that read a time-dependent device status
-  are not held to the lockstep. `InstructionLockstepTest` runs the same check on default output: a
+  are not held to the per-instruction comparison. `PerInstructionComparisonTest` runs the same check on default output: a
   fixture without rewrites passes, and each rewrite family fails at the first instruction it
   changes.
 - **Check lines**: scenarios carry `Contains`/`DoesNotContain` assertions on the program-only
