@@ -101,14 +101,14 @@ internal static class ServiceContractHarness {
         new(CpuValues.Cs, "CS", s => s.CS, (s, v) => s.CS = (ushort)v)
     ];
 
-    private static readonly (CpuValues Bit, string Name, ushort Mask, Action<State, bool> Set)[] FlagFields = [
-        (CpuValues.Carry, "CF", Flags.Carry, (s, v) => s.CarryFlag = v),
-        (CpuValues.Parity, "PF", Flags.Parity, (s, v) => s.ParityFlag = v),
-        (CpuValues.Auxiliary, "AF", Flags.Auxiliary, (s, v) => s.AuxiliaryFlag = v),
-        (CpuValues.Zero, "ZF", Flags.Zero, (s, v) => s.ZeroFlag = v),
-        (CpuValues.Sign, "SF", Flags.Sign, (s, v) => s.SignFlag = v),
-        (CpuValues.Overflow, "OF", Flags.Overflow, (s, v) => s.OverflowFlag = v),
-        (CpuValues.Direction, "DF", Flags.Direction, (s, v) => s.DirectionFlag = v)
+    private static readonly (CpuValues Bit, ushort Mask, Action<State, bool> Set)[] FlagFields = [
+        (CpuValues.Carry, Flags.Carry, (s, v) => s.CarryFlag = v),
+        (CpuValues.Parity, Flags.Parity, (s, v) => s.ParityFlag = v),
+        (CpuValues.Auxiliary, Flags.Auxiliary, (s, v) => s.AuxiliaryFlag = v),
+        (CpuValues.Zero, Flags.Zero, (s, v) => s.ZeroFlag = v),
+        (CpuValues.Sign, Flags.Sign, (s, v) => s.SignFlag = v),
+        (CpuValues.Overflow, Flags.Overflow, (s, v) => s.OverflowFlag = v),
+        (CpuValues.Direction, Flags.Direction, (s, v) => s.DirectionFlag = v)
     ];
 
     private sealed record RunResult(InterruptServiceEntry Entry,
@@ -236,7 +236,7 @@ internal static class ServiceContractHarness {
 
     private static ushort FrameFlagsOf(CpuValues flags) {
         ushort mask = 0;
-        foreach ((CpuValues bit, _, ushort flagMask, _) in FlagFields) {
+        foreach ((CpuValues bit, ushort flagMask, _) in FlagFields) {
             if (flags.HasFlag(bit)) {
                 mask |= flagMask;
             }
@@ -479,7 +479,7 @@ internal static class ServiceContractHarness {
         state.ES = (ushort)random.Next(0x10000);
         state.FS = (ushort)random.Next(0x10000);
         state.GS = (ushort)random.Next(0x10000);
-        foreach ((_, _, _, Action<State, bool> set) in FlagFields) {
+        foreach ((_, _, Action<State, bool> set) in FlagFields) {
             set(state, random.Next(2) == 0);
         }
     }
@@ -489,7 +489,7 @@ internal static class ServiceContractHarness {
         foreach (RegisterField field in Fields.Where(field => contract.Registers.Reads.HasFlag(field.Bit))) {
             field.Set(state, 0);
         }
-        foreach ((CpuValues bit, _, _, Action<State, bool> set) in FlagFields) {
+        foreach ((CpuValues bit, _, Action<State, bool> set) in FlagFields) {
             if (contract.Registers.Reads.HasFlag(bit)) {
                 set(state, false);
             }
@@ -697,7 +697,7 @@ internal static class ServiceContractHarness {
         if (found) {
             return value;
         }
-        foreach ((CpuValues bit, _, ushort flagMask, _) in FlagFields) {
+        foreach ((CpuValues bit, ushort flagMask, _) in FlagFields) {
             if (mask.HasFlag(bit)) {
                 return (uint)((state.Flags.FlagRegister16 & flagMask) != 0 ? 1 : 0);
             }
@@ -738,7 +738,7 @@ internal static class ServiceContractHarness {
         if (found) {
             return;
         }
-        foreach ((CpuValues bit, _, _, Action<State, bool> set) in FlagFields) {
+        foreach ((CpuValues bit, _, Action<State, bool> set) in FlagFields) {
             if (mask.HasFlag(bit)) {
                 set(state, Convert.ToBoolean(value));
                 return;
@@ -758,7 +758,7 @@ internal static class ServiceContractHarness {
             }
             field.Set(state, word);
         }
-        foreach ((_, _, _, Action<State, bool> set) in FlagFields) {
+        foreach ((_, _, Action<State, bool> set) in FlagFields) {
             set(state, flagValue);
         }
     }

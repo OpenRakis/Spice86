@@ -77,6 +77,23 @@ public class Flags {
     /// </summary>
     public const ushort Overflow = 0b00001000_00000000; //11
 
+    /// <summary>The mask and the short name (<c>CF</c>, <c>PF</c>, ...) of each named flag, in bit order.</summary>
+    public static readonly IReadOnlyList<(ushort Mask, string Name)> Named = [
+        (Carry, "CF"), (Parity, "PF"), (Auxiliary, "AF"), (Zero, "ZF"), (Sign, "SF"),
+        (Trap, "TF"), (Interrupt, "IF"), (Direction, "DF"), (Overflow, "OF")
+    ];
+
+    /// <summary>The short name of the named flag <paramref name="mask"/>.</summary>
+    /// <exception cref="InvalidOperationException"><paramref name="mask"/> is not one named flag.</exception>
+    public static string NameOf(ushort mask) {
+        foreach ((ushort named, string name) in Named) {
+            if (named == mask) {
+                return name;
+            }
+        }
+        throw new InvalidOperationException($"Unknown flag mask: 0x{mask:X4}");
+    }
+
     /// <summary>
     /// rflag mask to OR with flags, useful to compare with values emulated by DOSBox.
     /// </summary>
