@@ -1,11 +1,13 @@
 ; compile it with fasm
-; Far jumps into F100h, an alias of the same image (F100:0000 = file offset 1000h). The segment-B
-; code is reached only through far jumps, so it stays in the generated method of its F000 caller and
-; every such transfer must set CS. The last section far-calls seg_d first, so seg_d is the entry of its
-; own method, and then far-jumps to it: the jump into that other method must set CS too. DS = SS = 2000h. In each section a word is written with a CS:
-; override, read back with a CS: override, and read again through ES loaded with F100h: the CS-to-CS
-; read-back gives the written value even when CS is wrong, while the ES read shows where the write
-; really went. The scratch words sit in padding so a write with CS = F000 lands in unused bytes.
+; Far jumps into F100h, an alias of the same image (F100:0000 = file offset 1000h). seg_a, seg_b and
+; seg_c are reached only through far jumps, so they stay in the generated method of their F000 caller
+; and every such transfer must set CS. The last section far-calls seg_d first, so seg_d is the entry
+; of its own method, and then far-jumps to it: the jump into that other method must set CS too.
+; DS = SS = 2000h. In the seg_a and seg_b sections a word is written with a CS: override, read back
+; with a CS: override, and read again through ES loaded with F100h: the CS-to-CS read-back gives the
+; written value even when CS is wrong, while the ES read shows where the write really went. The
+; scratch words sit in padding so a write with CS = F000 lands in unused bytes. Every section also
+; stores CS itself.
 use16
 start:
     mov ax, 2000h
@@ -43,7 +45,7 @@ jump_ptr:
 
 rb 1000h-$
 
-; segment B, reached only through the far jumps above
+; segment B, reached through the far jumps above (and seg_d also through a far call)
 seg_a:
     mov word [cs:8000h], 0AAAAh
     mov ax, [cs:8000h]
