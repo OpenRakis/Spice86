@@ -64,6 +64,29 @@ public class GeneratedCodeSelectionTest {
     }
 
     [Fact]
+    public void AsmExactSelectsTheExactLevelWithoutDeviceOperations() {
+        // Act
+        GeneratorOptions options = GeneratedCodeSelection.Resolve("AsmExact,InstructionProbes").ToOptions();
+
+        // Assert
+        options.Policy.Fidelity.Should().Be(AsmFidelity.Exact);
+        options.DeviceOperations.Should().BeFalse();
+        options.InstructionProbes.Should().BeTrue();
+        GeneratedCodeSelection.Resolve(null).ToOptions().Policy.Fidelity.Should().Be(AsmFidelity.Optimized);
+    }
+
+    [Theory]
+    [InlineData("AsmExact,+DeviceOperations", "DeviceOperations")]
+    [InlineData("AsmExact,AssumeAbandonedStackSlotsUnobserved", "AssumeAbandonedStackSlotsUnobserved")]
+    public void AsmExactRefusesWhatSkipsMachineWrites(string list, string conflicting) {
+        // Act
+        Action act = () => GeneratedCodeSelection.Resolve(list);
+
+        // Assert
+        act.Should().Throw<FormatException>().WithMessage($"AsmExact cannot be combined with {conflicting}*");
+    }
+
+    [Fact]
     public void PlusSignEnablesExplicitly() {
         GeneratedCodeSelection.Resolved resolved = GeneratedCodeSelection.Resolve("+BranchProbes");
         resolved.BranchProbes.Should().BeTrue();

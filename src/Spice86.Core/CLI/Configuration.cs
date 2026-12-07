@@ -36,12 +36,15 @@ public sealed class Configuration : CommandSettings {
     /// <summary>Comma list selecting what generated overrides contain: entries applied left to
     /// right, <c>+name</c> enables and <c>-name</c> disables (no sign enables). The valid names are
     /// the rows of <see cref="Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.GeneratedCodeSelection"/>:
-    /// AsmComments, CheckBuild (a preset for the service-call notifications, branch probes and
-    /// split port accesses of a check build; later entries may override it), BranchProbes,
-    /// ServiceCallNotifications, DeviceOperations, AssumeUnknownMemoryIsRam,
-    /// AssumeAccessesStayInSegment, AssumeAbandonedStackSlotsUnobserved and
-    /// AssumeSavedSlotsWrittenOnlyByPops. An unknown name fails parsing and lists them. Every dump
-    /// writes <c>manifest.json</c> next to the sources, whatever the selection.</summary>
+    /// AsmComments, AsmExact (code whose machine state equals the ASM state after every
+    /// instruction; turns DeviceOperations off and refuses it and AssumeAbandonedStackSlotsUnobserved),
+    /// InstructionProbes (each instruction reports its address before it runs), CheckBuild (a
+    /// preset for the service-call notifications, branch probes and split port accesses of a check
+    /// build; later entries may override it), BranchProbes, ServiceCallNotifications,
+    /// DeviceOperations, AssumeUnknownMemoryIsRam, AssumeAccessesStayInSegment,
+    /// AssumeAbandonedStackSlotsUnobserved and AssumeSavedSlotsWrittenOnlyByPops. An unknown name
+    /// fails parsing and lists them. Every dump writes <c>manifest.json</c> next to the sources,
+    /// whatever the selection.</summary>
     [CommandOption("--GeneratedCode <LIST>")]
     public string? GeneratedCode { get; init; }
 

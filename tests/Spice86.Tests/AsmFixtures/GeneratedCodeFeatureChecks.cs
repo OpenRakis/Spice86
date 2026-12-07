@@ -59,6 +59,43 @@ internal static class GeneratedCodeFeatureChecks {
         new(Contains, "result = NearCall32(biosSegment, 0x0019, () => unknown_F000_0029_F0029());")
     ];
 
+    /// <summary>AsmExact keeps the overwritten store: both writes print.</summary>
+    public static readonly GeneratedCodeCheck[] IdiomDeadStoreAsmExact = [
+        new(Contains, "Word0020 = 0x1111;"),
+        new(Contains, "Word0020 = 0x2222;")
+    ];
+
+    /// <summary>AsmExact prints no typed signature: the call passes registers through the machine.</summary>
+    public static readonly GeneratedCodeCheck[] IdiomTypedSignatureAsmExact = [
+        new(DoesNotContain, "(byte result, byte result2)"),
+        new(DoesNotContain, "unknown_F000_0013_F0013(5)")
+    ];
+
+    /// <summary>AsmExact keeps the push / pop pair as stack writes.</summary>
+    public static readonly GeneratedCodeCheck[] IdiomStackSaveRestoreAsmExact = [
+        new(DoesNotContain, "Stack.Release("),
+        new(Contains, "Stack.Push16(")
+    ];
+
+    /// <summary>AsmExact pushes stack arguments as instructions and returns results in registers.</summary>
+    public static readonly GeneratedCodeCheck[] IdiomCallSitesAsmExact = [
+        new(DoesNotContain, "CallWithStackArguments("),
+        new(DoesNotContain, "result = NearCall32(")
+    ];
+
+    /// <summary>AsmExact keeps one guard per speculative instruction: no guard merge runs.</summary>
+    public static readonly GeneratedCodeCheck[] SpeculativeRunAsmExact = [
+        new(Contains, "VerifySpeculativeEntryOrFail("),
+        new(DoesNotContain, "VerifySpeculativeRunOrFail(")
+    ];
+
+    /// <summary>AsmExact prints an indexed access through its registers: no value range proof names
+    /// it as a table element.</summary>
+    public static readonly GeneratedCodeCheck[] DataTablesAsmExact = [
+        new(Contains, "AL = UInt8[DS, BX + 0x60];"),
+        new(DoesNotContain, "DsTables")
+    ];
+
     public static readonly GeneratedCodeCheck[] IdiomContracts = [
         new(Contains, "/// <summary>Inputs: none. Outputs: AL. Changes: AL, flags, DF.</summary>"),
         new(Contains, "InterruptCall(biosSegment, 0x001D, 0x80,")

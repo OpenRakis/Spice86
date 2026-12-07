@@ -406,7 +406,7 @@ internal static class DosBatchScenarioCatalog {
     /// current directory, so the shadow batch file never runs.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario ImgMountInternalCommandPrecedence() {
-        return Scenario("batch_imgmount_internal_precedence", run => run
+        return ShellOnlyScenario("batch_imgmount_internal_precedence", run => run
             .Binary("DISK.IMG", new Fat12ImageBuilder().Build())
             .Text("IMGMOUNT.BAT", "echo SHADOW > C:\\SHADOW.TXT\r\n")
             .StartBatch(
@@ -436,7 +436,7 @@ internal static class DosBatchScenarioCatalog {
     /// against the memory drive contents and not against the original C: drive.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario DriveChangeToZUsesMemoryDrive() {
-        return Scenario("batch_drive_change_z_memory_drive", run => run
+        return ShellOnlyScenario("batch_drive_change_z_memory_drive", run => run
             .StartBatch(
                 "Z:\r\n" +
                 "TYPE AUTOEXEC.BAT > C:\\RESULT.TXT\r\n",
@@ -509,7 +509,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>ECHO keeps the leading spaces of its text when it redirects into a file.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario EchoPreservesLeadingSpaces() {
-        return Scenario("batch_echo_leading_spaces", run => run
+        return ShellOnlyScenario("batch_echo_leading_spaces", run => run
             .StartBatch("ECHO            ALPHA WAVES > OUT.TXT\r\n",
                 _ => run.TextFile("OUT.TXT").Should().StartWith("           ALPHA WAVES")));
     }
@@ -628,7 +628,7 @@ internal static class DosBatchScenarioCatalog {
     /// <param name="expectedOutput">Expected content of OUT.TXT.</param>
     /// <returns>The scenario.</returns>
     private static AsmScenario EchoSpacing(string identity, string batchLine, string expectedOutput) {
-        return Scenario(identity, run => run
+        return ShellOnlyScenario(identity, run => run
             .StartBatch(batchLine + "\r\n",
                 _ => run.TextFile("OUT.TXT").Should().Be(expectedOutput)));
     }
@@ -659,7 +659,7 @@ internal static class DosBatchScenarioCatalog {
     /// emulation loop must not parse or execute anything at the root COMMAND.COM program area.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario InternalCommandsOnlyParseNoInstruction() {
-        return Scenario("batch_internal_commands_only_parse_no_instruction", run => run
+        return ShellOnlyScenario("batch_internal_commands_only_parse_no_instruction", run => run
             .StartBatch("VER > OUT.TXT\r\n",
                 _ => run.TextFile("OUT.TXT").Should().NotBeEmpty(
                     "VER wrote its output through the redirection"))
@@ -724,7 +724,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>ECHO redirects its text, including the trailing space before the operator, into a file.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario EchoWritesToRedirectedFile() {
-        return Scenario("batch_echo_redirect", run => run
+        return ShellOnlyScenario("batch_echo_redirect", run => run
             .StartBatch("ECHO HELLO > OUT.TXT\r\n",
                 _ => run.TextFile("OUT.TXT").Should().Be("HELLO \r\n")));
     }
@@ -732,7 +732,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>A line with an invalid redirection operator executes nothing and creates no file.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario InvalidRedirectionDoesNotExecuteCommand() {
-        return Scenario("batch_invalid_redirect_no_file", run => run
+        return ShellOnlyScenario("batch_invalid_redirect_no_file", run => run
             .StartBatch("ECHO BAD > > OUT.TXT\r\n", result => {
                 run.HostFileExists("OUT.TXT").Should().BeFalse();
                 AssertNoScreenRowStartsWith(result, "BAD");
@@ -744,7 +744,7 @@ internal static class DosBatchScenarioCatalog {
     /// <param name="batchLine">The invalid line of the batch file.</param>
     /// <returns>The scenario.</returns>
     private static AsmScenario InvalidRedirectionCreatesNoOutput(string identity, string batchLine) {
-        return Scenario(identity, run => run
+        return ShellOnlyScenario(identity, run => run
             .StartBatch(batchLine + "\r\n", result => {
                 run.HostFileExists("OUT.TXT").Should().BeFalse();
                 AssertNoScreenRowStartsWith(result, "BAD");
@@ -766,7 +766,7 @@ internal static class DosBatchScenarioCatalog {
     /// <returns>The scenario.</returns>
     private static AsmScenario MultipleOutputRedirectionsLastOneWins(string identity, string batchLine,
         string expectedOutput) {
-        return Scenario(identity, run => run
+        return ShellOnlyScenario(identity, run => run
             .StartBatch(batchLine + "\r\n", _ => {
                 run.TextFile("OUT2.TXT").Should().Be(expectedOutput);
                 run.HostFileExists("OUT1.TXT").Should().BeFalse();
@@ -802,7 +802,7 @@ internal static class DosBatchScenarioCatalog {
     /// <param name="batchLine">The invalid line of the batch file.</param>
     /// <returns>The scenario.</returns>
     private static AsmScenario InvalidRedirectionLaunchesNoCommand(string identity, string batchLine) {
-        return Scenario(identity, run => run
+        return ShellOnlyScenario(identity, run => run
             .ResourceCopy(ProgramDirectory, "video_writer_z_0.com", "WRITE.COM")
             .Text("IN.TXT", "I")
             .StartBatch(batchLine + "\r\n", result => {
@@ -814,7 +814,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>ECHO with no argument reports its state.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario EchoOffSetsStatusOutput() {
-        return Scenario("batch_echo_off_status", run => run
+        return ShellOnlyScenario("batch_echo_off_status", run => run
             .StartBatch("ECHO OFF\r\nECHO > STATUS.TXT\r\n",
                 _ => run.TextFile("STATUS.TXT").Should().Be("ECHO is off.\r\n")));
     }
@@ -822,7 +822,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>ECHO ON after ECHO OFF restores the state report.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario EchoOnAfterOffRestoresStatusOutput() {
-        return Scenario("batch_echo_on_status", run => run
+        return ShellOnlyScenario("batch_echo_on_status", run => run
             .StartBatch("ECHO OFF\r\nECHO ON\r\nECHO > STATUS.TXT\r\n",
                 _ => run.TextFile("STATUS.TXT").Should().Be("ECHO is on.\r\n")));
     }
@@ -831,7 +831,7 @@ internal static class DosBatchScenarioCatalog {
     /// its output are on screen.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario EchoOnByDefaultEchoesEachLine() {
-        return Scenario("batch_echo_on_default_echoes_lines", run => run
+        return ShellOnlyScenario("batch_echo_on_default_echoes_lines", run => run
             .StartBatch("ECHO HELLO\r\n", result => {
                 ScreenText(result).Should().Contain("ECHO HELLO",
                     "the ECHO command line itself must be echoed before execution when ECHO is ON");
@@ -844,7 +844,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>A line prefixed with @ is not echoed even when ECHO is ON, but still executes.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario AtPrefixSuppressesEchoForSingleLine() {
-        return Scenario("batch_at_prefix_suppresses_echo", run => run
+        return ShellOnlyScenario("batch_at_prefix_suppresses_echo", run => run
             .StartBatch("@ECHO HELLO\r\n", result => {
                 ScreenText(result).Should().NotContain("ECHO HELLO", "lines prefixed with @ must not be echoed");
                 ScreenText(result).Should().Contain("HELLO", "the ECHO command output must still be displayed");
@@ -854,7 +854,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>After @ECHO OFF no later line is echoed until ECHO ON.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario EchoOffSuppressesSubsequentLineEchoes() {
-        return Scenario("batch_echo_off_suppresses_lines", run => run
+        return ShellOnlyScenario("batch_echo_off_suppresses_lines", run => run
             .StartBatch("@ECHO OFF\r\nECHO HELLO\r\n", result => {
                 ScreenText(result).Should().NotContain("ECHO HELLO",
                     "command lines must not be echoed while ECHO is OFF");
@@ -868,7 +868,7 @@ internal static class DosBatchScenarioCatalog {
     /// <param name="expectedOutput">Expected content of OUT.TXT.</param>
     /// <returns>The scenario.</returns>
     private static AsmScenario EchoDotSeparator(string identity, string batchLine, string expectedOutput) {
-        return Scenario(identity, run => run
+        return ShellOnlyScenario(identity, run => run
             .StartBatch(batchLine + "\r\n",
                 _ => run.TextFile("OUT.TXT").Should().Be(expectedOutput)));
     }
@@ -887,7 +887,7 @@ internal static class DosBatchScenarioCatalog {
     /// <param name="batchLine">The malformed FOR line of the batch file.</param>
     /// <returns>The scenario.</returns>
     private static AsmScenario ForMalformedSyntaxSkips(string identity, string batchLine) {
-        return Scenario(identity, run => run
+        return ShellOnlyScenario(identity, run => run
             .ResourceCopy(ProgramDirectory, "video_writer_z_0.com", "WRITE.COM")
             .StartBatch(batchLine + "\r\n",
                 result => Cell(result, 0).Should().NotBe('Z')));
@@ -896,7 +896,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>SET without arguments enumerates the DOS environment into the redirected file.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario SetWithoutArgumentsEnumeratesEnvironment() {
-        return Scenario("batch_set_enumerates_environment", run => run
+        return ShellOnlyScenario("batch_set_enumerates_environment", run => run
             .StartBatch("SET MYVAR=MYVALUE\r\nSET > VARS.TXT\r\n",
                 _ => run.TextFile("VARS.TXT").Should().Contain("MYVAR=MYVALUE")));
     }
@@ -998,7 +998,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>FOR over a wildcard with TYPE and append redirection concatenates the matching files.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario ForWithWildcardTypeRedirect() {
-        return Scenario("batch_for_wildcard_type_redirect", run => run
+        return ShellOnlyScenario("batch_for_wildcard_type_redirect", run => run
             .Text("A.TXT", "aaa")
             .Text("B.TXT", "bbb")
             .Text("C.DAT", "ccc")
@@ -1034,7 +1034,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>FOR over a wildcard without matches runs nothing.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario ForWildcardWithoutMatchesSkips() {
-        return Scenario("batch_for_wildcard_nomatch_skips", run => run
+        return ShellOnlyScenario("batch_for_wildcard_nomatch_skips", run => run
             .ResourceCopy(ProgramDirectory, "video_writer_z_0.com", "WRITE.COM")
             .StartBatch("FOR %%I IN (*.DAT) DO CALL WRITE.COM\r\n",
                 result => Cell(result, 0).Should().NotBe('Z')));
@@ -1058,7 +1058,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>A variable set in the outer batch expands inside a CALLed batch file.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario VariableExpansionAcrossBatchCalls() {
-        return Scenario("batch_variable_expansion_across_calls", run => run
+        return ShellOnlyScenario("batch_variable_expansion_across_calls", run => run
             .Text("CHILD.BAT", "ECHO %SHAREDVAR% > OUTPUT.TXT\r\n")
             .StartBatch("SET SHAREDVAR=SHARED_VALUE\r\nCALL CHILD.BAT\r\n",
                 _ => run.TextFile("OUTPUT.TXT").Should().Contain("SHARED_VALUE")));
@@ -1214,7 +1214,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>TYPE displays the contents of an existing file into the redirected output.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario TypeDisplaysFileContents() {
-        return Scenario("batch_type_displays_file", run => run
+        return ShellOnlyScenario("batch_type_displays_file", run => run
             .Text("HELLO.TXT", "Hello World")
             .StartBatch("TYPE HELLO.TXT > OUT.TXT\r\n",
                 _ => run.TextFile("OUT.TXT").Should().Be("Hello World")));
@@ -1223,7 +1223,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>TYPE on a missing file reports the error instead of its content.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario TypeMissingFileWritesError() {
-        return Scenario("batch_type_missing_file_error", run => run
+        return ShellOnlyScenario("batch_type_missing_file_error", run => run
             .StartBatch("TYPE NOFILE.TXT > OUT.TXT\r\n",
                 _ => run.TextFile("OUT.TXT").Should().Contain("File not found",
                     "TYPE on a missing file should report the MS-DOS \"File not found\" error")));
@@ -1232,7 +1232,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>CD without arguments prints the current directory.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario CdWithoutArgsPrintsCurrentDirectory() {
-        return Scenario("batch_cd_no_args", run => run
+        return ShellOnlyScenario("batch_cd_no_args", run => run
             .StartBatch("CD > OUT.TXT\r\n",
                 _ => run.TextFile("OUT.TXT").Trim().Should().StartWith("C:\\",
                     "CD with no args should print the current drive and directory")));
@@ -1241,7 +1241,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>CD with a path changes the current directory of the batch.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario CdChangesDirectory() {
-        return Scenario("batch_cd_changes_directory", run => run
+        return ShellOnlyScenario("batch_cd_changes_directory", run => run
             .Folder("SUBDIR")
             .StartBatch("CD SUBDIR\r\nCD > OUT.TXT\r\n",
                 _ => run.TextFile("SUBDIR/OUT.TXT").Trim().Should().Contain("SUBDIR",
@@ -1251,7 +1251,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>CD.. without a space navigates to the parent directory.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario CdDotDotNavigatesToParent() {
-        return Scenario("batch_cd_dotdot_parent", run => run
+        return ShellOnlyScenario("batch_cd_dotdot_parent", run => run
             .Folder("CHILD")
             .StartBatch("CD CHILD\r\nCD..\r\nCD > OUT.TXT\r\n",
                 _ => run.TextFile("OUT.TXT").Trim().Should().NotContain("CHILD",
@@ -1261,7 +1261,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>CD. without a space stays in the current directory.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario CdDotStaysInCurrentDirectory() {
-        return Scenario("batch_cd_dot_stays", run => run
+        return ShellOnlyScenario("batch_cd_dot_stays", run => run
             .Folder("SUB")
             .StartBatch("CD SUB\r\nCD.\r\nCD > OUT.TXT\r\n",
                 _ => run.TextFile("SUB/OUT.TXT").Trim().Should().Contain("SUB",
@@ -1271,7 +1271,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>CD\ without a space navigates to the root directory.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario CdBackslashNavigatesToRoot() {
-        return Scenario("batch_cd_backslash_root", run => run
+        return ShellOnlyScenario("batch_cd_backslash_root", run => run
             .Folder("DEEP")
             .StartBatch("CD DEEP\r\nCD\\\r\nCD > OUT.TXT\r\n",
                 _ => run.TextFile("OUT.TXT").Trim().Should().NotContain("DEEP",
@@ -1303,7 +1303,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>GOTO to a label that does not exist stops the batch file.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario GotoMissingLabelStopsBatch() {
-        return Scenario("batch_goto_missing_label_stops", run => run
+        return ShellOnlyScenario("batch_goto_missing_label_stops", run => run
             .ResourceCopy(ProgramDirectory, "video_writer_n_0.com", "NEVER.COM")
             .StartBatch("GOTO NONEXIST\r\nCALL NEVER.COM\r\n",
                 result => Cell(result, 0).Should().NotBe('N')));
@@ -1312,7 +1312,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>TYPE stops reading at the 0x1A end of file marker.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario TypeStopsAtCtrlZEof() {
-        return Scenario("batch_type_stops_at_ctrl_z", run => run
+        return ShellOnlyScenario("batch_type_stops_at_ctrl_z", run => run
             .Binary("DATA.TXT", new byte[] { 0x41, 0x42, 0x1A, 0x43, 0x44 })
             .StartBatch("TYPE DATA.TXT > OUT.TXT\r\n",
                 _ => run.TextFile("OUT.TXT").Should().Be("AB", "TYPE should stop at 0x1A EOF marker")));
@@ -1331,7 +1331,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>ECHO OFF inside a CALLed batch file does not change the echo state of the outer batch.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario EchoOffInInnerBatchDoesNotAffectOuter() {
-        return Scenario("batch_echo_off_inner_batch", run => run
+        return ShellOnlyScenario("batch_echo_off_inner_batch", run => run
             .Text("INNER.BAT", "@ECHO OFF\r\n")
             .StartBatch("ECHO ON\r\nCALL INNER.BAT\r\nECHO > STATUS.TXT\r\n",
                 _ => run.TextFile("STATUS.TXT").Should().Be("ECHO is on.\r\n")));
@@ -1405,7 +1405,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>The FOR list parser ignores a right parenthesis inside a quoted item.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario ForListParsesQuotedRightParenthesis() {
-        return Scenario("batch_for_quoted_parenthesis", run => run
+        return ShellOnlyScenario("batch_for_quoted_parenthesis", run => run
             .StartBatch("FOR %%I IN (\"A B\" \"C,D\" \"E;F\" \"A)B\") DO ECHO %%I>>OUT.TXT\r\n",
                 _ => {
                     string output = run.TextFile("OUT.TXT");
@@ -1419,7 +1419,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>LH is stripped and the rest of the command line executes normally.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario LhPassesThrough() {
-        return Scenario("batch_lh_passes_through", run => run
+        return ShellOnlyScenario("batch_lh_passes_through", run => run
             .Text("SRC.TXT", "lh content")
             .StartBatch("LH TYPE SRC.TXT > OUT.TXT\r\n",
                 _ => run.TextFile("OUT.TXT").Trim().Should().Be("lh content")));
@@ -1428,7 +1428,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>LOADHIGH is stripped and the rest of the command line executes normally.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario LoadhighPassesThrough() {
-        return Scenario("batch_loadhigh_passes_through", run => run
+        return ShellOnlyScenario("batch_loadhigh_passes_through", run => run
             .Text("SRC.TXT", "loadhigh content")
             .StartBatch("LOADHIGH TYPE SRC.TXT > OUT.TXT\r\n",
                 _ => run.TextFile("OUT.TXT").Trim().Should().Be("loadhigh content")));
@@ -1437,7 +1437,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>MD creates a directory that CD can then enter.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario MdCreatesDirectory() {
-        return Scenario("batch_md_creates_directory", run => run
+        return ShellOnlyScenario("batch_md_creates_directory", run => run
             .StartBatch("MD NEWDIR\r\nCD NEWDIR\r\nCD > OUT.TXT\r\n",
                 _ => run.TextFile("NEWDIR/OUT.TXT").Trim().Should().Contain("NEWDIR",
                     "MD should have created the directory")));
@@ -1446,7 +1446,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>MKDIR creates a directory, as an alias of MD.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario MkdirIsAliasForMd() {
-        return Scenario("batch_mkdir_alias", run => run
+        return ShellOnlyScenario("batch_mkdir_alias", run => run
             .StartBatch("MKDIR SUBDIR\r\nCD SUBDIR\r\nCD > OUT.TXT\r\n",
                 _ => run.TextFile("SUBDIR/OUT.TXT").Trim().Should().Contain("SUBDIR")));
     }
@@ -1454,7 +1454,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>MD on an existing directory reports an error.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario MdOnExistingDirectoryPrintsError() {
-        return Scenario("batch_md_existing_error", run => run
+        return ShellOnlyScenario("batch_md_existing_error", run => run
             .Folder("EXISTING")
             .StartBatch("MD EXISTING > OUT.TXT\r\n",
                 _ => run.TextFile("OUT.TXT").Should().Contain("Unable to create directory",
@@ -1464,7 +1464,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>RD removes an empty directory.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario RdRemovesEmptyDirectory() {
-        return Scenario("batch_rd_removes_directory", run => run
+        return ShellOnlyScenario("batch_rd_removes_directory", run => run
             .Folder("TODEL")
             .StartBatch("RD TODEL\r\n",
                 _ => run.HostDirectoryExists("TODEL").Should().BeFalse("RD should remove the empty directory")));
@@ -1473,7 +1473,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>RMDIR removes an empty directory, as an alias of RD.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario RmdirIsAliasForRd() {
-        return Scenario("batch_rmdir_alias", run => run
+        return ShellOnlyScenario("batch_rmdir_alias", run => run
             .Folder("GONE")
             .StartBatch("RMDIR GONE\r\n",
                 _ => run.HostDirectoryExists("GONE").Should().BeFalse()));
@@ -1482,7 +1482,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>RD on a directory that does not exist reports an error.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario RdOnMissingDirectoryPrintsError() {
-        return Scenario("batch_rd_missing_error", run => run
+        return ShellOnlyScenario("batch_rd_missing_error", run => run
             .StartBatch("RD NOPE > OUT.TXT\r\n",
                 _ => run.TextFile("OUT.TXT").Should().Contain("Invalid path, not directory, or directory not empty",
                     "RD on a non-existent directory should report the MS-DOS \"Invalid path, not directory, or directory not empty\" error")));
@@ -1491,7 +1491,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>DEL removes a single file.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario DelRemovesSingleFile() {
-        return Scenario("batch_del_single_file", run => run
+        return ShellOnlyScenario("batch_del_single_file", run => run
             .Text("KILL.TXT", "doomed")
             .StartBatch("DEL KILL.TXT\r\n",
                 _ => run.HostFileExists("KILL.TXT").Should().BeFalse("DEL should remove the specified file")));
@@ -1500,7 +1500,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>ERASE removes a single file, as an alias of DEL.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario EraseIsAliasForDel() {
-        return Scenario("batch_erase_alias", run => run
+        return ShellOnlyScenario("batch_erase_alias", run => run
             .Text("GONE.TXT", "bye")
             .StartBatch("ERASE GONE.TXT\r\n",
                 _ => run.HostFileExists("GONE.TXT").Should().BeFalse()));
@@ -1509,7 +1509,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>DEL with a wildcard removes every matching file and keeps the others.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario DelWildcardRemovesMatchingFiles() {
-        return Scenario("batch_del_wildcard", run => run
+        return ShellOnlyScenario("batch_del_wildcard", run => run
             .Text("A.TMP", "a")
             .Text("B.TMP", "b")
             .Text("KEEP.TXT", "keep")
@@ -1523,7 +1523,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>DEL on a missing file reports the error.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario DelOnMissingFilePrintsError() {
-        return Scenario("batch_del_missing_error", run => run
+        return ShellOnlyScenario("batch_del_missing_error", run => run
             .StartBatch("DEL NOFILE.TXT > OUT.TXT\r\n",
                 _ => run.TextFile("OUT.TXT").Trim().Should().Contain("File not found",
                     "DEL on a missing file should report the MS-DOS \"File not found\" error")));
@@ -1532,7 +1532,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>DEL with a wildcard removes the matching files and leaves directories alone.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario DelSkipsDirectories() {
-        return Scenario("batch_del_skips_directories", run => run
+        return ShellOnlyScenario("batch_del_skips_directories", run => run
             .Folder("SUBDIR")
             .Text("FILE.TXT", "file")
             .StartBatch("DEL *.TXT\r\n", _ => {
@@ -1544,7 +1544,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>DEL skips read-only files and removes the writable ones.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario DelSkipsReadonlyFiles() {
-        return Scenario("batch_del_skips_readonly", run => {
+        return ShellOnlyScenario("batch_del_skips_readonly", run => {
             run.Text("LOCKED.TXT", "protected");
             File.SetAttributes(run.PathOf("LOCKED.TXT"), FileAttributes.ReadOnly);
             return run
@@ -1559,7 +1559,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>REN renames a single file, keeping its content.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario RenRenamesSingleFile() {
-        return Scenario("batch_ren_single_file", run => run
+        return ShellOnlyScenario("batch_ren_single_file", run => run
             .Text("OLD.TXT", "content")
             .StartBatch("REN OLD.TXT NEW.TXT\r\n", _ => {
                 run.HostFileExists("OLD.TXT").Should().BeFalse();
@@ -1571,7 +1571,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>RENAME renames a single file, as an alias of REN.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario RenameIsAliasForRen() {
-        return Scenario("batch_rename_alias", run => run
+        return ShellOnlyScenario("batch_rename_alias", run => run
             .Text("A.TXT", "data")
             .StartBatch("RENAME A.TXT B.TXT\r\n", _ => {
                 run.HostFileExists("A.TXT").Should().BeFalse();
@@ -1582,7 +1582,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>REN on a source file that does not exist reports an error.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario RenOnMissingFilePrintsError() {
-        return Scenario("batch_ren_missing_error", run => run
+        return ShellOnlyScenario("batch_ren_missing_error", run => run
             .StartBatch("REN NOFILE.TXT NEW.TXT > OUT.TXT\r\n",
                 _ => run.TextFile("OUT.TXT").Should().Contain("File not found",
                     "REN on a missing file should report the MS-DOS \"File not found\" error")));
@@ -1591,7 +1591,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>REN without a target name reports a syntax error.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario RenWithoutTargetPrintsError() {
-        return Scenario("batch_ren_missing_target", run => run
+        return ShellOnlyScenario("batch_ren_missing_target", run => run
             .Text("FILE.TXT", "data")
             .StartBatch("REN FILE.TXT > OUT.TXT\r\n",
                 _ => run.TextFile("OUT.TXT").Should().Contain("Required parameter missing",
@@ -1601,7 +1601,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>REN with wildcard source and target renames every matching file.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario RenWildcardSourceAndTarget() {
-        return Scenario("batch_ren_wildcard", run => run
+        return ShellOnlyScenario("batch_ren_wildcard", run => run
             .Text("A.TXT", "aaa")
             .Text("B.TXT", "bbb")
             .Text("C.DAT", "ccc")
@@ -1617,7 +1617,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>REN with a wildcard that matches nothing does nothing and the batch continues.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario RenWildcardWithoutMatches() {
-        return Scenario("batch_ren_wildcard_no_matches", run => run
+        return ShellOnlyScenario("batch_ren_wildcard_no_matches", run => run
             .Text("DATA.DAT", "data")
             .StartBatch("REN *.TXT *.BAK\r\nECHO DONE > DONE.TXT\r\n", _ => {
                 run.HostFileExists("DONE.TXT").Should().BeTrue("batch should continue");
@@ -1628,7 +1628,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>VOL with a drive argument prints the volume information of that drive.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario VolWithDriveArgument() {
-        return Scenario("batch_vol_drive_argument", run => run
+        return ShellOnlyScenario("batch_vol_drive_argument", run => run
             .StartBatch("VOL C: > VOL.TXT\r\n",
                 _ => run.TextFile("VOL.TXT").ToUpperInvariant().Should().Contain("VOLUME IN DRIVE C IS SPICE86",
                     "VOL C: should print the Spice86 drive label of drive C")));
@@ -1637,7 +1637,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>FOR over a wildcard deletes every matching file and keeps the others.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario ForWildcardExpansionDeletesMatchingFiles() {
-        return Scenario("batch_for_wildcard_del", run => run
+        return ShellOnlyScenario("batch_for_wildcard_del", run => run
             .Text("A.TXT", "aaa")
             .Text("B.TXT", "bbb")
             .Text("C.TXT", "ccc")
@@ -1654,7 +1654,7 @@ internal static class DosBatchScenarioCatalog {
     /// batch continue.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario ForWildcardWithoutTypeMatchesCreatesNoOutput() {
-        return Scenario("batch_for_wildcard_no_matches_type", run => run
+        return ShellOnlyScenario("batch_for_wildcard_no_matches_type", run => run
             .Text("SKIP.DAT", "data")
             .StartBatch("FOR %%I IN (*.TXT) DO TYPE %%I >> OUT.TXT\r\nECHO DONE > DONE.TXT\r\n", _ => {
                 run.TextFile("DONE.TXT").Trim().Should().Be("DONE");
@@ -1665,7 +1665,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>DIR lists the files of the current directory with their names.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario DirListsFiles() {
-        return Scenario("batch_dir_lists_files", run => run
+        return ShellOnlyScenario("batch_dir_lists_files", run => run
             .Text("HELLO.TXT", "Hello World")
             .StartBatch("DIR > OUT.TXT\r\n", _ => {
                 string output = run.TextFile("OUT.TXT").ToUpperInvariant();
@@ -1678,7 +1678,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>DIR /B prints the bare file names, one per line, without duplicating an entry.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario DirBareFormat() {
-        return Scenario("batch_dir_bare_format", run => run
+        return ShellOnlyScenario("batch_dir_bare_format", run => run
             .Text("A.TXT", "a")
             .Text("B.DAT", "b")
             .StartBatch("DIR /B > OUT.TXT\r\n", _ => {
@@ -1695,7 +1695,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>DIR with a file pattern lists only the matching files.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario DirWithPattern() {
-        return Scenario("batch_dir_with_pattern", run => run
+        return ShellOnlyScenario("batch_dir_with_pattern", run => run
             .Text("A.TXT", "a")
             .Text("B.TXT", "b")
             .Text("C.DAT", "c")
@@ -1710,7 +1710,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>COPY copies one file to a new name.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario CopySingleFile() {
-        return Scenario("batch_copy_single_file", run => run
+        return ShellOnlyScenario("batch_copy_single_file", run => run
             .Text("SRC.TXT", "hello copy")
             .StartBatch("COPY SRC.TXT DST.TXT\r\n",
                 _ => run.TextFile("DST.TXT").Should().Be("hello copy")));
@@ -1719,7 +1719,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>COPY with a wildcard copies every matching file into the target directory.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario CopyWildcard() {
-        return Scenario("batch_copy_wildcard", run => run
+        return ShellOnlyScenario("batch_copy_wildcard", run => run
             .Folder("SUB")
             .Text("A.TXT", "aaa")
             .Text("B.TXT", "bbb")
@@ -1735,7 +1735,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>COPY accepts the /Y and /V switches.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario CopySwitchesAreAccepted() {
-        return Scenario("batch_copy_switches", run => run
+        return ShellOnlyScenario("batch_copy_switches", run => run
             .Text("SRC.TXT", "copy switches")
             .StartBatch("COPY /Y /V SRC.TXT DST.TXT\r\n",
                 _ => run.TextFile("DST.TXT").Should().Be("copy switches")));
@@ -1744,7 +1744,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>COPY of a missing source reports an error and creates no destination file.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario CopyOfMissingSource() {
-        return Scenario("batch_copy_missing_source", run => run
+        return ShellOnlyScenario("batch_copy_missing_source", run => run
             .StartBatch("COPY NOSRC.TXT DST.TXT > OUT.TXT\r\n", _ => {
                 run.TextFile("OUT.TXT").Should().Contain("File not found",
                     "COPY of missing file should report the MS-DOS \"File not found\" error");
@@ -1755,7 +1755,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>COPY of one file into a directory places the copy inside it.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario CopySingleFileToDirectory() {
-        return Scenario("batch_copy_to_directory", run => run
+        return ShellOnlyScenario("batch_copy_to_directory", run => run
             .Folder("DEST")
             .Text("SRC.TXT", "hello dir copy")
             .StartBatch("COPY SRC.TXT DEST\r\n", _ => {
@@ -1768,7 +1768,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>DATE /T prints a date string.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario DatePrintsDate() {
-        return Scenario("batch_date_prints", run => run
+        return ShellOnlyScenario("batch_date_prints", run => run
             .StartBatch("DATE /T > OUT.TXT\r\n", _ => {
                 string output = run.TextFile("OUT.TXT").Trim();
                 output.Should().Be("01-01-1980",
@@ -1779,7 +1779,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>DATE with a value changes the date the following DATE /T prints.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario DateSetValueChangesDisplayedDate() {
-        return Scenario("batch_date_set_value", run => run
+        return ShellOnlyScenario("batch_date_set_value", run => run
             .StartBatch("DATE 02-29-2024\r\nDATE /T > OUT.TXT\r\n", _ => {
                 string output = run.TextFile("OUT.TXT").Trim();
                 output.Should().Contain("2024");
@@ -1806,7 +1806,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>DATE with a year before 1980 prints Invalid date and the date does not change.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario DateInvalidYearPrintsInvalidDateAndChangesNothing() {
-        return Scenario("batch_date_invalid_year", run => run
+        return ShellOnlyScenario("batch_date_invalid_year", run => run
             .StartBatch("DATE 01-01-1979 > OUT.TXT\r\nDATE /T > OUT2.TXT\r\n", _ => {
                 run.TextFile("OUT.TXT").Should().Contain("Invalid date",
                     "DOS accepts only the years 1980 to 2099");
@@ -1818,7 +1818,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>DATE /H is not a DOS option: it is rejected like any unknown argument.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario DateSlashHIsRejectedLikeAnUnknownArgument() {
-        return Scenario("batch_date_slash_h_rejected", run => run
+        return ShellOnlyScenario("batch_date_slash_h_rejected", run => run
             .StartBatch("DATE /H > OUT.TXT\r\n",
                 _ => run.TextFile("OUT.TXT").Should().Contain("Invalid date")));
     }
@@ -1826,7 +1826,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>TIME /T prints a time string with hour and minute.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario TimePrintsTime() {
-        return Scenario("batch_time_prints", run => run
+        return ShellOnlyScenario("batch_time_prints", run => run
             .StartBatch("TIME /T > OUT.TXT\r\n", _ => {
                 string output = run.TextFile("OUT.TXT").Trim();
                 output.Should().MatchRegex(@"^00:00:\d\d$",
@@ -1837,7 +1837,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>TIME with a value changes the time the following TIME /T prints.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario TimeSetValueChangesDisplayedTime() {
-        return Scenario("batch_time_set_value", run => run
+        return ShellOnlyScenario("batch_time_set_value", run => run
             .StartBatch("TIME 13:14:15\r\nTIME /T > OUT.TXT\r\n",
                 _ => run.TextFile("OUT.TXT").Trim().Should().Contain("13:14:15")));
     }
@@ -1860,7 +1860,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>TIME with an hour TimeSpan accepts but DOS rejects prints Invalid time.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario TimeInvalidHourPrintsInvalidTime() {
-        return Scenario("batch_time_invalid_hour", run => run
+        return ShellOnlyScenario("batch_time_invalid_hour", run => run
             .StartBatch("TIME 25:00:00 > OUT.TXT\r\n",
                 _ => run.TextFile("OUT.TXT").Should().Contain("Invalid time",
                     "DOS accepts only the hours 0 to 23")));
@@ -1869,7 +1869,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>TIME /H is not a DOS option: it is rejected like any unknown argument.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario TimeSlashHIsRejectedLikeAnUnknownArgument() {
-        return Scenario("batch_time_slash_h_rejected", run => run
+        return ShellOnlyScenario("batch_time_slash_h_rejected", run => run
             .StartBatch("TIME /H > OUT.TXT\r\n",
                 _ => run.TextFile("OUT.TXT").Should().Contain("Invalid time")));
     }
@@ -1877,7 +1877,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>VER prints a version string.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario VerPrintsVersion() {
-        return Scenario("batch_ver_prints", run => run
+        return ShellOnlyScenario("batch_ver_prints", run => run
             .StartBatch("VER > OUT.TXT\r\n",
                 _ => {
                 string version = run.TextFile("OUT.TXT").Trim();
@@ -1890,7 +1890,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>VOL prints the volume label of the current drive.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario VolPrintsVolumeLabel() {
-        return Scenario("batch_vol_prints_label", run => run
+        return ShellOnlyScenario("batch_vol_prints_label", run => run
             .StartBatch("VOL > OUT.TXT\r\n",
                 _ => run.TextFile("OUT.TXT").ToUpperInvariant().Should().Contain("VOLUME IN DRIVE C IS SPICE86",
                     "VOL should print the Spice86 drive label of the current drive")));
@@ -1899,7 +1899,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>VOL on a mounted CD-ROM drive prints the label of the mounted media.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario VolOnMountedCdDrivePrintsMediaLabel() {
-        return Scenario("batch_vol_cdrom_label", run => {
+        return ShellOnlyScenario("batch_vol_cdrom_label", run => {
             string cdRoot = run.PathOf("MYDISC");
             run.Folder("MYDISC");
             return run.StartBatch(
@@ -1917,7 +1917,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>DATE /? prints its usage text.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario DateHelpSwitchPrintsUsage() {
-        return Scenario("batch_date_help", run => run
+        return ShellOnlyScenario("batch_date_help", run => run
             .StartBatch("DATE /? > OUT.TXT\r\n",
                 _ => run.TextFile("OUT.TXT").ToUpperInvariant().Should().Contain("DATE [",
                     "the MS-DOS usage syntax line starts with the command and its bracketed parameters")));
@@ -1926,7 +1926,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>TIME /? prints its usage text.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario TimeHelpSwitchPrintsUsage() {
-        return Scenario("batch_time_help", run => run
+        return ShellOnlyScenario("batch_time_help", run => run
             .StartBatch("TIME /? > OUT.TXT\r\n",
                 _ => run.TextFile("OUT.TXT").ToUpperInvariant().Should().Contain("TIME [",
                     "the MS-DOS usage syntax line starts with the command and its bracketed parameters")));
@@ -1935,7 +1935,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>DIR /B /AD lists the directories only.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario DirAdListsDirectoriesOnly() {
-        return Scenario("batch_dir_ad_directories", run => run
+        return ShellOnlyScenario("batch_dir_ad_directories", run => run
             .Folder("SUBDIR")
             .Text("FILE.TXT", "x")
             .StartBatch("DIR /B /AD > OUT.TXT\r\n", _ => {
@@ -1948,7 +1948,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>DIR /B /A-D lists the files only.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario DirAMinusDListsFilesOnly() {
-        return Scenario("batch_dir_a_minus_d_files", run => run
+        return ShellOnlyScenario("batch_dir_a_minus_d_files", run => run
             .Folder("SUBDIR")
             .Text("FILE.TXT", "x")
             .StartBatch("DIR /B /A-D > OUT.TXT\r\n", _ => {
@@ -1961,7 +1961,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>DIR /B /ON sorts the listed names by ascending name.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario DirOnSortsByNameAscending() {
-        return Scenario("batch_dir_sort_on", run => run
+        return ShellOnlyScenario("batch_dir_sort_on", run => run
             .Text("B.TXT", "b")
             .Text("A.TXT", "a")
             .StartBatch("DIR /B /ON *.TXT > OUT.TXT\r\n", _ => {
@@ -1977,7 +1977,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>DIR /B /O-N sorts the listed names by descending name.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario DirOMinusNSortsByNameDescending() {
-        return Scenario("batch_dir_sort_o_minus_n", run => run
+        return ShellOnlyScenario("batch_dir_sort_o_minus_n", run => run
             .Text("B.TXT", "b")
             .Text("A.TXT", "a")
             .StartBatch("DIR /B /O-N *.TXT > OUT.TXT\r\n", _ => {
@@ -1993,7 +1993,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>SET /P reports that the prompt option is unsupported.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario SetPromptOptionPrintsUnsupportedMessage() {
-        return Scenario("batch_set_prompt_unsupported", run => run
+        return ShellOnlyScenario("batch_set_prompt_unsupported", run => run
             .StartBatch("SET /P MYVAR=QUESTION? > OUT.TXT\r\n",
                 _ => run.TextFile("OUT.TXT").ToUpperInvariant().Should().Contain("UNSUPPORTED")));
     }
@@ -2001,7 +2001,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>FOR over a bare star matches every file, whatever its extension.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario ForBareStarMatchesAllFiles() {
-        return Scenario("batch_for_bare_star", run => run
+        return ShellOnlyScenario("batch_for_bare_star", run => run
             .Text("A.TXT", "aaa")
             .Text("B.DAT", "bbb")
             .StartBatch("FOR %%I IN (*) DO TYPE %%I >> OUT.TXT\r\n", _ => {
@@ -2015,7 +2015,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>A batch file found through the PATH search is executed from the current directory.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario PathSearchFindsExternalBat() {
-        return Scenario("batch_path_search_finds_bat", run => run
+        return ShellOnlyScenario("batch_path_search_finds_bat", run => run
             .TextIn("TOOLS", "TOOL.BAT", "ECHO FOUND > RESULT.TXT\r\n")
             .StartBatch("PATH C:\\TOOLS\r\nTOOL\r\n",
                 _ => run.HostFileExists("RESULT.TXT").Should().BeTrue(
@@ -2025,7 +2025,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>MOVE renames a file inside its directory.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario MoveRenamesFileInSameDirectory() {
-        return Scenario("batch_move_rename", run => run
+        return ShellOnlyScenario("batch_move_rename", run => run
             .Text("SRC.TXT", "hello")
             .StartBatch("MOVE SRC.TXT DST.TXT\r\n", _ => {
                 run.HostFileExists("SRC.TXT").Should().BeFalse("MOVE should remove the source file");
@@ -2036,7 +2036,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>MOVE places a file inside a directory when the destination is a directory.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario MoveFileIntoSubdirectory() {
-        return Scenario("batch_move_to_directory", run => run
+        return ShellOnlyScenario("batch_move_to_directory", run => run
             .Text("DATA.TXT", "payload")
             .Folder("SUB")
             .StartBatch("MOVE DATA.TXT SUB\r\n", _ => {
@@ -2048,7 +2048,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>MOVE with a wildcard moves every matching file into the target directory.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario MoveWildcardIntoDirectory() {
-        return Scenario("batch_move_wildcard", run => run
+        return ShellOnlyScenario("batch_move_wildcard", run => run
             .Text("A.TXT", "aaa")
             .Text("B.TXT", "bbb")
             .Text("KEEP.DAT", "keep")
@@ -2065,7 +2065,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>MOVE of a missing file reports the error and the batch continues.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario MoveOnMissingSourceContinues() {
-        return Scenario("batch_move_missing_source", run => run
+        return ShellOnlyScenario("batch_move_missing_source", run => run
             .StartBatch("MOVE NOPE.TXT DEST.TXT\r\nECHO OK > DONE.TXT\r\n",
                 result => {
                 run.HostFileExists("DONE.TXT").Should().BeTrue(
@@ -2078,7 +2078,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>COPY with a plus sign concatenates two files.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario CopyConcatenatesTwoFiles() {
-        return Scenario("batch_copy_concat_two", run => run
+        return ShellOnlyScenario("batch_copy_concat_two", run => run
             .Text("A.TXT", "Hello")
             .Text("B.TXT", "World")
             .StartBatch("COPY A.TXT+B.TXT COMBO.TXT\r\n",
@@ -2089,7 +2089,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>COPY with plus signs concatenates three files in order.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario CopyConcatenatesThreeFiles() {
-        return Scenario("batch_copy_concat_three", run => run
+        return ShellOnlyScenario("batch_copy_concat_three", run => run
             .Text("X.TXT", "One")
             .Text("Y.TXT", "Two")
             .Text("Z.TXT", "Three")
@@ -2102,7 +2102,7 @@ internal static class DosBatchScenarioCatalog {
     /// so a DOS path of SUB writes into the host directory named Sub.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario RedirectCreatesFileInCaseMismatchedSubdirectory() {
-        return Scenario("batch_redirect_case_mismatched_subdir", run => run
+        return ShellOnlyScenario("batch_redirect_case_mismatched_subdir", run => run
             .Folder("Sub")
             .StartBatch("ECHO hello > SUB\\OUT.TXT\r\n", _ => {
                 run.HostFileExists("Sub/OUT.TXT").Should().BeTrue(
@@ -2114,7 +2114,7 @@ internal static class DosBatchScenarioCatalog {
     /// <summary>DELETE removes a file, as a registered alias of DEL.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario DeleteIsAliasForDel() {
-        return Scenario("batch_delete_alias", run => run
+        return ShellOnlyScenario("batch_delete_alias", run => run
             .Text("VICTIM.TXT", "bye")
             .StartBatch("DELETE VICTIM.TXT\r\n",
                 _ => run.HostFileExists("VICTIM.TXT").Should().BeFalse(
@@ -2224,7 +2224,7 @@ internal static class DosBatchScenarioCatalog {
     /// CALL line.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario HostRequestedBatchWithSlashPathNormalizesCallPath() {
-        return Scenario("bootstrap_host_requested_batch_slash_path", run => {
+        return ShellOnlyScenario("bootstrap_host_requested_batch_slash_path", run => {
             run.Text(StartBatchFileName,
                 "Z:\r\n" +
                 "TYPE AUTOEXEC.BAT > C:\\RESULT.TXT\r\n");
@@ -2304,6 +2304,12 @@ internal static class DosBatchScenarioCatalog {
 
     private static AsmScenario Scenario(string identity, Func<DosProgramRun, AsmFixture> build) {
         return new AsmScenario(identity, scope => build(new DosProgramRun(scope, identity)), []);
+    }
+
+    /// <summary>A <see cref="Scenario"/> whose script runs only shell built-ins, so the AsmExact
+    /// per-instruction check compares no instruction.</summary>
+    private static AsmScenario ShellOnlyScenario(string identity, Func<DosProgramRun, AsmFixture> build) {
+        return Scenario(identity, build).WithNoGuestInstructions();
     }
 
     private static AsmScenario ResourceScenario(string identity, IReadOnlyList<string> dependencies,

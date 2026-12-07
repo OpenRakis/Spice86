@@ -3,6 +3,7 @@ namespace Spice86.Tests;
 using FluentAssertions;
 
 using Spice86.Core.CLI;
+using Spice86.Core.Emulator.CPU;
 using Spice86.Core.Emulator.Devices.ExternalInput;
 using Spice86.Core.Emulator.Devices.Video;
 using Spice86.Core.Emulator.Devices.Video.Registers;
@@ -425,8 +426,7 @@ public sealed class GeneratedCodeDifferentialReportTest {
         AsmScenario timingDependent = AsmScenarioCatalog.All.First(
             scenario => scenario.Identity == "externalint");
         new GeneratedCodeMachineTestRunner().TestGeneratedCode(timingDependent);
-        string report = File.ReadAllText(Path.Join(AppContext.BaseDirectory,
-            "generated-code", "differential.txt"));
+        string report = GeneratedCodeDifferentialReport.ReadReport();
         report.Should().Contain(
             $"externalint.spec | timing-dependent | {timingDependent.TimingDependentReason}");
     }
@@ -531,6 +531,81 @@ public sealed class GeneratedCodeDifferentialReportTest {
             BuildState(insideRam), [], sites);
         other.Should().Throw<Exception>().WithMessage("*dropped-other*ram*");
     }
+
+    /// <summary>Under AsmExact the gate compares the final registers and flags, but not IP, which
+    /// generated code does not keep per instruction. The strict gate still ignores registers.</summary>
+    [Fact]
+    public void ExactGateComparesFinalRegistersButNotIp() {
+        // Arrange
+        AsmFinalState interpreted = BuildState(new byte[16]) with { Cpu = Cpu(ip: 0x10, eax: 1) };
+        AsmFinalState otherIp = BuildState(new byte[16]) with { Cpu = Cpu(ip: 0x20, eax: 1) };
+        AsmFinalState otherEax = BuildState(new byte[16]) with { Cpu = Cpu(ip: 0x10, eax: 2) };
+
+        // Act
+        Action exactOtherIp = () => CheckExact("exact-ip", interpreted, otherIp, [], [], []);
+        Action exactOtherEax = () => CheckExact("exact-eax", interpreted, otherEax, [], [], []);
+        Action strictOtherEax = () => CheckFull("strict-eax", interpreted, otherEax);
+
+        // Assert
+        exactOtherIp.Should().NotThrow();
+        exactOtherEax.Should().Throw<Exception>().WithMessage("*exact-eax*registers: EAX i=0x1 g=0x2*");
+        strictOtherEax.Should().NotThrow();
+    }
+
+    /// <summary>A snapshot keeps the flags register bits outside the named flags, so a difference only
+    /// in one of them (here VM, bit 17) fails the AsmExact gate.</summary>
+    [Fact]
+    public void ExactGateComparesFlagBitsOutsideTheNamedFlags() {
+        // Arrange
+        State state = new(CpuModel.INTEL_80386);
+        SegmentedAddress address = new(0xF000, 0x10);
+        InstructionSnapshot before = InstructionSnapshot.Capture(state, address);
+        state.Flags.FlagRegister |= 1u << 17;
+        InstructionSnapshot after = InstructionSnapshot.Capture(state, address);
+
+        // Act
+        Action same = () => CheckExact("exact-same-flags", BuildState(new byte[16]) with { Cpu = before },
+            BuildState(new byte[16]) with { Cpu = before }, [], [], []);
+        Action otherVm = () => CheckExact("exact-vm", BuildState(new byte[16]) with { Cpu = before },
+            BuildState(new byte[16]) with { Cpu = after }, [], [], []);
+
+        // Assert
+        same.Should().NotThrow();
+        otherVm.Should().Throw<Exception>().WithMessage("*exact-vm*registers: FLAGS i=0x*g=0x*");
+    }
+
+    /// <summary>Under AsmExact a program that kept a frameless service call, a stack-space call or a
+    /// dropped save slot fails the gate: each one skips stack writes the ASM does.</summary>
+    [Fact]
+    public void ExactGateRefusesSitesThatSkipStackWrites() {
+        // Arrange
+        AsmFinalState state = BuildState(new byte[16]);
+        SegmentedAddress site = new(0xF000, 0x0100);
+
+        // Act
+        Action frameless = () => CheckExact("exact-frameless", state, state, [site], [], []);
+        Action stackSpace = () => CheckExact("exact-space", state, state, [], [(site, 2)], []);
+        Action dropped = () => CheckExact("exact-dropped", state, state, [], [], [(site, 2)]);
+
+        // Assert
+        frameless.Should().Throw<Exception>().WithMessage("*exact-frameless*frameless service call sites: F000:0100*");
+        stackSpace.Should().Throw<Exception>().WithMessage("*exact-space*stack-space call sites: F000:0100*");
+        dropped.Should().Throw<Exception>().WithMessage("*exact-dropped*dropped stack slot sites: F000:0100*");
+    }
+
+    private static InstructionSnapshot Cpu(ushort ip, uint eax) {
+        uint[] registers = new uint[InstructionSnapshot.RegisterNames.Length];
+        registers[0] = eax;
+        return new InstructionSnapshot(new SegmentedAddress(0xF000, ip), registers);
+    }
+
+    private static string CheckExact(string key, AsmFinalState emulated, AsmFinalState generated,
+        HashSet<SegmentedAddress> framelessServiceCallSites,
+        IReadOnlyList<(SegmentedAddress Address, int ArgumentBytes)> stackSpaceCallSites,
+        IReadOnlyList<(SegmentedAddress Address, int Bytes)> droppedStackSlotSites) =>
+        GeneratedCodeDifferentialReport.Check(key, new GenerationPolicy(GenerationRelaxation.None, AsmFidelity.Exact),
+            emulated, generated, framelessServiceCallSites, stackSpaceCallSites, droppedStackSlotSites,
+            FinalStateComparison.Strict);
 
     private static string CheckPolicy(string key, AsmFinalState emulated, AsmFinalState generated,
         IReadOnlySet<SegmentedAddress> framelessServiceCallSites) =>

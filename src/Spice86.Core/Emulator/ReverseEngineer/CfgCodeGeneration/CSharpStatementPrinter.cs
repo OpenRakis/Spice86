@@ -24,10 +24,13 @@ using static Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Ast.CodeGen
 /// Writes a tree of runtime and code-generation AST nodes as C# statements. Expressions are printed by
 /// <see cref="CSharpExpressionPrinter"/>; labels come from <paramref name="labelOf"/>. With
 /// <paramref name="serviceCallNotifications"/> a <c>ServiceCalled</c> statement is printed before each direct
-/// interrupt service call (see <see cref="GeneratorOptions.ServiceCallNotifications"/>).
+/// interrupt service call (see <see cref="GeneratorOptions.ServiceCallNotifications"/>). With
+/// <paramref name="instructionProbes"/> each instruction start that has an address prints
+/// <c>InstructionStart(cs, ip);</c> (see <see cref="GeneratorOptions.InstructionProbes"/>).
 /// </summary>
 internal sealed class CSharpStatementPrinter(CSharpSourceWriter writer, CSharpExpressionPrinter expressions,
-    Func<IGotoTarget, string> labelOf, bool printAsmComments, bool serviceCallNotifications = false) {
+    Func<IGotoTarget, string> labelOf, bool printAsmComments, bool serviceCallNotifications = false,
+    bool instructionProbes = false) {
     private (SegmentedAddress Address, int FirstLine)? _openInstruction;
 
     /// <summary>The line range of every instruction printed so far, in method-relative line
@@ -179,6 +182,9 @@ internal sealed class CSharpStatementPrinter(CSharpSourceWriter writer, CSharpEx
                 }
                 if (printAsmComments) {
                     writer.Line($"// {instructionStart.Comment}");
+                }
+                if (instructionStart.PrintsProbe(instructionProbes) && instructionStart.Address is { } probed) {
+                    writer.Line($"InstructionStart({expressions.SegmentVariable(probed.Segment)}, 0x{probed.Offset:X4});");
                 }
                 return;
             case CheckExternalEventsNode checkExternalEvents:
@@ -591,12 +597,15 @@ internal sealed class CSharpStatementPrinter(CSharpSourceWriter writer, CSharpEx
         return null;
     }
 
-    /// <summary>A line that only prints a comment: an <see cref="InstructionStartNode"/>, a
-    /// <see cref="CommentNode"/>, or an instruction boundary left with only its comment lines.</summary>
-    private static bool CommentOnly(IVisitableAstNode statement) =>
-        statement is InstructionStartNode or CommentNode
-        || statement is InstructionBoundaryNode boundary
-            && boundary.Body.Statements.All(inner => inner is InstructionStartNode or CommentNode);
+    /// <summary>A line that only prints a comment: an <see cref="InstructionStartNode"/> without
+    /// instruction probes, a <see cref="CommentNode"/>, or an instruction boundary left with only its
+    /// comment lines. A probed instruction start runs code, so a statement is never moved across it.</summary>
+    private bool CommentOnly(IVisitableAstNode statement) =>
+        CommentLine(statement)
+        || statement is InstructionBoundaryNode boundary && boundary.Body.Statements.All(CommentLine);
+
+    private bool CommentLine(IVisitableAstNode statement) =>
+        statement is CommentNode || statement is InstructionStartNode start && !start.PrintsProbe(instructionProbes);
 
     /// <summary>The condition, step and rewritten body making <paramref name="loop"/> a counted loop,
     /// or <c>null</c>: the condition compares a register local with a constant; the body's last statement

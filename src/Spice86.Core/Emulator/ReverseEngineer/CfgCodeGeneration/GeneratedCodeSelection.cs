@@ -25,8 +25,14 @@ internal static class GeneratedCodeSelection {
         /// <summary>Whether a device protocol port sequence prints as one device call. On by default.</summary>
         public bool DeviceOperations { get; set; } = true;
 
+        /// <summary>Whether every instruction start reports its address before it runs.</summary>
+        public bool InstructionProbes { get; set; }
+
         /// <summary>The relaxations of the generation policy.</summary>
         public GenerationRelaxation Relaxations { get; set; } = GenerationRelaxation.None;
+
+        /// <summary>The ASM fidelity level of the generation policy.</summary>
+        public AsmFidelity Fidelity { get; set; } = AsmFidelity.Optimized;
 
         /// <summary>Builds the <see cref="GeneratorOptions"/> these resolved entries select.</summary>
         public GeneratorOptions ToOptions() => GeneratorOptions.Default with {
@@ -34,7 +40,8 @@ internal static class GeneratedCodeSelection {
             ServiceCallNotifications = ServiceCallNotifications,
             BranchProbes = BranchProbes,
             DeviceOperations = DeviceOperations,
-            Policy = new GenerationPolicy(Relaxations)
+            InstructionProbes = InstructionProbes,
+            Policy = new GenerationPolicy(Relaxations, Fidelity)
         };
     }
 
@@ -47,9 +54,15 @@ internal static class GeneratedCodeSelection {
     };
 
     /// <summary>The valid entry names and the setting each one drives. <c>CheckBuild</c> is a preset:
-    /// it sets the instrumentation entries at once, and a later entry may override them.</summary>
+    /// it sets the instrumentation entries at once, and a later entry may override them.
+    /// <c>AsmExact</c> also turns device operations off.</summary>
     private static readonly (string Name, Action<Resolved, bool> Apply)[] Table = [
         ("AsmComments", (state, on) => state.AsmComments = on),
+        ("AsmExact", (state, on) => {
+            state.Fidelity = on ? AsmFidelity.Exact : AsmFidelity.Optimized;
+            state.DeviceOperations = !on;
+        }),
+        ("InstructionProbes", (state, on) => state.InstructionProbes = on),
         ("CheckBuild", (state, on) => {
             Resolved source = on ? CheckBuild : new Resolved();
             state.ServiceCallNotifications = source.ServiceCallNotifications;
@@ -77,7 +90,8 @@ internal static class GeneratedCodeSelection {
     /// <c>-name</c> or <c>name</c>. Null or empty means the defaults.</param>
     /// <returns>The resolved settings.</returns>
     /// <exception cref="FormatException">An entry is not a valid sign and name, or the name is
-    /// unknown. The message lists the valid names.</exception>
+    /// unknown (the message lists the valid names), or <c>AsmExact</c> ends up combined with device
+    /// operations or the abandoned-stack-slots relaxation.</exception>
     public static Resolved Resolve(string? list) {
         Resolved state = new();
         if (string.IsNullOrWhiteSpace(list)) {
@@ -100,6 +114,18 @@ internal static class GeneratedCodeSelection {
             }
             match.Apply(state, on);
         }
+        if (state.Fidelity == AsmFidelity.Exact) {
+            RefuseWithAsmExact(state.DeviceOperations, "DeviceOperations",
+                "a device call replaces port accesses of several instructions");
+            RefuseWithAsmExact(state.Relaxations.HasFlag(GenerationRelaxation.AbandonedStackSlotsUnobserved),
+                "AssumeAbandonedStackSlotsUnobserved", "it leaves stack bytes the ASM writes unwritten");
+        }
         return state;
+    }
+
+    private static void RefuseWithAsmExact(bool selected, string name, string reason) {
+        if (selected) {
+            throw new FormatException($"AsmExact cannot be combined with {name}: {reason}.");
+        }
     }
 }
