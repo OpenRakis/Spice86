@@ -89,9 +89,8 @@ public class CSharpOverrideHelper {
 
     private readonly TypedCallRunner _typedCalls;
     private readonly ServiceCallRunner _serviceCalls;
+    private readonly GeneratedCallRunner _generatedCalls;
     private readonly DosChildProcessRunner _dosChildProcesses;
-
-    private readonly HashSet<(SegmentedAddress, SegmentedAddress)> _warnedNestedOverrideCalls = new();
 
     /// <summary>
     /// The memory bus of the IBM PC.
@@ -572,6 +571,8 @@ public class CSharpOverrideHelper {
         ReturnOperationsHelper = new(State, Stack);
         _typedCalls = new(State, Stack, FailAsUntested);
         _serviceCalls = new(State, Stack, FailAsUntested);
+        _generatedCalls = new(State, _loggerService, () => Machine.CfgCpu.FunctionHandlerInUse,
+            () => ObservedTransfersOnly, SearchFunctionOverride, FailAsUntested, ExecuteCall, Exit);
         _dosChildProcesses = new(State, Stack, Memory, () => Dos.ReadPspAddress(),
             _interruptVectorTable, FailAsUntested, SearchFunctionOverride);
         VgaPorts = new(machine.IoPortDispatcher);
@@ -860,7 +861,7 @@ public class CSharpOverrideHelper {
     /// <returns><c>true</c> when the call ended at a redirected return address, <c>false</c> when it
     /// ended at the expected return address.</returns>
     public bool NearCallReturnedElsewhere(ushort expectedReturnCs, ushort expectedReturnIp, Func<int, Action> function, SegmentedAddress[] redirectedReturns) {
-        return ExecuteCallEnsuringSameStack(expectedReturnCs, expectedReturnIp, expectedReturnCs, function, () => {
+        return _generatedCalls.ExecuteCallEnsuringSameStack(expectedReturnCs, expectedReturnIp, expectedReturnCs, function, () => {
             Stack.PushReturnAddress(CallDistance.Near, BitWidth.WORD_16,
                 new SegmentedAddress(expectedReturnCs, expectedReturnIp));
             Action returnAction = function.Invoke(0);
@@ -890,7 +891,7 @@ public class CSharpOverrideHelper {
     /// <returns><c>true</c> when the call ended at a redirected return address, <c>false</c> when it
     /// ended at the expected return address.</returns>
     public bool NearCall32ReturnedElsewhere(ushort expectedReturnCs, ushort expectedReturnIp, Func<int, Action> function, SegmentedAddress[] redirectedReturns) {
-        return ExecuteCallEnsuringSameStack(expectedReturnCs, expectedReturnIp, expectedReturnCs, function, () => {
+        return _generatedCalls.ExecuteCallEnsuringSameStack(expectedReturnCs, expectedReturnIp, expectedReturnCs, function, () => {
             Stack.PushReturnAddress(CallDistance.Near, BitWidth.DWORD_32,
                 new SegmentedAddress(expectedReturnCs, expectedReturnIp));
             Action returnAction = function.Invoke(0);
@@ -921,7 +922,7 @@ public class CSharpOverrideHelper {
     /// <returns><c>true</c> when the call ended at a redirected return address, <c>false</c> when it
     /// ended at the expected return address.</returns>
     public bool FarCallReturnedElsewhere(ushort expectedReturnCs, ushort expectedReturnIp, ushort targetCs, Func<int, Action> function, SegmentedAddress[] redirectedReturns) {
-        return ExecuteCallEnsuringSameStack(expectedReturnCs, expectedReturnIp, targetCs, function, () => {
+        return _generatedCalls.ExecuteCallEnsuringSameStack(expectedReturnCs, expectedReturnIp, targetCs, function, () => {
             Stack.PushReturnAddress(CallDistance.Far, BitWidth.WORD_16,
                 new SegmentedAddress(expectedReturnCs, expectedReturnIp));
             Action returnAction = function.Invoke(0);
@@ -954,7 +955,7 @@ public class CSharpOverrideHelper {
     /// <returns><c>true</c> when the call ended at a redirected return address, <c>false</c> when it
     /// ended at the expected return address.</returns>
     public bool FarCall32ReturnedElsewhere(ushort expectedReturnCs, ushort expectedReturnIp, ushort targetCs, Func<int, Action> function, SegmentedAddress[] redirectedReturns) {
-        return ExecuteCallEnsuringSameStack(expectedReturnCs, expectedReturnIp, targetCs, function, () => {
+        return _generatedCalls.ExecuteCallEnsuringSameStack(expectedReturnCs, expectedReturnIp, targetCs, function, () => {
             Stack.PushReturnAddress(CallDistance.Far, BitWidth.DWORD_32,
                 new SegmentedAddress(expectedReturnCs, expectedReturnIp));
             Action returnAction = function.Invoke(0);
@@ -1415,7 +1416,7 @@ public class CSharpOverrideHelper {
     }
 
     private bool ExecuteInterruptCall(ushort expectedReturnCs, ushort expectedReturnIp, ushort targetCs, Func<int, Action> function, SegmentedAddress[] redirectedReturns) {
-        return ExecuteCallEnsuringSameStack(expectedReturnCs, expectedReturnIp, targetCs, function, () => {
+        return _generatedCalls.ExecuteCallEnsuringSameStack(expectedReturnCs, expectedReturnIp, targetCs, function, () => {
             Stack.PushInterruptFrame(new SegmentedAddress(expectedReturnCs, expectedReturnIp));
             InterruptFlag = false;
             Action returnAction = function.Invoke(0);
@@ -1763,7 +1764,6 @@ public class CSharpOverrideHelper {
     }
 
     private static readonly SegmentedAddress[] NoRedirectedReturns = [];
-    private readonly Dictionary<(SegmentedAddress ExpectedReturn, Func<int, Action>? Target), CallLanding[]> _callLandings = new();
 
     /// <summary>
     /// Whether generated code may only run the call landings and hardware interrupt handlers that
@@ -1780,125 +1780,7 @@ public class CSharpOverrideHelper {
     /// override fails as untested.
     /// </summary>
     protected void DefineCallLandings(SegmentedAddress expectedReturn, Func<int, Action>?[] targets, params CallLanding[] landings) {
-        foreach (Func<int, Action>? target in targets) {
-            _callLandings[(expectedReturn, target)] = landings;
-        }
-    }
-
-    /// <summary>
-    /// Runs a call dispatch and its override chain, then tells whether the call ended at one of
-    /// <paramref name="redirectedReturns"/> (<c>true</c>) or at the expected return address
-    /// (<c>false</c>).
-    /// </summary>
-    private bool ExecuteCallEnsuringSameStack(ushort expectedReturnCs, ushort expectedReturnIp,
-        ushort targetCs, Func<int, Action> function, Action action, SegmentedAddress[] redirectedReturns, bool interruptCall) {
-        uint expectedStackAddress = State.StackPhysicalAddress;
-        // CS is set to the callee's segment for the duration of the call: this is the segment the emulated
-        // CPU runs in while inside the callee, so reads of CS (e.g. a "push CS" idiom) observe the right value.
-        // For near calls targetCs equals expectedReturnCs so CS is unchanged. IP is set to the expected return
-        // offset as a fallback for the chain below; generated code never reads State.IP mid-call
-        // (CheckExternalEvents takes the offset explicitly), and the callee's return action overwrites CS:IP
-        // with the actual return address before the chain runs.
-        State.CS = targetCs;
-        State.IP = expectedReturnIp;
-        SegmentedAddress expectedReturn = new SegmentedAddress(expectedReturnCs, expectedReturnIp);
-        ExecuteCallConsumingUnwindTo(function, action, expectedReturn, expectedStackAddress, redirectedReturns);
-        CSharpCallChainCaller caller = new(this, expectedReturn, expectedStackAddress, redirectedReturns);
-        if (!ObservedTransfersOnly) {
-            Machine.CfgCpu.FunctionHandlerInUse.RunOverrideChain(caller, null);
-            return caller.EndedAtRedirectedReturn;
-        }
-        Func<int, Action>? landingTarget = interruptCall ? null : function;
-        return RunObservedLandingChain(caller, expectedReturn,
-            _callLandings.GetValueOrDefault((expectedReturn, landingTarget), []));
-    }
-
-    /// <summary>
-    /// The generated calls' landing dispatch: where the override chain runs whatever override is
-    /// registered at a mid-call landing, this loop runs only the entries <paramref name="landings"/>
-    /// arms - the landings discovery observed for this call. Landing on an address another override
-    /// is registered at but the call never observed fails as untested; a landing with no override at
-    /// all unwinds exactly like the chain does.
-    /// </summary>
-    private bool RunObservedLandingChain(CSharpCallChainCaller caller, SegmentedAddress expectedReturn,
-        CallLanding[] landings) {
-        while (true) {
-            if (!State.IsRunning) {
-                caller.OnMachineStopped();
-                return caller.EndedAtRedirectedReturn;
-            }
-            SegmentedAddress landedAddress = State.IpSegmentedAddress;
-            if (landedAddress == expectedReturn
-                || caller.AcceptsRedirectedReturn(landedAddress, State.StackPhysicalAddress)) {
-                return caller.EndedAtRedirectedReturn;
-            }
-            CallLanding? landing = null;
-            foreach (CallLanding candidate in landings) {
-                if (candidate.Address == landedAddress) {
-                    landing = candidate;
-                    break;
-                }
-            }
-            if (landing is { } armed) {
-                caller.RunLanding(armed);
-                continue;
-            }
-            if (SearchFunctionOverride(landedAddress) is not null) {
-                throw FailAsUntested(
-                    $"The call expecting to return to {expectedReturn} landed at {landedAddress}, which discovery did not observe it landing on");
-            }
-            throw new CallStackUnwindException(landedAddress,
-                $"The call expecting to return to {expectedReturn} transferred control to {landedAddress} " +
-                $"but there is no C# override at {landedAddress} and it is not the call's expected return address. " +
-                "Refusing to fall back to the interpreter.");
-        }
-    }
-
-    /// <summary>
-    /// Runs a dispatch started by a call and consumes an unwind that landed on the call's expected return
-    /// address, which is how code that unwinds its own call stack frame returns. Any other unwind is not
-    /// this call's return, so it keeps propagating towards the frame that can interpret it.
-    /// </summary>
-    /// <param name="function">Starting point of the dispatch in the jump dispatcher.</param>
-    /// <param name="action">Dispatch to run.</param>
-    /// <param name="expectedReturn">Address the call that started the dispatch expects to return to.</param>
-    /// <param name="expectedStackAddress">Physical stack address before the call's pushes.</param>
-    /// <param name="redirectedReturns">Other addresses the call accepts as its return.</param>
-    private void ExecuteCallConsumingUnwindTo(Func<int, Action> function, Action action, SegmentedAddress expectedReturn,
-        uint expectedStackAddress, SegmentedAddress[] redirectedReturns) {
-        try {
-            ExecuteCall(function, action);
-        } catch (CallStackUnwindException exception) when (IsAcceptedUnwindTarget(exception.Target, expectedReturn, expectedStackAddress, redirectedReturns)) {
-            // The unwound code already left CS:IP at an accepted return address, so the validation loop
-            // of the surrounding call sees it and does not run.
-        }
-    }
-
-    private bool IsAcceptedUnwindTarget(SegmentedAddress target, SegmentedAddress expectedReturn,
-        uint expectedStackAddress, SegmentedAddress[] redirectedReturns) {
-        if (target == expectedReturn) {
-            return true;
-        }
-        return CSharpCallChainCaller.IsRedirectedReturn(redirectedReturns, target, State.StackPhysicalAddress, expectedStackAddress);
-    }
-
-    /// <summary>
-    /// Logs a nested override call: once at warning level per (expected return, landing) pair of this
-    /// helper, then at debug level, since each occurrence grows the C# stack once more.
-    /// </summary>
-    private void LogNestedOverrideCall(SegmentedAddress expectedReturn, SegmentedAddress actualReturn,
-        uint expectedStackAddress, uint actualStackAddress, string? functionName) {
-        if (_warnedNestedOverrideCalls.Add((expectedReturn, actualReturn))) {
-            if (_loggerService.IsEnabled(LogLevel.Warning)) {
-                _loggerService.LogWarning(
-                    "The call expecting to return to {ExpectedReturn} continued at {ActualReturn} (stack {ActualStackAddress}, before the call {ExpectedStackAddress}). Running {FunctionName} inside the call: the C# stack grows each time this happens. Logged once per call and target.",
-                    expectedReturn, actualReturn, actualStackAddress, expectedStackAddress, functionName);
-            }
-        } else if (_loggerService.IsEnabled(LogLevel.Debug)) {
-            _loggerService.LogDebug(
-                "The call expecting to return to {ExpectedReturn} continued at {ActualReturn} again. Running {FunctionName} inside the call.",
-                expectedReturn, actualReturn, functionName);
-        }
+        _generatedCalls.DefineCallLandings(expectedReturn, targets, landings);
     }
 
     /// <summary>
@@ -2409,101 +2291,4 @@ public class CSharpOverrideHelper {
         throw new HaltRequestedException();
     }
 
-    /// <summary>C# code that called <c>NearCall</c>, <c>FarCall</c> or <c>InterruptCall</c> and waits for
-    /// the chain to come back to the address that call expects to return to.</summary>
-    private sealed class CSharpCallChainCaller : IOverrideChainCaller {
-        private readonly CSharpOverrideHelper _helper;
-        private readonly SegmentedAddress _expectedReturn;
-        private readonly uint _expectedStackAddress;
-        private readonly SegmentedAddress[] _redirectedReturns;
-
-        /// <summary>Creates the caller waiting for a call that expects to return to
-        /// <paramref name="expectedReturn"/>, started with the stack at <paramref name="expectedStackAddress"/>.</summary>
-        /// <param name="helper">Helper that executed the call.</param>
-        /// <param name="expectedReturn">Address the call expects to return to.</param>
-        /// <param name="expectedStackAddress">Stack address before the call.</param>
-        /// <param name="redirectedReturns">Other addresses the call accepts as its return.</param>
-        public CSharpCallChainCaller(CSharpOverrideHelper helper, SegmentedAddress expectedReturn, uint expectedStackAddress, SegmentedAddress[] redirectedReturns) {
-            _helper = helper;
-            _expectedReturn = expectedReturn;
-            _expectedStackAddress = expectedStackAddress;
-            _redirectedReturns = redirectedReturns;
-        }
-
-        /// <summary>True when the chain ended at a redirected return address instead of the expected one.</summary>
-        public bool EndedAtRedirectedReturn { get; private set; }
-
-        /// <summary>A landed address is an accepted redirected return of a call when it is listed in
-        /// <paramref name="redirectedReturns"/> and the stack is back at or above its level before the
-        /// call's pushes (at or above so <c>ret n</c>, which pops more than the frame, also counts).
-        /// The runtime check is looser than discovery: discovery requires an exact stack match to
-        /// record a redirected return, but generated code reads the stack pointer from the CPU state
-        /// at landing time, so continuing at a listed address with a higher stack pointer does what
-        /// the interpreter does. The address itself is always one discovery observed with an exact
-        /// stack match.</summary>
-        public static bool IsRedirectedReturn(SegmentedAddress[] redirectedReturns, SegmentedAddress landedAddress,
-            uint stackPhysicalAddress, uint expectedStackAddress) =>
-            stackPhysicalAddress >= expectedStackAddress && redirectedReturns.Contains(landedAddress);
-
-        /// <inheritdoc />
-        public SegmentedAddress? ExpectedReturnAddress => _expectedReturn;
-
-        /// <inheritdoc />
-        public bool ContinuesAtExpectedReturn => true;
-
-        /// <inheritdoc />
-        public bool AcceptsRedirectedReturn(SegmentedAddress landedAddress, uint stackPhysicalAddress) {
-            bool accepted = IsRedirectedReturn(_redirectedReturns, landedAddress, stackPhysicalAddress, _expectedStackAddress);
-            EndedAtRedirectedReturn |= accepted;
-            return accepted;
-        }
-
-        /// <inheritdoc />
-        public bool RunOverride(FunctionInformation function, Func<int, Action> functionOverride) {
-            SegmentedAddress actualReturn = _helper.State.IpSegmentedAddress;
-            uint actualStackAddress = _helper.State.StackPhysicalAddress;
-            if (actualStackAddress < _expectedStackAddress) {
-                if (_helper._loggerService.IsEnabled(LogLevel.Debug)) {
-                    _helper._loggerService.LogDebug(
-                        "The call expecting to return to {ExpectedReturn} continued at {ActualReturn} while the callee's frame was still on the stack (stack {ActualStackAddress}, before the call {ExpectedStackAddress}). Running {FunctionName} inside the call.",
-                        _expectedReturn, actualReturn, actualStackAddress, _expectedStackAddress, function.Name);
-                }
-            } else {
-                _helper.LogNestedOverrideCall(_expectedReturn, actualReturn, _expectedStackAddress,
-                    actualStackAddress, function.Name);
-            }
-
-            // A consumed unwind leaves CS:IP at an accepted return address, so the next step of the chain ends it.
-            _helper.ExecuteCallConsumingUnwindTo(functionOverride,
-                () => functionOverride.Invoke(0).Invoke(), _expectedReturn, _expectedStackAddress, _redirectedReturns);
-            return false;
-        }
-
-        /// <summary>Runs an armed landing inside the call, with the same nesting logging
-        /// <see cref="RunOverride"/> performs.</summary>
-        /// <param name="landing">The observed landing control reached.</param>
-        public void RunLanding(CallLanding landing) {
-            SegmentedAddress actualReturn = _helper.State.IpSegmentedAddress;
-            uint actualStackAddress = _helper.State.StackPhysicalAddress;
-            string? functionName = landing.Entry.Method.Name;
-            if (actualStackAddress < _expectedStackAddress) {
-                if (_helper._loggerService.IsEnabled(LogLevel.Debug)) {
-                    _helper._loggerService.LogDebug(
-                        "The call expecting to return to {ExpectedReturn} continued at {ActualReturn} while the callee's frame was still on the stack (stack {ActualStackAddress}, before the call {ExpectedStackAddress}). Running {FunctionName} inside the call.",
-                        _expectedReturn, actualReturn, actualStackAddress, _expectedStackAddress, functionName);
-                }
-            } else {
-                _helper.LogNestedOverrideCall(_expectedReturn, actualReturn, _expectedStackAddress,
-                    actualStackAddress, functionName);
-            }
-
-            _helper.ExecuteCallConsumingUnwindTo(landing.Entry,
-                () => landing.Entry.Invoke(0).Invoke(), _expectedReturn, _expectedStackAddress, _redirectedReturns);
-        }
-
-        /// <inheritdoc />
-        public void OnMachineStopped() {
-            _helper.Exit();
-        }
-    }
 }
