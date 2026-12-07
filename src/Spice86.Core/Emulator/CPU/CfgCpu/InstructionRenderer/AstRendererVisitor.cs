@@ -67,20 +67,7 @@ public class AstRendererVisitor<TOutput> : IAstVisitor<TOutput> {
     }
 
     public TOutput VisitCpuFlagNode(CpuFlagNode node) {
-        string flagName = node.FlagMask switch {
-            Flags.Carry => "CF",
-            Flags.Parity => "PF",
-            Flags.Auxiliary => "AF",
-            Flags.Zero => "ZF",
-            Flags.Sign => "SF",
-            Flags.Trap => "TF",
-            Flags.Interrupt => "IF",
-            Flags.Direction => "DF",
-            Flags.Overflow => "OF",
-            _ => throw new InvalidOperationException($"Unknown flag mask: 0x{node.FlagMask:X4}")
-        };
-
-        return _outputRenderer.Register(flagName);
+        return _outputRenderer.Register(Flags.NameOf(node.FlagMask));
     }
 
     public TOutput VisitConstantNode(ConstantNode node) {
