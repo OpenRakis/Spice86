@@ -103,16 +103,19 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
     private readonly FunctionCatalogue _functionCatalogue;
     private readonly CalleeReturnEvidence _calleeReturnEvidence = new();
     private readonly Dictionary<CfgInstruction, List<DiscoveryCandidate>> _pending = new();
+    private readonly Dictionary<CfgInstruction, List<(CfgInstruction Trigger, DiscoveryCandidate Candidate)>> _pendingByPredecessor = new();
     private readonly Dictionary<CfgInstruction, HashSet<SegmentedAddress>> _siteTargets = new();
-    private readonly Dictionary<(CfgInstruction Site, SegmentedAddress Target), HashSet<ExploreSource>> _edgeSources = new();
+    private readonly Dictionary<CfgInstruction, Dictionary<SegmentedAddress, HashSet<ExploreSource>>> _edgeSources = new();
     private readonly Dictionary<CfgInstruction, HashSet<SegmentedAddress>> _recordArrayTargets = new();
     private readonly WatchedPointerCells _watchedCells;
     private readonly Dictionary<CfgInstruction, List<AnchorDependent>> _anchorDependents = new();
+    private readonly Dictionary<CfgInstruction, List<(CfgInstruction Anchor, AnchorDependent Dependent)>> _anchorDependentsBySite = new();
     private readonly HashSet<CfgInstruction> _pendingAnchorWalks = [];
-    private readonly HashSet<(CfgInstruction Site, CfgInstruction Anchor)> _anchorSitePairs = new();
+    private readonly Dictionary<CfgInstruction, HashSet<CfgInstruction>> _anchorSitePairsBySite = new();
+    private readonly Dictionary<CfgInstruction, HashSet<CfgInstruction>> _anchorSitePairsByAnchor = new();
     private readonly Dictionary<CfgInstruction, ushort> _anchorKnownUnion = new();
-    private readonly HashSet<(uint Start, int Size, CfgInstruction Site)> _watchedSiteCells = new();
-    private readonly Dictionary<TableDependent, ushort> _evaluatedTableSegments = new();
+    private readonly Dictionary<CfgInstruction, HashSet<(uint Start, int Size)>> _watchedSiteCells = new();
+    private readonly Dictionary<CfgInstruction, Dictionary<TableDependent, ushort>> _evaluatedTableSegments = new();
 
     /// <summary>One evaluation a site registered on its anchor asks to run at each anchor
     /// execution.</summary>
@@ -147,12 +150,15 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
     private sealed record ReportRootKey(SegmentedAddress? Root, string? CycleText, SegmentedAddress SortAddress);
 
     private readonly Dictionary<SegmentedAddress, List<PendingCallSite>> _pendingCallSites = new();
+    private readonly Dictionary<CfgInstruction, List<(SegmentedAddress Callee, PendingCallSite Site)>> _pendingCallSitesByCall = new();
+    private readonly Dictionary<CfgInstruction, List<(SegmentedAddress Callee, PendingCallSite Site)>> _pendingCallSitesByAnchor = new();
     private readonly HashSet<CfgInstruction> _cappedSites = [];
     private readonly CalleeReturnScanner _calleeReturnScanner;
     private readonly Dictionary<SegmentedAddress, ReturnDistance> _provedReturnKind = new();
     private readonly HashSet<SegmentedAddress> _refusedCalleeProof = [];
     private readonly HashSet<SegmentedAddress> _incompleteCalleeProof = [];
     private readonly Dictionary<SegmentedAddress, BlockedOn> _blockedCalleeProof = new();
+    private readonly Dictionary<SegmentedAddress, HashSet<SegmentedAddress>> _blockedCalleeProofByBlocker = new();
     private readonly HashSet<SegmentedAddress> _requestedCalleeProofs = [];
     private readonly CalleeWriteScanner _calleeWriteScanner;
     private readonly RecordArrayRecognizer _recordArrayRecognizer;
@@ -161,6 +167,7 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
     private bool _proofScanNeeded;
     private readonly SpeculativeReachabilityPruner _pruner;
     private readonly Dictionary<CfgInstruction, CfgInstruction?> _rootGuessSite = new();
+    private readonly Dictionary<CfgInstruction, List<CfgInstruction>> _rootGuessSitesBySite = new();
     private readonly List<(CfgInstruction Root, SegmentedAddress InvalidAddress)> _wrongRoots = new();
     private readonly HashSet<(SegmentedAddress Target, Signature Signature)> _rejectedGuesses = [];
 
@@ -198,7 +205,7 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
     public override void ReplaceInstruction(CfgInstruction oldInstruction, CfgInstruction newInstruction) {
         bool hadDependents = oldInstruction.HasDiscoveryDependents;
         bool migratedPending = false;
-        if (_pending.Remove(oldInstruction, out List<DiscoveryCandidate>? pending)) {
+        if (RemovePendingBucket(oldInstruction, out List<DiscoveryCandidate> pending)) {
             migratedPending = pending.Count > 0;
             foreach (DiscoveryCandidate candidate in pending) {
                 DiscoveryCandidate migrated = ReferenceEquals(candidate.Predecessor, oldInstruction)
@@ -221,66 +228,244 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         ForgetInstruction(instruction);
     }
 
-    private void ForgetInstruction(CfgInstruction instruction) {
-        CallPreservation.Forget(instruction.Address);
-        _anchorDependents.Remove(instruction);
-        foreach ((CfgInstruction anchor, List<AnchorDependent> dependents) in _anchorDependents.ToList()) {
-            dependents.RemoveAll(dependent => ReferenceEquals(dependent.Site, instruction));
+    private static void AddIndexed<TKey, TValue>(Dictionary<TKey, List<TValue>> index, TKey key, TValue value)
+        where TKey : notnull {
+        if (!index.TryGetValue(key, out List<TValue>? values)) {
+            values = index[key] = [];
+        }
+        values.Add(value);
+    }
+
+    private static bool RemoveIndexed<TKey, TValue>(Dictionary<TKey, List<TValue>> index, TKey key, TValue value)
+        where TKey : notnull {
+        if (!index.TryGetValue(key, out List<TValue>? values) || !values.Remove(value)) {
+            return false;
+        }
+        if (values.Count == 0) {
+            index.Remove(key);
+        }
+        return true;
+    }
+
+    private static void AddNested<TKey, TValue>(Dictionary<TKey, HashSet<TValue>> index, TKey key, TValue value)
+        where TKey : notnull where TValue : notnull {
+        if (!index.TryGetValue(key, out HashSet<TValue>? values)) {
+            values = index[key] = [];
+        }
+        values.Add(value);
+    }
+
+    private static bool RemoveNested<TKey, TValue>(Dictionary<TKey, HashSet<TValue>> index, TKey key, TValue value)
+        where TKey : notnull where TValue : notnull {
+        if (!index.TryGetValue(key, out HashSet<TValue>? values) || !values.Remove(value)) {
+            return false;
+        }
+        if (values.Count == 0) {
+            index.Remove(key);
+        }
+        return true;
+    }
+
+    private void AddAnchorSitePair(CfgInstruction site, CfgInstruction anchor) {
+        AddNested(_anchorSitePairsBySite, site, anchor);
+        AddNested(_anchorSitePairsByAnchor, anchor, site);
+    }
+
+    private void RemoveAnchorSitePairsForSite(CfgInstruction site) {
+        if (!_anchorSitePairsBySite.Remove(site, out HashSet<CfgInstruction>? anchors)) {
+            return;
+        }
+        foreach (CfgInstruction anchor in anchors) {
+            RemoveNested(_anchorSitePairsByAnchor, anchor, site);
+        }
+    }
+
+    private void RemoveAnchorSitePairsForAnchor(CfgInstruction anchor) {
+        if (!_anchorSitePairsByAnchor.Remove(anchor, out HashSet<CfgInstruction>? sites)) {
+            return;
+        }
+        foreach (CfgInstruction site in sites) {
+            RemoveNested(_anchorSitePairsBySite, site, anchor);
+        }
+    }
+
+    private void RemoveAnchorDependents(CfgInstruction anchor) {
+        if (!_anchorDependents.Remove(anchor, out List<AnchorDependent>? dependents)) {
+            return;
+        }
+        foreach (AnchorDependent dependent in dependents) {
+            RemoveIndexed(_anchorDependentsBySite, dependent.Site, (anchor, dependent));
+        }
+    }
+
+    private void RemoveDependentsForSite(CfgInstruction site) {
+        if (!_anchorDependentsBySite.Remove(site, out List<(CfgInstruction Anchor, AnchorDependent Dependent)>? entries)) {
+            return;
+        }
+        foreach ((CfgInstruction anchor, AnchorDependent dependent) in entries) {
+            if (!_anchorDependents.TryGetValue(anchor, out List<AnchorDependent>? dependents)) {
+                continue;
+            }
+            dependents.Remove(dependent);
             if (dependents.Count == 0) {
                 _anchorDependents.Remove(anchor);
             }
         }
-        _anchorSitePairs.RemoveWhere(pair => ReferenceEquals(pair.Site, instruction) || ReferenceEquals(pair.Anchor, instruction));
-        _anchorKnownUnion.Remove(instruction);
-        _pendingAnchorWalks.Remove(instruction);
-        _siteTargets.Remove(instruction);
-        _recordArrayTargets.Remove(instruction);
-        foreach ((CfgInstruction Site, SegmentedAddress Target) edgeKey in _edgeSources.Keys.ToList()
-            .Where(edgeKey => ReferenceEquals(edgeKey.Site, instruction))) {
-            _edgeSources.Remove(edgeKey);
+    }
+
+    private bool RemovePendingBucket(CfgInstruction trigger, out List<DiscoveryCandidate> pending) {
+        if (!_pending.Remove(trigger, out List<DiscoveryCandidate>? removed)) {
+            pending = [];
+            return false;
         }
-        _cappedSites.Remove(instruction);
-        _watchedSiteCells.RemoveWhere(cell => ReferenceEquals(cell.Site, instruction));
-        foreach (TableDependent dependent in _evaluatedTableSegments.Keys
-            .Where(key => ReferenceEquals(key.Site, instruction)).ToList()) {
-            _evaluatedTableSegments.Remove(dependent);
+        pending = removed;
+        foreach (DiscoveryCandidate candidate in pending) {
+            if (candidate.Predecessor is { } predecessor) {
+                RemoveIndexed(_pendingByPredecessor, predecessor, (trigger, candidate));
+            }
         }
-        _pending.Remove(instruction);
-        foreach ((CfgInstruction trigger, List<DiscoveryCandidate> pending) in _pending.ToList()) {
-            pending.RemoveAll(candidate => ReferenceEquals(candidate.Predecessor, instruction));
+        return true;
+    }
+
+    private void ClearPendingBucket(CfgInstruction trigger, List<DiscoveryCandidate> pending) {
+        foreach (DiscoveryCandidate candidate in pending) {
+            if (candidate.Predecessor is { } predecessor) {
+                RemoveIndexed(_pendingByPredecessor, predecessor, (trigger, candidate));
+            }
+        }
+        pending.Clear();
+    }
+
+    private void RemovePendingForPredecessor(CfgInstruction predecessor) {
+        if (!_pendingByPredecessor.Remove(predecessor, out List<(CfgInstruction Trigger, DiscoveryCandidate Candidate)>? entries)) {
+            return;
+        }
+        foreach ((CfgInstruction trigger, DiscoveryCandidate candidate) in entries) {
+            if (!_pending.TryGetValue(trigger, out List<DiscoveryCandidate>? pending)) {
+                continue;
+            }
+            pending.Remove(candidate);
             if (pending.Count == 0) {
                 _pending.Remove(trigger);
             }
         }
-        bool proofStateRemoved = false;
-        foreach ((SegmentedAddress callee, List<PendingCallSite> sites) in _pendingCallSites.ToList()) {
-            int before = sites.Count;
-            sites.RemoveAll(site => {
-                int anchorsBefore = site.Anchors.Count;
-                site.Anchors.RemoveAll(pair => ReferenceEquals(pair.Anchor, instruction));
-                proofStateRemoved |= anchorsBefore != site.Anchors.Count;
-                return ReferenceEquals(site.Call, instruction);
-            });
-            proofStateRemoved |= before != sites.Count;
-            if (sites.Count == 0) {
-                proofStateRemoved |= _pendingCallSites.Remove(callee);
+    }
+
+    private bool RemovePendingCallSite(SegmentedAddress callee, PendingCallSite site) {
+        if (!_pendingCallSites.TryGetValue(callee, out List<PendingCallSite>? sites) || !sites.Remove(site)) {
+            return false;
+        }
+        RemoveIndexed(_pendingCallSitesByCall, site.Call, (callee, site));
+        foreach ((_, CfgInstruction anchor) in site.Anchors) {
+            RemoveIndexed(_pendingCallSitesByAnchor, anchor, (callee, site));
+        }
+        if (sites.Count == 0) {
+            _pendingCallSites.Remove(callee);
+        }
+        return true;
+    }
+
+    private bool RemovePendingCallAnchor(SegmentedAddress callee, PendingCallSite site,
+        (ushort KnownBeforeCall, CfgInstruction Anchor) pair) {
+        if (!site.Anchors.Remove(pair)) {
+            return false;
+        }
+        RemoveIndexed(_pendingCallSitesByAnchor, pair.Anchor, (callee, site));
+        return true;
+    }
+
+    private bool RemovePendingCallState(CfgInstruction instruction) {
+        bool removed = false;
+        if (_pendingCallSitesByCall.Remove(instruction, out List<(SegmentedAddress Callee, PendingCallSite Site)>? callEntries)) {
+            foreach ((SegmentedAddress callee, PendingCallSite site) in callEntries.ToArray()) {
+                removed |= RemovePendingCallSite(callee, site);
             }
         }
-        _rootGuessSite.Remove(instruction);
-        foreach ((CfgInstruction root, CfgInstruction? site) in _rootGuessSite.ToList()
-            .Where(pair => ReferenceEquals(pair.Value, instruction))) {
+        if (_pendingCallSitesByAnchor.Remove(instruction, out List<(SegmentedAddress Callee, PendingCallSite Site)>? anchorEntries)) {
+            foreach ((SegmentedAddress callee, PendingCallSite site) in anchorEntries.ToArray()) {
+                if (!_pendingCallSites.TryGetValue(callee, out List<PendingCallSite>? sites) || !sites.Contains(site)) {
+                    continue;
+                }
+                foreach ((ushort KnownBeforeCall, CfgInstruction Anchor) pair in site.Anchors
+                    .Where(pair => ReferenceEquals(pair.Anchor, instruction)).ToArray()) {
+                    removed |= RemovePendingCallAnchor(callee, site, pair);
+                }
+            }
+        }
+        return removed;
+    }
+
+    private void SetRootGuessSite(CfgInstruction root, CfgInstruction? site) {
+        RemoveRootGuessSite(root);
+        _rootGuessSite[root] = site;
+        if (site is not null) {
+            AddIndexed(_rootGuessSitesBySite, site, root);
+        }
+    }
+
+    private bool RemoveRootGuessSite(CfgInstruction root) {
+        if (!_rootGuessSite.Remove(root, out CfgInstruction? site)) {
+            return false;
+        }
+        if (site is not null) {
+            RemoveIndexed(_rootGuessSitesBySite, site, root);
+        }
+        return true;
+    }
+
+    private void RemoveRootGuessSitesForSite(CfgInstruction site) {
+        if (!_rootGuessSitesBySite.Remove(site, out List<CfgInstruction>? roots)) {
+            return;
+        }
+        foreach (CfgInstruction root in roots) {
             _rootGuessSite.Remove(root);
         }
+    }
+
+    private void SetBlockedCalleeProof(SegmentedAddress callee, BlockedOn blockedOn) {
+        RemoveBlockedCalleeProof(callee);
+        _blockedCalleeProof[callee] = blockedOn;
+        AddNested(_blockedCalleeProofByBlocker, blockedOn.Callee, callee);
+    }
+
+    private bool RemoveBlockedCalleeProof(SegmentedAddress callee) {
+        if (!_blockedCalleeProof.Remove(callee, out BlockedOn blockedOn)) {
+            return false;
+        }
+        RemoveNested(_blockedCalleeProofByBlocker, blockedOn.Callee, callee);
+        return true;
+    }
+
+    private void ForgetInstruction(CfgInstruction instruction) {
+        CallPreservation.Forget(instruction.Address);
+        RemoveAnchorDependents(instruction);
+        RemoveDependentsForSite(instruction);
+        RemoveAnchorSitePairsForSite(instruction);
+        RemoveAnchorSitePairsForAnchor(instruction);
+        _anchorKnownUnion.Remove(instruction);
+        _pendingAnchorWalks.Remove(instruction);
+        _siteTargets.Remove(instruction);
+        _recordArrayTargets.Remove(instruction);
+        _edgeSources.Remove(instruction);
+        _cappedSites.Remove(instruction);
+        _watchedSiteCells.Remove(instruction);
+        _evaluatedTableSegments.Remove(instruction);
+        RemovePendingBucket(instruction, out _);
+        RemovePendingForPredecessor(instruction);
+        bool proofStateRemoved = RemovePendingCallState(instruction);
+        RemoveRootGuessSite(instruction);
+        RemoveRootGuessSitesForSite(instruction);
         // The registry calls the index before the explorer, so the address test runs after the
         // node's own removal: an address with no node left loses its callee proof state.
         if (!_nodeIndex.HasAddress(instruction.Address)) {
             proofStateRemoved |= _provedReturnKind.Remove(instruction.Address);
             proofStateRemoved |= _refusedCalleeProof.Remove(instruction.Address);
             proofStateRemoved |= _incompleteCalleeProof.Remove(instruction.Address);
-            proofStateRemoved |= _blockedCalleeProof.Remove(instruction.Address);
-            foreach ((SegmentedAddress callee, BlockedOn blocker) in _blockedCalleeProof.ToList()
-                .Where(pair => pair.Value.Callee == instruction.Address)) {
-                proofStateRemoved |= _blockedCalleeProof.Remove(callee);
+            proofStateRemoved |= RemoveBlockedCalleeProof(instruction.Address);
+            if (_blockedCalleeProofByBlocker.Remove(instruction.Address, out HashSet<SegmentedAddress>? blockedCallees)) {
+                foreach (SegmentedAddress callee in blockedCallees) {
+                    proofStateRemoved |= RemoveBlockedCalleeProof(callee);
+                }
             }
             _requestedCalleeProofs.Remove(instruction.Address);
             _recordArrayReportLines.Remove(instruction.Address);
@@ -591,7 +776,8 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         }
         List<SegmentedAddress> retracted = [];
         foreach (SegmentedAddress target in recordTargets) {
-            if (!_edgeSources.TryGetValue((site, target), out HashSet<ExploreSource>? sources)
+            if (!_edgeSources.TryGetValue(site, out Dictionary<SegmentedAddress, HashSet<ExploreSource>>? siteEdges)
+                || !siteEdges.TryGetValue(target, out HashSet<ExploreSource>? sources)
                 || sources.Count != 1
                 || !sources.Contains(ExploreSource.RecordEntry)) {
                 continue;
@@ -729,7 +915,7 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
             return;
         }
         List<DiscoveryCandidate> retry = new(pending);
-        pending.Clear();
+        ClearPendingBucket(trigger, pending);
         Queue<ExploreItem> worklist = new();
         foreach (DiscoveryCandidate candidate in retry) {
             if (!IsPendingPredecessorUsable(candidate.Predecessor)) {
@@ -741,7 +927,7 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         }
         Drain(worklist);
         if (pending.Count == 0) {
-            _pending.Remove(trigger);
+            RemovePendingBucket(trigger, out _);
         }
     }
 
@@ -769,9 +955,11 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
             }
         }
         if (candidate.Source != ExploreSource.Static && candidate.Predecessor is not null) {
-            (CfgInstruction, SegmentedAddress) edgeKey = (candidate.Predecessor, candidate.Target);
-            if (!_edgeSources.TryGetValue(edgeKey, out HashSet<ExploreSource>? sources)) {
-                sources = _edgeSources[edgeKey] = [];
+            if (!_edgeSources.TryGetValue(candidate.Predecessor, out Dictionary<SegmentedAddress, HashSet<ExploreSource>>? siteEdges)) {
+                siteEdges = _edgeSources[candidate.Predecessor] = [];
+            }
+            if (!siteEdges.TryGetValue(candidate.Target, out HashSet<ExploreSource>? sources)) {
+                sources = siteEdges[candidate.Target] = [];
             }
             sources.Add(candidate.Source);
         }
@@ -804,6 +992,9 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         }
         if (!pending.Contains(candidate)) {
             pending.Add(candidate);
+            if (candidate.Predecessor is { } predecessor) {
+                AddIndexed(_pendingByPredecessor, predecessor, (trigger, candidate));
+            }
         }
         trigger.HasDiscoveryDependents = true;
     }
@@ -1074,7 +1265,7 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
             _nodeIndex.Insert(candidate);
             _drainInserted = true;
             if (item.GuessRoot is null && IsGuess(item.Source)) {
-                _rootGuessSite[candidate] = item.Predecessor;
+                SetRootGuessSite(candidate, item.Predecessor);
             }
             if (item.Predecessor is not null) {
                 _nodeLinker.Link(item.EdgeType, item.Predecessor, candidate);
@@ -1224,7 +1415,9 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         // each anchor's executions evaluate the same operand at a different observed point on the
         // path, and the per-site target set deduplicates the values they propose. A refusal under
         // one anchor is not recorded: a later anchor may know more registers.
-        if (item.Anchor is null || !site.IsSpeculative || _anchorSitePairs.Contains((site, item.Anchor))) {
+        if (item.Anchor is null || !site.IsSpeculative
+            || (_anchorSitePairsBySite.TryGetValue(site, out HashSet<CfgInstruction>? pairAnchors)
+                && pairAnchors.Contains(item.Anchor))) {
             return;
         }
         if (site.DisplayAst is not InstructionNode { Parameters: [var parameter] } display
@@ -1303,11 +1496,12 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
     }
 
     private void AddDependent(CfgInstruction anchor, AnchorDependent dependent) {
-        _anchorSitePairs.Add((dependent.Site, anchor));
+        AddAnchorSitePair(dependent.Site, anchor);
         if (!_anchorDependents.TryGetValue(anchor, out List<AnchorDependent>? dependents)) {
             dependents = _anchorDependents[anchor] = [];
         }
         dependents.Add(dependent);
+        AddIndexed(_anchorDependentsBySite, dependent.Site, (anchor, dependent));
         anchor.HasDiscoveryDependents = true;
     }
 
@@ -1385,7 +1579,8 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
     /// </summary>
     private void EvaluateTableDependent(CfgInstruction anchor, TableDependent dependent) {
         ushort segment = _state.SegmentRegisters.UInt16[(uint)dependent.SegmentRegisterIndex];
-        if (_evaluatedTableSegments.TryGetValue(dependent, out ushort last) && last == segment) {
+        if (_evaluatedTableSegments.TryGetValue(dependent.Site, out Dictionary<TableDependent, ushort>? evaluatedSegments)
+            && evaluatedSegments.TryGetValue(dependent, out ushort last) && last == segment) {
             return;
         }
         HashSet<ushort> entries = new();
@@ -1399,7 +1594,10 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
             }
             entries.Add(entry);
         }
-        _evaluatedTableSegments[dependent] = segment;
+        if (!_evaluatedTableSegments.TryGetValue(dependent.Site, out Dictionary<TableDependent, ushort>? segmentsToWrite)) {
+            segmentsToWrite = _evaluatedTableSegments[dependent.Site] = [];
+        }
+        segmentsToWrite[dependent] = segment;
         foreach (ushort entry in entries) {
             SubmitAnchorCandidate(anchor, dependent,
                 new SegmentedAddress(dependent.Site.Address.Segment, entry), ExploreSource.TableEntry);
@@ -1407,7 +1605,10 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
     }
 
     private void WatchSiteCell(AnchorDependent dependent, int cellSize, uint physical) {
-        if (!_watchedSiteCells.Add((physical, cellSize, dependent.Site))) {
+        if (!_watchedSiteCells.TryGetValue(dependent.Site, out HashSet<(uint Start, int Size)>? cells)) {
+            cells = _watchedSiteCells[dependent.Site] = [];
+        }
+        if (!cells.Add((physical, cellSize))) {
             return;
         }
         _watchedCells.Watch(physical, cellSize, new WatchedPointerCells.WatchedCellDependent(
@@ -1653,7 +1854,7 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
                     if (!BlockerKnownToReturn(blocker)) {
                         continue;
                     }
-                    _blockedCalleeProof.Remove(callee);
+                    RemoveBlockedCalleeProof(callee);
                 }
                 _incompleteCalleeProof.Remove(callee);
                 CalleeReturnScanner.ScanResult result =
@@ -1677,13 +1878,13 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
                         break;
                     default:
                         if (result.BlockedOn is { } blockedOn) {
-                            _blockedCalleeProof[callee] = blockedOn;
+                            SetBlockedCalleeProof(callee, blockedOn);
                             if (_requestedCalleeProofs.Add(blockedOn.Callee)) {
                                 _proofScanNeeded = true;
                                 progress = true;
                             }
                         } else {
-                            _blockedCalleeProof.Remove(callee);
+                            RemoveBlockedCalleeProof(callee);
                             _refusedCalleeProof.Add(callee);
                         }
                         break;
@@ -1829,7 +2030,7 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
     private void ProveCallee(SegmentedAddress callee, ReturnDistance kind) {
         _provedReturnKind[callee] = kind;
         _requestedCalleeProofs.Remove(callee);
-        _blockedCalleeProof.Remove(callee);
+        RemoveBlockedCalleeProof(callee);
         _loggerService.LogDebug("Callee {Address} proven to return ({Kind}) by its speculative subgraph",
             callee, kind);
         DrainPendingCallSites(callee, kind);
@@ -1855,10 +2056,12 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         if (record is null) {
             record = new PendingCallSite(callNode, []);
             sites.Add(record);
+            AddIndexed(_pendingCallSitesByCall, callNode, (callee, record));
             added = true;
         }
         if (anchor is not null && !record.Anchors.Contains((knownBeforeCall, anchor))) {
             record.Anchors.Add((knownBeforeCall, anchor));
+            AddIndexed(_pendingCallSitesByAnchor, anchor, (callee, record));
             added = true;
         }
         _proofScanNeeded |= added;
@@ -1883,9 +2086,8 @@ public class SpeculativeExplorer : InstructionReplacer, ICallTargetRegistry {
         List<PendingCallSite> matching = sites
             .Where(site => provenDistance is null || ReturnDistanceFacts.SiteDistance(site.Call) == provenDistance.Value)
             .ToList();
-        sites.RemoveAll(matching.Contains);
-        if (sites.Count == 0) {
-            _pendingCallSites.Remove(callee);
+        foreach (PendingCallSite site in matching) {
+            RemovePendingCallSite(callee, site);
         }
         Queue<ExploreItem> worklist = new();
         foreach (PendingCallSite site in matching) {
