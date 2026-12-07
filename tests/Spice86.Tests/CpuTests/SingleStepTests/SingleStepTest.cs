@@ -185,7 +185,7 @@ public class SingleStepTest : IDisposable {
         string jsonContent = reader.ReadToEnd();
 
         // Deserialize directly to list of CpuTest - logic is encapsulated
-        var tests = JsonSerializer.Deserialize<List<JsonElement>>(jsonContent);
+        List<JsonElement>? tests = JsonSerializer.Deserialize<List<JsonElement>>(jsonContent);
         if (tests == null) {
             return null;
         }

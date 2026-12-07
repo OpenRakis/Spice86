@@ -96,13 +96,7 @@ internal sealed class McpHttpHost : IAsyncDisposable {
             await context.Response.Body.FlushAsync();
         });
 
-        try {
-            _app.StartAsync().GetAwaiter().GetResult();
-        } catch {
-            _app.DisposeAsync().AsTask().GetAwaiter().GetResult();
-            _app = null;
-            throw;
-        }
+        _app.Start();
 
         IServerAddressesFeature? addressesFeature = _app.Services
             .GetService<IServer>()
@@ -113,12 +107,9 @@ internal sealed class McpHttpHost : IAsyncDisposable {
         } else {
             Port = port;
         }
-
-        _loggerService.LogInformation("MCP HTTP server started on http://127.0.0.1:{Port}/mcp", Port);
-    }
-
-    public void Stop() {
-        Task.Run(() => DisposeAsync().AsTask()).GetAwaiter().GetResult();
+        if (_loggerService.IsEnabled(LogLevel.Information)) {
+            _loggerService.LogInformation("MCP HTTP server started on http://127.0.0.1:{Port}/mcp", Port);
+        }
     }
 
     public async ValueTask DisposeAsync() {
@@ -127,8 +118,8 @@ internal sealed class McpHttpHost : IAsyncDisposable {
         }
         _disposed = true;
         if (_app != null) {
-            await _app.StopAsync();
-            await _app.DisposeAsync();
+            await _app.StopAsync().ConfigureAwait(false);
+            await _app.DisposeAsync().ConfigureAwait(false);
             _app = null;
         }
         _mcpFileLogger?.Dispose();
