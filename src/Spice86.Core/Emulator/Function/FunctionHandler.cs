@@ -254,9 +254,9 @@ public class FunctionHandler {
     /// activation unconditionally: the interpreter continues at the CS:IP its action left, including the
     /// override's own address. A strict override, which generated code registers through
     /// <see cref="FunctionInformation.ForbidsInterpreterFallback"/>, owns the complete control flow of its
-    /// code, so <see cref="RunOverrideChain"/> keeps dispatching until control reaches another override or
-    /// the call's expected return address. A stopped machine ends the dispatch, and a non-matching unwind,
-    /// or an unwind with no expected return address, propagates.
+    /// code, so <see cref="RunOverrideChain"/> keeps dispatching until control reaches the call's expected
+    /// return address. A stopped machine ends the dispatch, and a non-matching unwind, or an unwind with no
+    /// expected return address, propagates.
     /// </summary>
     /// <param name="initialFunction">The override the call itself entered.</param>
     /// <param name="expectedReturnAddress">Return address of the call, or null when the call defines none.</param>
@@ -290,7 +290,7 @@ public class FunctionHandler {
             }
             SegmentedAddress landedAddress = _state.IpSegmentedAddress;
             bool atExpectedReturn = caller.ExpectedReturnAddress is { } expectedReturn && landedAddress == expectedReturn;
-            if (atExpectedReturn && caller.ContinuesAtExpectedReturn) {
+            if (atExpectedReturn) {
                 return;
             }
             if (caller.AcceptsRedirectedReturn(landedAddress, _state.StackPhysicalAddress)) {
@@ -304,9 +304,6 @@ public class FunctionHandler {
             if (run == LandingRun.Ran) {
                 lastRunOverride = registered ?? lastRunOverride;
                 continue;
-            }
-            if (atExpectedReturn) {
-                return;
             }
             string origin = lastRunOverride is null
                 ? $"The call expecting to return to {caller.ExpectedReturnAddress}"
@@ -417,9 +414,6 @@ public class FunctionHandler {
 
         /// <inheritdoc />
         public SegmentedAddress? ExpectedReturnAddress => _expectedReturnAddress;
-
-        /// <inheritdoc />
-        public bool ContinuesAtExpectedReturn => false;
 
         /// <inheritdoc />
         public bool AcceptsRedirectedReturn(SegmentedAddress landedAddress, uint stackPhysicalAddress) => false;

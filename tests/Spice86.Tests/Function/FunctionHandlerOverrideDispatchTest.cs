@@ -60,38 +60,6 @@ public class FunctionHandlerOverrideDispatchTest {
         context.State.IpSegmentedAddress.Should().Be(expectedReturn);
     }
 
-    [Fact]
-    public void ANestedCallReturningToAnOverriddenReturnAddressDispatchesTheOverrideThere() {
-        // Arrange: an outer frame on the call stack, then a call whose return address is itself overridden
-        TestContext context = CreateContext();
-        SegmentedAddress outerEntry = Address(0x3000);
-        SegmentedAddress callee = Address(0x1000);
-        SegmentedAddress returnAddress = Address(0x1010);
-        SegmentedAddress partitionAfterReturn = Address(0x1020);
-        List<string> invoked = [];
-        DefineOverride(context, callee, () => {
-            invoked.Add("callee");
-            Transfer(context.State, returnAddress);
-        });
-        DefineOverride(context, returnAddress, () => {
-            invoked.Add("returnAddressPartition");
-            Transfer(context.State, partitionAfterReturn);
-        });
-        DefineTerminatingOverride(context, partitionAfterReturn, () => {
-            invoked.Add("terminalPartition");
-            context.State.IsRunning = false;
-        });
-        context.FunctionHandler.Call(CallType.NEAR16, outerEntry, Address(0x3001), null, "outer");
-
-        // Act
-        CallFromInterpreter(context, CallType.NEAR16, callee, returnAddress);
-
-        // Assert: the chain ends on the terminal override, which stopped the machine instead of handing back
-        invoked.Should().Equal("callee", "returnAddressPartition", "terminalPartition");
-        context.State.IpSegmentedAddress.Should().Be(partitionAfterReturn);
-        context.State.IsRunning.Should().BeFalse();
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

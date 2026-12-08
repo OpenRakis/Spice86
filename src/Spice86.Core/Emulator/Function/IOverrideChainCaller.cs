@@ -10,12 +10,6 @@ internal interface IOverrideChainCaller {
     /// <summary>Address the call expects to return to, or null when the call defines none.</summary>
     SegmentedAddress? ExpectedReturnAddress { get; }
 
-    /// <summary>True when the caller itself continues at the expected return address, so an override
-    /// registered there must not run: C# code would otherwise execute that code twice. False for the
-    /// interpreter, which only dispatches overrides on call instructions and would otherwise execute the
-    /// original assembly at that address.</summary>
-    bool ContinuesAtExpectedReturn { get; }
-
     /// <summary>Tells whether control landing on <paramref name="landedAddress"/> is an accepted
     /// redirected return of the call, so the chain ends there without running any override.
     /// The interpreter accepts none; generated C# code accepts the return addresses the call was

@@ -55,9 +55,6 @@ internal sealed class CSharpCallChainCaller : IOverrideChainCaller {
     public SegmentedAddress? ExpectedReturnAddress => _expectedReturn;
 
     /// <inheritdoc />
-    public bool ContinuesAtExpectedReturn => true;
-
-    /// <inheritdoc />
     public bool AcceptsRedirectedReturn(SegmentedAddress landedAddress, uint stackPhysicalAddress) {
         bool accepted = IsRedirectedReturn(_redirectedReturns, landedAddress, stackPhysicalAddress, _expectedStackAddress);
         EndedAtRedirectedReturn |= accepted;
