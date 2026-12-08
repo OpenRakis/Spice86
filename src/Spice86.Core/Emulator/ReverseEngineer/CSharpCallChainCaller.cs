@@ -14,6 +14,8 @@ internal sealed class CSharpCallChainCaller : IOverrideChainCaller {
     private readonly SegmentedAddress _expectedReturn;
     private readonly uint _expectedStackAddress;
     private readonly SegmentedAddress[] _redirectedReturns;
+    private readonly bool _observedTransfersOnly;
+    private readonly CallLanding[] _landings;
 
     /// <summary>Creates the caller waiting for a call that expects to return to
     /// <paramref name="expectedReturn"/>, started with the stack at <paramref name="expectedStackAddress"/>.</summary>
@@ -21,11 +23,17 @@ internal sealed class CSharpCallChainCaller : IOverrideChainCaller {
     /// <param name="expectedReturn">Address the call expects to return to.</param>
     /// <param name="expectedStackAddress">Stack address before the call.</param>
     /// <param name="redirectedReturns">Other addresses the call accepts as its return.</param>
-    public CSharpCallChainCaller(GeneratedCallRunner runner, SegmentedAddress expectedReturn, uint expectedStackAddress, SegmentedAddress[] redirectedReturns) {
+    /// <param name="observedTransfersOnly">Whether the call may only run landings discovery observed.</param>
+    /// <param name="landings">Landings discovery observed for the call.</param>
+    public CSharpCallChainCaller(GeneratedCallRunner runner, SegmentedAddress expectedReturn,
+        uint expectedStackAddress, SegmentedAddress[] redirectedReturns,
+        bool observedTransfersOnly, CallLanding[] landings) {
         _runner = runner;
         _expectedReturn = expectedReturn;
         _expectedStackAddress = expectedStackAddress;
         _redirectedReturns = redirectedReturns;
+        _observedTransfersOnly = observedTransfersOnly;
+        _landings = landings;
     }
 
     /// <summary>True when the chain ended at a redirected return address instead of the expected one.</summary>
@@ -56,8 +64,38 @@ internal sealed class CSharpCallChainCaller : IOverrideChainCaller {
         return accepted;
     }
 
-    /// <inheritdoc />
-    public bool RunOverride(FunctionInformation function, Func<int, Action> functionOverride) {
+    /// <summary>Runs the code this call allows at <paramref name="landedAddress"/>. With observed
+    /// transfers only, only the landings discovery observed for this call run; a landing on another
+    /// registered override fails as untested, and a landing with no override leaves the shared chain
+    /// to unwind.</summary>
+    public LandingRun RunLanding(SegmentedAddress landedAddress, FunctionInformation? registeredOverride) {
+        if (!_observedTransfersOnly) {
+            if (registeredOverride is not { FunctionOverride: { } functionOverride }) {
+                return LandingRun.NothingToRun;
+            }
+            RunRegisteredOverride(registeredOverride, functionOverride);
+            return LandingRun.Ran;
+        }
+
+        CallLanding? landing = null;
+        foreach (CallLanding candidate in _landings) {
+            if (candidate.Address == landedAddress) {
+                landing = candidate;
+                break;
+            }
+        }
+        if (landing is { } armed) {
+            RunArmedLanding(armed);
+            return LandingRun.Ran;
+        }
+        if (_runner.SearchFunctionOverride(landedAddress) is not null) {
+            throw _runner.FailAsUntested(
+                $"The call expecting to return to {_expectedReturn} landed at {landedAddress}, which discovery did not observe it landing on");
+        }
+        return LandingRun.NothingToRun;
+    }
+
+    private void RunRegisteredOverride(FunctionInformation function, Func<int, Action> functionOverride) {
         SegmentedAddress actualReturn = _runner.State.IpSegmentedAddress;
         uint actualStackAddress = _runner.State.StackPhysicalAddress;
         if (actualStackAddress < _expectedStackAddress) {
@@ -74,13 +112,9 @@ internal sealed class CSharpCallChainCaller : IOverrideChainCaller {
         // A consumed unwind leaves CS:IP at an accepted return address, so the next step of the chain ends it.
         _runner.ExecuteCallConsumingUnwindTo(functionOverride,
             () => functionOverride.Invoke(0).Invoke(), _expectedReturn, _expectedStackAddress, _redirectedReturns);
-        return false;
     }
 
-    /// <summary>Runs an armed landing inside the call, with the same nesting logging
-    /// <see cref="RunOverride"/> performs.</summary>
-    /// <param name="landing">The observed landing control reached.</param>
-    public void RunLanding(CallLanding landing) {
+    private void RunArmedLanding(CallLanding landing) {
         SegmentedAddress actualReturn = _runner.State.IpSegmentedAddress;
         uint actualStackAddress = _runner.State.StackPhysicalAddress;
         string? functionName = landing.Entry.Method.Name;

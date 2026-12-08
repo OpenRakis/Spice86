@@ -25,11 +25,9 @@ internal interface IOverrideChainCaller {
     /// <returns>True when the chain must end at <paramref name="landedAddress"/>.</returns>
     bool AcceptsRedirectedReturn(SegmentedAddress landedAddress, uint stackPhysicalAddress);
 
-    /// <summary>Runs one override reached by the chain.</summary>
-    /// <param name="function">The override's registration.</param>
-    /// <param name="functionOverride">The override to run.</param>
-    /// <returns>True when the call ended inside the override, so the chain must stop.</returns>
-    bool RunOverride(FunctionInformation function, Func<int, Action> functionOverride);
+    /// <summary>Runs the code this call allows at <paramref name="landedAddress"/>, where
+    /// <paramref name="registeredOverride"/> is the override registered there, if any.</summary>
+    LandingRun RunLanding(SegmentedAddress landedAddress, FunctionInformation? registeredOverride);
 
     /// <summary>Called when the machine stopped during the chain, before the chain ends.</summary>
     void OnMachineStopped();

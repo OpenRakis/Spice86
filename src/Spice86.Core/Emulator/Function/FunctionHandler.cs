@@ -81,8 +81,8 @@ public class FunctionHandler {
     /// <param name="name">Name to give to the function.</param>
     public void Call(CallType callType, SegmentedAddress entryAddress, SegmentedAddress? expectedReturnAddress, CfgInstruction? call, string? name) {
         FunctionInformation currentFunction = _functionCatalogue.GetOrCreateFunctionInformation(entryAddress, name);
-        if (UseCodeOverride && currentFunction.FunctionOverride is { } functionOverride) {
-            OverrideUntilControlReturnsToInterpreter(currentFunction, functionOverride, expectedReturnAddress);
+        if (UseCodeOverride && currentFunction.FunctionOverride is not null) {
+            OverrideUntilControlReturnsToInterpreter(currentFunction, expectedReturnAddress);
             // No need to register the function call, no associated ret was executed.
             return;
         }
@@ -259,15 +259,14 @@ public class FunctionHandler {
     /// or an unwind with no expected return address, propagates.
     /// </summary>
     /// <param name="initialFunction">The override the call itself entered.</param>
-    /// <param name="initialOverride">The code of the override the call itself entered.</param>
     /// <param name="expectedReturnAddress">Return address of the call, or null when the call defines none.</param>
     /// <exception cref="CallStackUnwindException">A strict override transferred control to an address with
     /// no override that is not the call's expected return address, so continuing would fall back to the
     /// interpreter.</exception>
     private void OverrideUntilControlReturnsToInterpreter(FunctionInformation initialFunction,
-        Func<int, Action> initialOverride, SegmentedAddress? expectedReturnAddress) {
+        SegmentedAddress? expectedReturnAddress) {
         InterpreterChainCaller caller = new(expectedReturnAddress);
-        if (caller.RunOverride(initialFunction, initialOverride)) {
+        if (caller.RunLanding(initialFunction.Address, initialFunction) == LandingRun.CallEnded) {
             return;
         }
         RunOverrideChain(caller, initialFunction);
@@ -297,11 +296,13 @@ public class FunctionHandler {
             if (caller.AcceptsRedirectedReturn(landedAddress, _state.StackPhysicalAddress)) {
                 return;
             }
-            if (FindOverride(landedAddress) is { FunctionOverride: { } nextOverride } next) {
-                if (caller.RunOverride(next, nextOverride)) {
-                    return;
-                }
-                lastRunOverride = next;
+            FunctionInformation? registered = FindOverride(landedAddress);
+            LandingRun run = caller.RunLanding(landedAddress, registered);
+            if (run == LandingRun.CallEnded) {
+                return;
+            }
+            if (run == LandingRun.Ran) {
+                lastRunOverride = registered ?? lastRunOverride;
                 continue;
             }
             if (atExpectedReturn) {
@@ -424,7 +425,14 @@ public class FunctionHandler {
         public bool AcceptsRedirectedReturn(SegmentedAddress landedAddress, uint stackPhysicalAddress) => false;
 
         /// <inheritdoc />
-        public bool RunOverride(FunctionInformation function, Func<int, Action> functionOverride) {
+        public LandingRun RunLanding(SegmentedAddress landedAddress, FunctionInformation? registeredOverride) {
+            if (registeredOverride is not { FunctionOverride: { } functionOverride }) {
+                return LandingRun.NothingToRun;
+            }
+            return RunOverride(registeredOverride, functionOverride) ? LandingRun.CallEnded : LandingRun.Ran;
+        }
+
+        private bool RunOverride(FunctionInformation function, Func<int, Action> functionOverride) {
             try {
                 Action? returnAction = functionOverride.Invoke(0);
                 returnAction?.Invoke();

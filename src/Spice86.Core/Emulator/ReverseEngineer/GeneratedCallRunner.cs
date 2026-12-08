@@ -41,6 +41,10 @@ internal sealed class GeneratedCallRunner {
 
     internal void Exit() => _exit();
 
+    internal Func<int, Action>? SearchFunctionOverride(SegmentedAddress address) => _searchFunctionOverride(address);
+
+    internal UnrecoverableException FailAsUntested(string message) => _failAsUntested(message);
+
     public void DefineCallLandings(SegmentedAddress expectedReturn, Func<int, Action>?[] targets, params CallLanding[] landings) {
         foreach (Func<int, Action>? target in targets) {
             _callLandings[(expectedReturn, target)] = landings;
@@ -66,55 +70,12 @@ internal sealed class GeneratedCallRunner {
         _state.IP = expectedReturnIp;
         SegmentedAddress expectedReturn = new SegmentedAddress(expectedReturnCs, expectedReturnIp);
         ExecuteCallConsumingUnwindTo(function, action, expectedReturn, expectedStackAddress, redirectedReturns);
-        CSharpCallChainCaller caller = new(this, expectedReturn, expectedStackAddress, redirectedReturns);
-        if (!observedTransfersOnly) {
-            _functionHandlerProvider.FunctionHandlerInUse.RunOverrideChain(caller, null);
-            return caller.EndedAtRedirectedReturn;
-        }
         Func<int, Action>? landingTarget = interruptCall ? null : function;
-        return RunObservedLandingChain(caller, expectedReturn,
-            _callLandings.GetValueOrDefault((expectedReturn, landingTarget), []));
-    }
-
-    /// <summary>
-    /// The generated calls' landing dispatch: where the override chain runs whatever override is
-    /// registered at a mid-call landing, this loop runs only the entries <paramref name="landings"/>
-    /// arms - the landings discovery observed for this call. Landing on an address another override
-    /// is registered at but the call never observed fails as untested; a landing with no override at
-    /// all unwinds exactly like the chain does.
-    /// </summary>
-    private bool RunObservedLandingChain(CSharpCallChainCaller caller, SegmentedAddress expectedReturn,
-        CallLanding[] landings) {
-        while (true) {
-            if (!_state.IsRunning) {
-                caller.OnMachineStopped();
-                return caller.EndedAtRedirectedReturn;
-            }
-            SegmentedAddress landedAddress = _state.IpSegmentedAddress;
-            if (landedAddress == expectedReturn
-                || caller.AcceptsRedirectedReturn(landedAddress, _state.StackPhysicalAddress)) {
-                return caller.EndedAtRedirectedReturn;
-            }
-            CallLanding? landing = null;
-            foreach (CallLanding candidate in landings) {
-                if (candidate.Address == landedAddress) {
-                    landing = candidate;
-                    break;
-                }
-            }
-            if (landing is { } armed) {
-                caller.RunLanding(armed);
-                continue;
-            }
-            if (_searchFunctionOverride(landedAddress) is not null) {
-                throw _failAsUntested(
-                    $"The call expecting to return to {expectedReturn} landed at {landedAddress}, which discovery did not observe it landing on");
-            }
-            throw new CallStackUnwindException(landedAddress,
-                $"The call expecting to return to {expectedReturn} transferred control to {landedAddress} " +
-                $"but there is no C# override at {landedAddress} and it is not the call's expected return address. " +
-                "Refusing to fall back to the interpreter.");
-        }
+        CallLanding[] landings = observedTransfersOnly ? _callLandings.GetValueOrDefault((expectedReturn, landingTarget), []) : [];
+        CSharpCallChainCaller caller = new(this, expectedReturn, expectedStackAddress, redirectedReturns,
+            observedTransfersOnly, landings);
+        _functionHandlerProvider.FunctionHandlerInUse.RunOverrideChain(caller, null);
+        return caller.EndedAtRedirectedReturn;
     }
 
     /// <summary>
