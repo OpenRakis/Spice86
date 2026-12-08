@@ -48,9 +48,9 @@ internal sealed class GeneratedCallRunner {
     /// <paramref name="redirectedReturns"/> (<c>true</c>) or at the expected return address
     /// (<c>false</c>).
     /// </summary>
-    public bool ExecuteCallEnsuringSameStack(ushort expectedReturnCs, ushort expectedReturnIp,
-        ushort targetCs, Func<int, Action> function, Action action, SegmentedAddress[] redirectedReturns, bool interruptCall,
-        bool observedTransfersOnly) {
+    public bool RunCall(ushort expectedReturnCs, ushort expectedReturnIp,
+        ushort targetCs, Func<int, Action> function, Action action, SegmentedAddress[] redirectedReturns,
+        Func<int, Action>? landingTarget, bool observedTransfersOnly) {
         uint expectedStackAddress = _state.StackPhysicalAddress;
         // CS is set to the callee's segment for the duration of the call: this is the segment the emulated
         // CPU runs in while inside the callee, so reads of CS (e.g. a "push CS" idiom) observe the right value.
@@ -62,7 +62,6 @@ internal sealed class GeneratedCallRunner {
         _state.IP = expectedReturnIp;
         SegmentedAddress expectedReturn = new SegmentedAddress(expectedReturnCs, expectedReturnIp);
         ExecuteCallConsumingUnwindTo(function, action, expectedReturn, expectedStackAddress, redirectedReturns);
-        Func<int, Action>? landingTarget = interruptCall ? null : function;
         CallLanding[] landings = observedTransfersOnly ? _callLandings.GetValueOrDefault((expectedReturn, landingTarget), []) : [];
         CSharpCallChainCaller caller = new(this, expectedReturn, expectedStackAddress, redirectedReturns,
             observedTransfersOnly, landings);

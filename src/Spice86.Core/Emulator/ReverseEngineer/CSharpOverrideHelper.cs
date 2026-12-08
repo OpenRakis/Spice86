@@ -925,12 +925,12 @@ public class CSharpOverrideHelper {
 
     private bool CallReturnedElsewhere(CallDistance callDistance, BitWidth bitWidth, ushort targetCs,
         ushort expectedReturnCs, ushort expectedReturnIp, Func<int, Action> function, SegmentedAddress[] redirectedReturns) {
-        return _generatedCalls.ExecuteCallEnsuringSameStack(expectedReturnCs, expectedReturnIp, targetCs, function, () => {
+        return _generatedCalls.RunCall(expectedReturnCs, expectedReturnIp, targetCs, function, () => {
             Stack.PushReturnAddress(callDistance, bitWidth,
                 new SegmentedAddress(expectedReturnCs, expectedReturnIp));
             Action returnAction = function.Invoke(0);
             returnAction.Invoke();
-        }, redirectedReturns, false, ObservedTransfersOnly);
+        }, redirectedReturns, function, ObservedTransfersOnly);
     }
 
     /// <summary>
@@ -1386,12 +1386,12 @@ public class CSharpOverrideHelper {
     }
 
     private bool ExecuteInterruptCall(ushort expectedReturnCs, ushort expectedReturnIp, ushort targetCs, Func<int, Action> function, SegmentedAddress[] redirectedReturns) {
-        return _generatedCalls.ExecuteCallEnsuringSameStack(expectedReturnCs, expectedReturnIp, targetCs, function, () => {
+        return _generatedCalls.RunCall(expectedReturnCs, expectedReturnIp, targetCs, function, () => {
             Stack.PushInterruptFrame(new SegmentedAddress(expectedReturnCs, expectedReturnIp));
             InterruptFlag = false;
             Action returnAction = function.Invoke(0);
             returnAction.Invoke();
-        }, redirectedReturns, true, ObservedTransfersOnly);
+        }, redirectedReturns, null, ObservedTransfersOnly);
     }
 
     /// <summary>
