@@ -23,33 +23,33 @@ using static Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Ast.CodeGen
 /// actual writing to source text happens elsewhere.
 /// </summary>
 internal sealed class TransferEmitter(CfgGeneratorContext context) {
-    private readonly object _callLandingsLock = new();
-    private readonly Dictionary<(SegmentedAddress ExpectedReturn, MethodGroupNode? Target), CallLandingListNode> _callLandings = [];
+    private readonly object _detoursBeforeReturnLock = new();
+    private readonly Dictionary<(SegmentedAddress ExpectedReturn, MethodGroupNode? Target), DetourBeforeReturnListNode> _detoursBeforeReturn = [];
 
-    /// <summary>The mid-call landings of every generated call site, keyed by the site's expected
+    /// <summary>The detours before return of every generated call site, keyed by the site's expected
     /// return address and callee (<c>null</c> for interrupt calls); the wiring constructor arms them
-    /// with <c>DefineCallLandings</c>.</summary>
-    internal IReadOnlyDictionary<(SegmentedAddress ExpectedReturn, MethodGroupNode? Target), CallLandingListNode> CallLandings => _callLandings;
+    /// with <c>DefineDetoursBeforeReturn</c>.</summary>
+    internal IReadOnlyDictionary<(SegmentedAddress ExpectedReturn, MethodGroupNode? Target), DetourBeforeReturnListNode> DetoursBeforeReturn => _detoursBeforeReturn;
 
-    /// <summary>Records the landings of the call site expecting to return to
+    /// <summary>Records the detours of the call site expecting to return to
     /// <paramref name="expectedReturn"/> through <paramref name="target"/>; recording the same pair
     /// twice with the same arms is a no-op.</summary>
     /// <exception cref="InvalidOperationException">Two records for the same return address and callee
-    /// observed different landings.</exception>
-    internal void RecordCallLandings(SegmentedAddress expectedReturn, MethodGroupNode? target, CallLandingListNode? landings) {
-        if (landings is null) {
+    /// observed different detours.</exception>
+    internal void RecordDetoursBeforeReturn(SegmentedAddress expectedReturn, MethodGroupNode? target, DetourBeforeReturnListNode? detours) {
+        if (detours is null) {
             return;
         }
         (SegmentedAddress, MethodGroupNode?) key = (expectedReturn, target);
-        lock (_callLandingsLock) {
-            if (_callLandings.TryGetValue(key, out CallLandingListNode? existing)) {
-                if (!existing.Arms.SequenceEqual(landings.Arms)) {
+        lock (_detoursBeforeReturnLock) {
+            if (_detoursBeforeReturn.TryGetValue(key, out DetourBeforeReturnListNode? existing)) {
+                if (!existing.Arms.SequenceEqual(detours.Arms)) {
                     throw new InvalidOperationException(
-                        $"Two call sites returning to {expectedReturn} observed different landing tables.");
+                        $"Two call sites returning to {expectedReturn} observed different detour tables.");
                 }
                 return;
             }
-            _callLandings[key] = landings;
+            _detoursBeforeReturn[key] = detours;
         }
     }
 
@@ -131,11 +131,11 @@ internal sealed class TransferEmitter(CfgGeneratorContext context) {
     public IVisitableAstNode EmitCallHelperAndContinuation(CallDistance distance, BitWidth width, CfgInstruction call, ResolvedCfgEdge calleeEdge, ushort? farCallTargetCs) {
         CallContinuation continuation = context.ResolveCallContinuation(call);
         MethodGroupNode function = FunctionReference(calleeEdge);
-        CallLandingListNode? landings = LandingsList(calleeEdge, continuation);
+        DetourBeforeReturnListNode? detours = DetoursBeforeReturnList(calleeEdge, continuation);
         return CodeGenerationAst.Sequence(
             EmitCallWithRedirectedDispatch(call, continuation,
-                CallHelper(distance, width, continuation.ExpectedReturnAddress, function, farCallTargetCs, true, continuation, landings),
-                CallHelperReturnedElsewhere(distance, width, continuation.ExpectedReturnAddress, function, farCallTargetCs, continuation, landings)),
+                CallHelper(distance, width, continuation.ExpectedReturnAddress, function, farCallTargetCs, true, continuation, detours),
+                CallHelperReturnedElsewhere(distance, width, continuation.ExpectedReturnAddress, function, farCallTargetCs, continuation, detours)),
             EmitPostCallContinuation(call, continuation));
     }
 
@@ -146,12 +146,12 @@ internal sealed class TransferEmitter(CfgGeneratorContext context) {
     /// omitted.
     /// </summary>
     public MethodCallNode CallHelper(CallDistance distance, BitWidth width, SegmentedAddress expectedReturn, MethodGroupNode function, ushort? targetCs,
-        bool singleObservedTarget, CallContinuation continuation, CallLandingListNode? landings) {
-        RecordCallLandings(expectedReturn, function, landings);
+        bool singleObservedTarget, CallContinuation continuation, DetourBeforeReturnListNode? detours) {
+        RecordDetoursBeforeReturn(expectedReturn, function, detours);
         return new ProcedureCallHelperNode(distance, width, CallHelperArguments(expectedReturn, function, targetCs)) {
             SingleObservedTarget = singleObservedTarget,
             ObservedContinuation = continuation.ObservedContinuationEdge is not null,
-            ObservedLandings = landings is not null
+            ObservedDetoursBeforeReturn = detours is not null
         };
     }
 
@@ -160,8 +160,8 @@ internal sealed class TransferEmitter(CfgGeneratorContext context) {
     /// redirected return addresses of <paramref name="continuation"/>, returning whether the call ended there.
     /// </summary>
     public MethodCallValueNode CallHelperReturnedElsewhere(CallDistance distance, BitWidth width,
-        SegmentedAddress expectedReturn, MethodGroupNode function, ushort? targetCs, CallContinuation continuation, CallLandingListNode? landings) {
-        RecordCallLandings(expectedReturn, function, landings);
+        SegmentedAddress expectedReturn, MethodGroupNode function, ushort? targetCs, CallContinuation continuation, DetourBeforeReturnListNode? detours) {
+        RecordDetoursBeforeReturn(expectedReturn, function, detours);
         List<IVisitableAstNode> arguments =
             [..CallHelperArguments(expectedReturn, function, targetCs), RedirectedAddressList(continuation)];
         return new ProcedureCallReturnedElsewhereHelperNode(distance, width, arguments.ToArray());
@@ -173,31 +173,31 @@ internal sealed class TransferEmitter(CfgGeneratorContext context) {
         new(continuation.RedirectedContinuationEdges.Select(edge => edge.Target.Address).ToArray());
 
     /// <summary>
-    /// The mid-call landings discovery observed for a call into <paramref name="calleeEdge"/>'s partition as a
+    /// The detours before return discovery observed for a call into <paramref name="calleeEdge"/>'s partition as a
     /// wiring-table row, or <c>null</c> when the callee's activation transfers to no partition
     /// entry while the call's frame is open and no row is needed.
     /// </summary>
-    public CallLandingListNode? LandingsList(ResolvedCfgEdge calleeEdge, CallContinuation continuation) =>
-        LandingsList([context.GetPartition(calleeEdge.Target)], continuation);
+    public DetourBeforeReturnListNode? DetoursBeforeReturnList(ResolvedCfgEdge calleeEdge, CallContinuation continuation) =>
+        DetoursBeforeReturnList([context.GetPartition(calleeEdge.Target)], continuation);
 
-    /// <summary>The <see cref="LandingsList(ResolvedCfgEdge, CallContinuation)"/> argument for a call whose
+    /// <summary>The <see cref="DetoursBeforeReturnList(ResolvedCfgEdge, CallContinuation)"/> argument for a call whose
     /// callee is known as a partition rather than an edge (the program interrupt handler the vector was
     /// observed to point to).</summary>
-    public CallLandingListNode? LandingsList(CfgCodePartition calleePartition, CallContinuation continuation) =>
-        LandingsList([calleePartition], continuation);
+    public DetourBeforeReturnListNode? DetoursBeforeReturnList(CfgCodePartition calleePartition, CallContinuation continuation) =>
+        DetoursBeforeReturnList([calleePartition], continuation);
 
-    /// <summary>The union of mid-call landings of all observed target partitions at one
+    /// <summary>The union of detours before return of all observed target partitions at one
     /// indirect call or interrupt site, keyed by the site's expected return address.</summary>
-    public CallLandingListNode? ObservedCallLandingsList(CfgInstruction instruction, CallContinuation continuation) =>
-        LandingsList(context.GetSuccessorEdges(instruction, InstructionSuccessorType.Normal)
+    public DetourBeforeReturnListNode? ObservedDetoursBeforeReturnList(CfgInstruction instruction, CallContinuation continuation) =>
+        DetoursBeforeReturnList(context.GetSuccessorEdges(instruction, InstructionSuccessorType.Normal)
             .Select(edge => context.GetPartition(edge.Target)), continuation);
 
-    private CallLandingListNode? LandingsList(IEnumerable<CfgCodePartition> calleePartitions, CallContinuation continuation) {
+    private DetourBeforeReturnListNode? DetoursBeforeReturnList(IEnumerable<CfgCodePartition> calleePartitions, CallContinuation continuation) {
         List<(SegmentedAddress Address, MethodGroupNode Entry)> arms = [];
         HashSet<SegmentedAddress> seen = [];
         foreach (CfgCodePartition calleePartition in calleePartitions) {
             foreach ((CfgCodePartition partition, CfgCodePartitionEntry entry) in
-                context.ResolveCallLandings(calleePartition, continuation.ExpectedReturnAddress)) {
+                context.ResolveDetoursBeforeReturn(calleePartition, continuation.ExpectedReturnAddress)) {
                 if (!seen.Add(entry.Address)) {
                     continue;
                 }
@@ -210,7 +210,7 @@ internal sealed class TransferEmitter(CfgGeneratorContext context) {
         if (arms.Count == 0) {
             return null;
         }
-        return new CallLandingListNode(arms.OrderBy(arm => arm.Address.Linear).ToList());
+        return new DetourBeforeReturnListNode(arms.OrderBy(arm => arm.Address.Linear).ToList());
     }
 
     /// <summary>

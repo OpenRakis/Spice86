@@ -58,7 +58,7 @@ internal sealed class DosChildProcessRunner {
     /// while a terminate resumes at an entry <paramref name="batchPrograms"/> arms, runs that
     /// entry; a resume at an address discovery never armed fails as untested.</summary>
     public Func<int, Action> RunBatchPrograms(Func<int, Action> program,
-        params CallLanding[] batchPrograms) => loadOffset => () => {
+        params DetourBeforeReturn[] batchPrograms) => loadOffset => () => {
         Func<int, Action> current = program;
         int currentLoadOffset = loadOffset;
         while (true) {
@@ -67,9 +67,9 @@ internal sealed class DosChildProcessRunner {
                 return;
             } catch (ProcessTerminatedException exception) {
                 Func<int, Action>? resume = null;
-                foreach (CallLanding landing in batchPrograms) {
-                    if (landing.Address == exception.Target) {
-                        resume = landing.Entry;
+                foreach (DetourBeforeReturn batchProgram in batchPrograms) {
+                    if (batchProgram.Address == exception.Target) {
+                        resume = batchProgram.Entry;
                         break;
                     }
                 }

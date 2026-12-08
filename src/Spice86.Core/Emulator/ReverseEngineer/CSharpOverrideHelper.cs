@@ -841,11 +841,11 @@ public class CSharpOverrideHelper {
     /// <param name="expectedReturnCs">The expected value of the CS register after the call.</param>
     /// <param name="expectedReturnIp">The expected value of the IP register after the call.</param>
     /// <param name="function">The function to call.</param>
-    /// <param name="redirectedReturns">Addresses the call was observed to return to besides the expected one.</param>
+    /// <param name="redirectedReturns">Addresses the call was observed to return to instead of the expected one, with the stack back at its level before the call (for example a callee that skips inline data after the call by adjusting its return address).</param>
     /// <returns><c>true</c> when the call ended at a redirected return address, <c>false</c> when it
     /// ended at the expected return address.</returns>
     public bool NearCallReturnedElsewhere(ushort expectedReturnCs, ushort expectedReturnIp, Func<int, Action> function, SegmentedAddress[] redirectedReturns) =>
-        CallReturnedElsewhere(CallDistance.Near, BitWidth.WORD_16, expectedReturnCs, expectedReturnIp, expectedReturnCs, function, redirectedReturns);
+        CallReturnedElsewhere(CallDistance.Near, BitWidth.WORD_16, new SegmentedAddress(expectedReturnCs, expectedReturnIp), expectedReturnCs, function, redirectedReturns);
 
     /// <summary>
     /// Performs a near call with a 32-bit operand size, pushing a 32-bit return EIP onto the stack
@@ -865,11 +865,11 @@ public class CSharpOverrideHelper {
     /// <param name="expectedReturnCs">The expected value of the CS register after the call.</param>
     /// <param name="expectedReturnIp">The expected value of the IP register after the call.</param>
     /// <param name="function">The function to call.</param>
-    /// <param name="redirectedReturns">Addresses the call was observed to return to besides the expected one.</param>
+    /// <param name="redirectedReturns">Addresses the call was observed to return to instead of the expected one, with the stack back at its level before the call (for example a callee that skips inline data after the call by adjusting its return address).</param>
     /// <returns><c>true</c> when the call ended at a redirected return address, <c>false</c> when it
     /// ended at the expected return address.</returns>
     public bool NearCall32ReturnedElsewhere(ushort expectedReturnCs, ushort expectedReturnIp, Func<int, Action> function, SegmentedAddress[] redirectedReturns) =>
-        CallReturnedElsewhere(CallDistance.Near, BitWidth.DWORD_32, expectedReturnCs, expectedReturnIp, expectedReturnCs, function, redirectedReturns);
+        CallReturnedElsewhere(CallDistance.Near, BitWidth.DWORD_32, new SegmentedAddress(expectedReturnCs, expectedReturnIp), expectedReturnCs, function, redirectedReturns);
 
     /// <summary>
     /// Performs a far call.
@@ -890,11 +890,11 @@ public class CSharpOverrideHelper {
     /// <param name="expectedReturnIp">The expected value of the IP register after the call.</param>
     /// <param name="targetCs">The CS value of the callee, executed in for the duration of the call.</param>
     /// <param name="function">The function to call.</param>
-    /// <param name="redirectedReturns">Addresses the call was observed to return to besides the expected one.</param>
+    /// <param name="redirectedReturns">Addresses the call was observed to return to instead of the expected one, with the stack back at its level before the call (for example a callee that skips inline data after the call by adjusting its return address).</param>
     /// <returns><c>true</c> when the call ended at a redirected return address, <c>false</c> when it
     /// ended at the expected return address.</returns>
     public bool FarCallReturnedElsewhere(ushort expectedReturnCs, ushort expectedReturnIp, ushort targetCs, Func<int, Action> function, SegmentedAddress[] redirectedReturns) =>
-        CallReturnedElsewhere(CallDistance.Far, BitWidth.WORD_16, expectedReturnCs, expectedReturnIp, targetCs, function, redirectedReturns);
+        CallReturnedElsewhere(CallDistance.Far, BitWidth.WORD_16, new SegmentedAddress(expectedReturnCs, expectedReturnIp), targetCs, function, redirectedReturns);
 
     /// <summary>
     /// Performs a far call with a 32-bit operand size, pushing the return address as a 32-bit far pointer
@@ -917,19 +917,18 @@ public class CSharpOverrideHelper {
     /// <param name="expectedReturnIp">The expected value of the IP register after the call.</param>
     /// <param name="targetCs">The CS value of the callee, executed in for the duration of the call.</param>
     /// <param name="function">The function to call.</param>
-    /// <param name="redirectedReturns">Addresses the call was observed to return to besides the expected one.</param>
+    /// <param name="redirectedReturns">Addresses the call was observed to return to instead of the expected one, with the stack back at its level before the call (for example a callee that skips inline data after the call by adjusting its return address).</param>
     /// <returns><c>true</c> when the call ended at a redirected return address, <c>false</c> when it
     /// ended at the expected return address.</returns>
     public bool FarCall32ReturnedElsewhere(ushort expectedReturnCs, ushort expectedReturnIp, ushort targetCs, Func<int, Action> function, SegmentedAddress[] redirectedReturns) =>
-        CallReturnedElsewhere(CallDistance.Far, BitWidth.DWORD_32, expectedReturnCs, expectedReturnIp, targetCs, function, redirectedReturns);
+        CallReturnedElsewhere(CallDistance.Far, BitWidth.DWORD_32, new SegmentedAddress(expectedReturnCs, expectedReturnIp), targetCs, function, redirectedReturns);
 
-    private bool CallReturnedElsewhere(CallDistance callDistance, BitWidth bitWidth,
-        ushort expectedReturnCs, ushort expectedReturnIp, ushort targetCs, Func<int, Action> function,
-        SegmentedAddress[] redirectedReturns) {
-        return _generatedCalls.RunCall(expectedReturnCs, expectedReturnIp, targetCs, function,
-            () => Stack.PushReturnAddress(callDistance, bitWidth,
-                new SegmentedAddress(expectedReturnCs, expectedReturnIp)),
-            redirectedReturns, function, ObservedTransfersOnly);
+    private bool CallReturnedElsewhere(CallDistance callDistance, BitWidth bitWidth, SegmentedAddress expectedReturn,
+        ushort calleeCs, Func<int, Action> callee, SegmentedAddress[] redirectedReturns) {
+        uint stackBeforeCall = State.StackPhysicalAddress;
+        Stack.PushReturnAddress(callDistance, bitWidth, expectedReturn);
+        return _generatedCalls.RunCall(expectedReturn, stackBeforeCall, calleeCs, callee, redirectedReturns,
+            interruptCall: false, observedTransfersOnly: ObservedTransfersOnly);
     }
 
     /// <summary>
@@ -1345,7 +1344,7 @@ public class CSharpOverrideHelper {
     /// <returns>The root entry action: it ends only when the program halts or an unobserved
     /// resume unwinds.</returns>
     public Func<int, Action> RunBatchPrograms(Func<int, Action> program,
-        params CallLanding[] batchPrograms) =>
+        params DetourBeforeReturn[] batchPrograms) =>
         _dosChildProcesses.RunBatchPrograms(program, batchPrograms);
 
     /// <summary>
@@ -1370,7 +1369,7 @@ public class CSharpOverrideHelper {
     /// <param name="expectedReturnCs">The expected value of the CS register after the interrupt call.</param>
     /// <param name="expectedReturnIp">The expected value of the IP register after the interrupt call.</param>
     /// <param name="vectorNumber">The vector number to call for the interrupt.</param>
-    /// <param name="redirectedReturns">Addresses the call was observed to return to besides the expected one.</param>
+    /// <param name="redirectedReturns">Addresses the call was observed to return to instead of the expected one, with the stack back at its level before the call (for example a callee that skips inline data after the call by adjusting its return address).</param>
     /// <returns><c>true</c> when the call ended at a redirected return address, <c>false</c> when it
     /// ended at the expected return address.</returns>
     /// <exception cref="UnrecoverableException">If the interrupt vector number is not recognized.</exception>
@@ -1384,11 +1383,13 @@ public class CSharpOverrideHelper {
         return ExecuteInterruptCall(expectedReturnCs, expectedReturnIp, target.Segment, function, redirectedReturns);
     }
 
-    private bool ExecuteInterruptCall(ushort expectedReturnCs, ushort expectedReturnIp, ushort targetCs, Func<int, Action> function, SegmentedAddress[] redirectedReturns) {
-        return _generatedCalls.RunCall(expectedReturnCs, expectedReturnIp, targetCs, function, () => {
-            Stack.PushInterruptFrame(new SegmentedAddress(expectedReturnCs, expectedReturnIp));
-            InterruptFlag = false;
-        }, redirectedReturns, null, ObservedTransfersOnly);
+    private bool ExecuteInterruptCall(ushort expectedReturnCs, ushort expectedReturnIp, ushort calleeCs, Func<int, Action> callee, SegmentedAddress[] redirectedReturns) {
+        SegmentedAddress expectedReturn = new(expectedReturnCs, expectedReturnIp);
+        uint stackBeforeCall = State.StackPhysicalAddress;
+        Stack.PushInterruptFrame(expectedReturn);
+        InterruptFlag = false;
+        return _generatedCalls.RunCall(expectedReturn, stackBeforeCall, calleeCs, callee, redirectedReturns,
+            interruptCall: true, observedTransfersOnly: ObservedTransfersOnly);
     }
 
     /// <summary>
@@ -1733,24 +1734,24 @@ public class CSharpOverrideHelper {
     private static readonly SegmentedAddress[] NoRedirectedReturns = [];
 
     /// <summary>
-    /// Whether generated code may only run the call landings and hardware interrupt handlers that
+    /// Whether generated code may only run the detours before return and hardware interrupt handlers that
     /// discovery observed (<see langword="true"/>) or any override registered there
     /// (<see langword="false"/>). Registration copies it into
     /// <see cref="FunctionInformation.ForbidsInterpreterFallback"/>, which
     /// <see cref="FunctionHandler"/> reads because it cannot see the helper, and each call reads it
     /// again. A subclass must return its final value before it registers functions. The base
     /// implementation keeps the permissive chain for hand-written overrides; a generated program
-    /// overrides it so unobserved landings and unobserved handler deliveries fail as untested.
+    /// overrides it so unobserved detours and unobserved handler deliveries fail as untested.
     /// </summary>
     protected virtual bool ObservedTransfersOnly => false;
 
     /// <summary>
-    /// Arms the mid-call landings discovery observed for the call site expecting to return to
+    /// Arms the detours before return discovery observed for the call site expecting to return to
     /// <paramref name="expectedReturn"/>, for every callee of that site. A landing on another registered
     /// override fails as untested.
     /// </summary>
-    protected void DefineCallLandings(SegmentedAddress expectedReturn, Func<int, Action>?[] targets, params CallLanding[] landings) {
-        _generatedCalls.DefineCallLandings(expectedReturn, targets, landings);
+    protected void DefineDetoursBeforeReturn(SegmentedAddress expectedReturn, Func<int, Action>?[] callees, params DetourBeforeReturn[] detours) {
+        _generatedCalls.DefineDetoursBeforeReturn(expectedReturn, callees, detours);
     }
 
     /// <summary>

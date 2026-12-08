@@ -57,10 +57,10 @@ internal sealed class TypedSignatures {
 
     /// <summary>The signature a call statement may use: <paramref name="node"/> is a call whose
     /// only observed target is a typed method's entry of the same operand width, with no
-    /// redirected return, no observed mid-call landings and an observed continuation;
+    /// redirected return, no observed detours before return and an observed continuation;
     /// <c>null</c> for any other call site (it keeps the untyped helper).</summary>
     public TypedSignature? TypedCallOf(ProcedureCallHelperNode node) {
-        if (node.SingleObservedTarget && node.ObservedContinuation && !node.ObservedLandings
+        if (node.SingleObservedTarget && node.ObservedContinuation && !node.ObservedDetoursBeforeReturn
             && node.Arguments[^1] is MethodGroupNode { SingleEntry: true, LoadOffset: 0 } group
             && _byMethodName.TryGetValue(group.MethodName, out TypedSignature? signature)
             && signature.Width == node.Width) {

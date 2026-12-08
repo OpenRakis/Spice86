@@ -12,7 +12,7 @@ using System.Linq;
 
 /// <summary>
 /// The untyped generated-call dispatch of <see cref="CSharpOverrideHelper"/>: runs a call's override
-/// chain or observed landings and consumes unwinds that land on an accepted return.
+/// chain or observed detours and consumes unwinds that land on an accepted return.
 /// </summary>
 internal sealed class GeneratedCallRunner {
     private readonly State _state;
@@ -21,8 +21,7 @@ internal sealed class GeneratedCallRunner {
     private readonly Func<string, UnrecoverableException> _failAsUntested;
     private readonly Action<Func<int, Action>> _executeCall;
     private readonly Action _exit;
-    private static readonly Action NoFramePush = static () => { };
-    private readonly Dictionary<(SegmentedAddress ExpectedReturn, Func<int, Action>? Target), CallLanding[]> _callLandings = new();
+    private readonly Dictionary<(SegmentedAddress ExpectedReturn, Func<int, Action>? Target), DetourBeforeReturn[]> _detoursBeforeReturn = new();
     private readonly HashSet<(SegmentedAddress, SegmentedAddress)> _warnedNestedOverrideCalls = new();
 
     public GeneratedCallRunner(State state, ILogger logger, IFunctionHandlerProvider functionHandlerProvider,
@@ -35,34 +34,40 @@ internal sealed class GeneratedCallRunner {
         _exit = exit;
     }
 
-    public void DefineCallLandings(SegmentedAddress expectedReturn, Func<int, Action>?[] targets, params CallLanding[] landings) {
-        foreach (Func<int, Action>? target in targets) {
-            _callLandings[(expectedReturn, target)] = landings;
+    public void DefineDetoursBeforeReturn(SegmentedAddress expectedReturn, Func<int, Action>?[] callees, params DetourBeforeReturn[] detours) {
+        foreach (Func<int, Action>? callee in callees) {
+            _detoursBeforeReturn[(expectedReturn, callee)] = detours;
         }
     }
 
     /// <summary>
-    /// Runs a call dispatch and its override chain, then tells whether the call ended at one of
-    /// <paramref name="redirectedReturns"/> (<c>true</c>) or at the expected return address
-    /// (<c>false</c>).
+    /// Runs a call dispatch and its override chain.
     /// </summary>
-    public bool RunCall(ushort expectedReturnCs, ushort expectedReturnIp,
-        ushort targetCs, Func<int, Action> function, Action pushFrame, SegmentedAddress[] redirectedReturns,
-        Func<int, Action>? landingTarget, bool observedTransfersOnly) {
-        uint expectedStackAddress = _state.StackPhysicalAddress;
+    /// <param name="expectedReturn">Address the call pushed as its return address.</param>
+    /// <param name="stackBeforeCall">Physical stack address before the call pushed its frame; a return counts only
+    /// with the stack back at or above it.</param>
+    /// <param name="calleeCs">CS the callee runs in; generated code identifies the callee by delegate, so no IP is needed.</param>
+    /// <param name="callee">Callee to run.</param>
+    /// <param name="redirectedReturns">The redirected returns discovery observed for this site.</param>
+    /// <param name="interruptCall">An int call; its detours are recorded per site, not per callee, because the handler
+    /// comes from the IVT.</param>
+    /// <param name="observedTransfersOnly">Whether the call may only run detours discovery observed.</param>
+    /// <returns><c>true</c> when the call ended at a redirected return, <c>false</c> at its expected return.</returns>
+    public bool RunCall(SegmentedAddress expectedReturn, uint stackBeforeCall, ushort calleeCs,
+        Func<int, Action> callee, SegmentedAddress[] redirectedReturns, bool interruptCall, bool observedTransfersOnly) {
         // CS is set to the callee's segment for the duration of the call: this is the segment the emulated
         // CPU runs in while inside the callee, so reads of CS (e.g. a "push CS" idiom) observe the right value.
-        // For near calls targetCs equals expectedReturnCs so CS is unchanged. IP is set to the expected return
+        // For near calls calleeCs equals the expected return segment so CS is unchanged. IP is set to the expected return
         // offset as a fallback for the chain below; generated code never reads State.IP mid-call
         // (CheckExternalEvents takes the offset explicitly), and the callee's return action overwrites CS:IP
         // with the actual return address before the chain runs.
-        _state.CS = targetCs;
-        _state.IP = expectedReturnIp;
-        SegmentedAddress expectedReturn = new SegmentedAddress(expectedReturnCs, expectedReturnIp);
-        ExecuteCallConsumingUnwindTo(function, pushFrame, expectedReturn, expectedStackAddress, redirectedReturns);
-        CallLanding[] landings = observedTransfersOnly ? _callLandings.GetValueOrDefault((expectedReturn, landingTarget), []) : [];
-        CSharpCallChainCaller caller = new(this, expectedReturn, expectedStackAddress, redirectedReturns,
-            observedTransfersOnly, landings);
+        _state.CS = calleeCs;
+        _state.IP = expectedReturn.Offset;
+        ExecuteCallConsumingUnwindTo(callee, expectedReturn, stackBeforeCall, redirectedReturns);
+        Func<int, Action>? detourKey = interruptCall ? null : callee;
+        DetourBeforeReturn[] detours = observedTransfersOnly ? _detoursBeforeReturn.GetValueOrDefault((expectedReturn, detourKey), []) : [];
+        CSharpCallChainCaller caller = new(this, expectedReturn, stackBeforeCall, redirectedReturns,
+            observedTransfersOnly, detours);
         _functionHandlerProvider.FunctionHandlerInUse.RunOverrideChain(caller, null);
         return caller.EndedAtRedirectedReturn;
     }
@@ -72,16 +77,14 @@ internal sealed class GeneratedCallRunner {
     /// address, which is how code that unwinds its own call stack frame returns. Any other unwind is not
     /// this call's return, so it keeps propagating towards the frame that can interpret it.
     /// </summary>
-    /// <param name="function">Callee to run.</param>
-    /// <param name="pushFrame">Pushes the call frame before the callee runs.</param>
+    /// <param name="callee">Callee to run.</param>
     /// <param name="expectedReturn">Address the call that started the dispatch expects to return to.</param>
     /// <param name="expectedStackAddress">Physical stack address before the call's pushes.</param>
     /// <param name="redirectedReturns">Other addresses the call accepts as its return.</param>
-    private void ExecuteCallConsumingUnwindTo(Func<int, Action> function, Action pushFrame, SegmentedAddress expectedReturn,
+    private void ExecuteCallConsumingUnwindTo(Func<int, Action> callee, SegmentedAddress expectedReturn,
         uint expectedStackAddress, SegmentedAddress[] redirectedReturns) {
         try {
-            pushFrame();
-            _executeCall(function);
+            _executeCall(callee);
         } catch (CallStackUnwindException exception) when (IsAcceptedUnwindTarget(exception.Target, expectedReturn, expectedStackAddress, redirectedReturns)) {
             // The unwound code already left CS:IP at an accepted return address, so the validation loop
             // of the surrounding call sees it and does not run.
@@ -143,7 +146,7 @@ internal sealed class GeneratedCallRunner {
         private readonly uint _expectedStackAddress;
         private readonly SegmentedAddress[] _redirectedReturns;
         private readonly bool _observedTransfersOnly;
-        private readonly CallLanding[] _landings;
+        private readonly DetourBeforeReturn[] _detours;
 
         /// <summary>Creates the caller waiting for a call that expects to return to
         /// <paramref name="expectedReturn"/>, started with the stack at <paramref name="expectedStackAddress"/>.</summary>
@@ -151,17 +154,17 @@ internal sealed class GeneratedCallRunner {
         /// <param name="expectedReturn">Address the call expects to return to.</param>
         /// <param name="expectedStackAddress">Stack address before the call.</param>
         /// <param name="redirectedReturns">Other addresses the call accepts as its return.</param>
-        /// <param name="observedTransfersOnly">Whether the call may only run landings discovery observed.</param>
-        /// <param name="landings">Landings discovery observed for the call.</param>
+        /// <param name="observedTransfersOnly">Whether the call may only run detours discovery observed.</param>
+        /// <param name="detours">Detours discovery observed for the call.</param>
         public CSharpCallChainCaller(GeneratedCallRunner runner, SegmentedAddress expectedReturn,
             uint expectedStackAddress, SegmentedAddress[] redirectedReturns,
-            bool observedTransfersOnly, CallLanding[] landings) {
+            bool observedTransfersOnly, DetourBeforeReturn[] detours) {
             _runner = runner;
             _expectedReturn = expectedReturn;
             _expectedStackAddress = expectedStackAddress;
             _redirectedReturns = redirectedReturns;
             _observedTransfersOnly = observedTransfersOnly;
-            _landings = landings;
+            _detours = detours;
         }
 
         /// <summary>True when the chain ended at a redirected return address instead of the expected one.</summary>
@@ -178,7 +181,7 @@ internal sealed class GeneratedCallRunner {
         }
 
         /// <summary>Runs the code this call allows at <paramref name="landedAddress"/>. With observed
-        /// transfers only, only the landings discovery observed for this call run; a landing on another
+        /// transfers only, only the detours discovery observed for this call run; a landing on another
         /// registered override fails as untested, and a landing with no override leaves the shared chain
         /// to unwind.</summary>
         public LandingRun RunLanding(SegmentedAddress landedAddress, FunctionInformation? registeredOverride) {
@@ -190,14 +193,14 @@ internal sealed class GeneratedCallRunner {
                 return LandingRun.Ran;
             }
 
-            CallLanding? landing = null;
-            foreach (CallLanding candidate in _landings) {
+            DetourBeforeReturn? detour = null;
+            foreach (DetourBeforeReturn candidate in _detours) {
                 if (candidate.Address == landedAddress) {
-                    landing = candidate;
+                    detour = candidate;
                     break;
                 }
             }
-            if (landing is { } armed) {
+            if (detour is { } armed) {
                 RunInsideCall(armed.Entry, armed.Entry.Method.Name);
                 return LandingRun.Ran;
             }
@@ -216,7 +219,7 @@ internal sealed class GeneratedCallRunner {
 
             // A consumed unwind leaves CS:IP at an accepted return address, so the next step of the chain ends it.
             _runner.ExecuteCallConsumingUnwindTo(entry,
-                GeneratedCallRunner.NoFramePush, _expectedReturn, _expectedStackAddress, _redirectedReturns);
+                _expectedReturn, _expectedStackAddress, _redirectedReturns);
         }
 
         /// <inheritdoc />

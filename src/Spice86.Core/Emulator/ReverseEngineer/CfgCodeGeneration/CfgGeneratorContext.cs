@@ -239,7 +239,7 @@ internal sealed class CfgGeneratorContext {
     /// </summary>
     /// <param name="calleePartition">The partition the call site transfers to.</param>
     /// <param name="expectedReturn">The address the call expects to return to.</param>
-    public IReadOnlyList<(CfgCodePartition Partition, CfgCodePartitionEntry Entry)> ResolveCallLandings(
+    public IReadOnlyList<(CfgCodePartition Partition, CfgCodePartitionEntry Entry)> ResolveDetoursBeforeReturn(
         CfgCodePartition calleePartition, SegmentedAddress expectedReturn) =>
         ResolveLandings(calleePartition, expectedReturn, skipDirectFlows: true).Entries;
 
