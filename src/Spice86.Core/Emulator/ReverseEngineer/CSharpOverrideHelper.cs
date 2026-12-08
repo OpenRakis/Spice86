@@ -926,12 +926,10 @@ public class CSharpOverrideHelper {
     private bool CallReturnedElsewhere(CallDistance callDistance, BitWidth bitWidth,
         ushort expectedReturnCs, ushort expectedReturnIp, ushort targetCs, Func<int, Action> function,
         SegmentedAddress[] redirectedReturns) {
-        return _generatedCalls.RunCall(expectedReturnCs, expectedReturnIp, targetCs, function, () => {
-            Stack.PushReturnAddress(callDistance, bitWidth,
-                new SegmentedAddress(expectedReturnCs, expectedReturnIp));
-            Action returnAction = function.Invoke(0);
-            returnAction.Invoke();
-        }, redirectedReturns, function, ObservedTransfersOnly);
+        return _generatedCalls.RunCall(expectedReturnCs, expectedReturnIp, targetCs, function,
+            () => Stack.PushReturnAddress(callDistance, bitWidth,
+                new SegmentedAddress(expectedReturnCs, expectedReturnIp)),
+            redirectedReturns, function, ObservedTransfersOnly);
     }
 
     /// <summary>
@@ -1390,8 +1388,6 @@ public class CSharpOverrideHelper {
         return _generatedCalls.RunCall(expectedReturnCs, expectedReturnIp, targetCs, function, () => {
             Stack.PushInterruptFrame(new SegmentedAddress(expectedReturnCs, expectedReturnIp));
             InterruptFlag = false;
-            Action returnAction = function.Invoke(0);
-            returnAction.Invoke();
         }, redirectedReturns, null, ObservedTransfersOnly);
     }
 
@@ -1758,20 +1754,21 @@ public class CSharpOverrideHelper {
     }
 
     /// <summary>
-    /// Executes the given action with the specified function as starting point in the jump dispatcher.
+    /// Runs <paramref name="function"/> at its primary entry with a fresh jump dispatcher whose jump stack starts
+    /// at <paramref name="function"/>, so a jump back into it loops instead of recursing.
     /// </summary>
-    /// <param name="function">The function to set as starting point in the jump dispatcher.</param>
-    /// <param name="action">The action to execute.</param>
+    /// <param name="function">The function to run. Its delegate is entered at load offset 0; secondary-entry delegates
+    /// ignore the argument.</param>
     /// <remarks>
-    /// This method temporarily replaces the current jump dispatcher with a new instance that has the specified function
-    /// as its starting point. After the action has been executed, the original jump dispatcher is restored.
+    /// This method temporarily replaces the current jump dispatcher. After the function has been executed,
+    /// the original jump dispatcher is restored.
     /// </remarks>
-    private void ExecuteCall(Func<int, Action> function, Action action) {
+    private void ExecuteCall(Func<int, Action> function) {
         JumpDispatcher currentJumpDispatcher = JumpDispatcher;
         // Ensure the jump dispatcher has the function we are calling as starting point
         JumpDispatcher = JumpDispatcher.CreateNew(function);
         try {
-            action.Invoke();
+            function.Invoke(0).Invoke();
         } finally {
             // Restored even when the call throws (e.g. an unwind to an outer frame), so an exception leaves
             // the dispatcher as it found it.
