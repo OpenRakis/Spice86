@@ -359,12 +359,12 @@ public sealed class GeneratedCodeMachineTest {
     /// <summary>A landing reached only through a direct cross-partition flow runs inside the callee's C# call.
     /// The wiring does not arm it unless fault dispatch can return control to the call's landing loop there.</summary>
     [Fact]
-    public void CallLandingsSkipDirectCrossPartitionFlows() {
+    public void DetoursBeforeReturnSkipDirectCrossPartitionFlows() {
         AsmFixture fixture = AsmFixtureCatalog.Partition("partition_far_dispatch");
         GeneratedCSharpProgram generatedProgram = new GeneratedCodeMachineTestRunner().GenerateProgramAndSource(new AsmRunScope(fixture));
         GeneratedSourceFile wiring = generatedProgram.Files.Single(file => file.Name == GeneratedOverrideNames.SupportWiringFileName);
 
-        wiring.Text.Should().NotContain("DefineCallLandings(");
+        wiring.Text.Should().NotContain("DefineDetoursBeforeReturn(");
 
         AsmFixture conventionFixture = AsmFixtureCatalog.ConventionLandingOutputs();
         GeneratedCSharpProgram conventionProgram = new GeneratedCodeMachineTestRunner().GenerateProgramAndSource(new AsmRunScope(conventionFixture));
@@ -372,13 +372,13 @@ public sealed class GeneratedCodeMachineTest {
         GeneratedSourceFile conventionProgramFile = conventionProgram.Files.Single(file => file.Name == "CfgGeneratedOverrides.F000.cs");
 
         conventionProgramFile.Text.Should().Contain("AX = NearCall(biosSegment, 0x001F, () => unknown_F000_0057_F0057());");
-        conventionWiring.Text.Should().NotContain("DefineCallLandings(new(biosSegment, 0x001F)");
+        conventionWiring.Text.Should().NotContain("DefineDetoursBeforeReturn(new(biosSegment, 0x001F)");
 
         AsmFixture faultFixture = AsmFixtureCatalog.ConventionResolvedCalls();
         GeneratedCSharpProgram faultProgram = new GeneratedCodeMachineTestRunner().GenerateProgramAndSource(new AsmRunScope(faultFixture));
         GeneratedSourceFile faultWiring = faultProgram.Files.Single(file => file.Name == GeneratedOverrideNames.SupportWiringFileName);
 
-        faultWiring.Text.Should().Contain("DefineCallLandings(new(biosSegment, 0x0078), [unknown_F000_014A_F014AEntry], new CallLanding(new(biosSegment, 0x014E), unknown_F000_014E_F014EEntry), new CallLanding(new(biosSegment, 0x0150), unknown_F000_0150_F0150_AsmEntry));");
+        faultWiring.Text.Should().Contain("DefineDetoursBeforeReturn(new(biosSegment, 0x0078), [unknown_F000_014A_F014AEntry], new DetourBeforeReturn(new(biosSegment, 0x014E), unknown_F000_014E_F014EEntry), new DetourBeforeReturn(new(biosSegment, 0x0150), unknown_F000_0150_F0150_AsmEntry));");
     }
 
     /// <summary>
@@ -388,7 +388,7 @@ public sealed class GeneratedCodeMachineTest {
     /// on, must fail as untested instead of running it inside the call like the override chain does.
     /// </summary>
     [Fact]
-    public void UnobservedCallLandingFailsAsUntested() {
+    public void UnobservedDetourBeforeReturnFailsAsUntested() {
         AsmFixture fixture = AsmFixtureCatalog.RedirectedReturn();
         GeneratedCodeMachineTestRunner runner = new();
         GeneratedCSharpProgram generatedProgram = runner.GenerateProgramAndSource(new AsmRunScope(fixture));

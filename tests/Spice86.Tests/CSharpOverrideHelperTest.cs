@@ -990,33 +990,34 @@ public class CSharpOverrideHelperTest {
     }
 
     [Fact]
-    public void DefineFunctionWithoutInterpreterFallbackRegistersAnOverrideThatForbidsInterpreterFallback() {
+    public void DefineFunctionCopiesObservedTransfersOnlyIntoTheRegistration() {
         // Arrange
         using Spice86Creator creator = new(binName: "jump2");
         using Spice86DependencyInjection res = creator.Create();
         Machine machine = res.Machine;
-        CSharpOverrideHelper helper = CreateHelper(machine);
-        SegmentedAddress address = new(0x1000, 0x0010);
+        HardwareDispatchOverride observed = new(new Dictionary<SegmentedAddress, FunctionInformation>(),
+            machine, _loggerServiceMock, new Configuration { HttpApiPort = 0 }, true);
+        HardwareDispatchOverride permissive = new(new Dictionary<SegmentedAddress, FunctionInformation>(),
+            machine, _loggerServiceMock, new Configuration { HttpApiPort = 0 }, false);
+        SegmentedAddress address = new(0xF000, 0x0031);
 
-        // Act
-        helper.DefineFunctionWithoutInterpreterFallback(address.Segment, address.Offset, _ => () => { }, "generated");
-
-        // Assert: generated code owns the complete control flow of its partitions
-        helper.FunctionInformations[address].ForbidsInterpreterFallback.Should().BeTrue();
+        // Assert
+        observed.FunctionInformations[address].ForbidsInterpreterFallback.Should().BeTrue();
+        permissive.FunctionInformations[address].ForbidsInterpreterFallback.Should().BeFalse();
     }
 
     [Fact]
-    public void DefineFunctionWithoutInterpreterFallbackFailsOnAnExistingRegistration() {
+    public void DefineFunctionFailsOnAnExistingRegistration() {
         // Arrange
         using Spice86Creator creator = new(binName: "jump2");
         using Spice86DependencyInjection res = creator.Create();
         Machine machine = res.Machine;
         CSharpOverrideHelper helper = CreateHelper(machine);
         SegmentedAddress address = new(0x1000, 0x0010);
-        helper.DefineFunctionWithoutInterpreterFallback(address.Segment, address.Offset, _ => () => { }, "generated");
+        helper.DefineFunction(address.Segment, address.Offset, _ => () => { }, name: "generated");
 
         // Act
-        Action act = () => helper.DefineFunctionWithoutInterpreterFallback(address.Segment, address.Offset, _ => () => { }, "generated_again");
+        Action act = () => helper.DefineFunction(address.Segment, address.Offset, _ => () => { }, name: "generated_again");
 
         // Assert
         act.Should().Throw<UnrecoverableException>();

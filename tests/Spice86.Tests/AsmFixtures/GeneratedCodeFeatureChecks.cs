@@ -181,7 +181,7 @@ internal static class GeneratedCodeFeatureChecks {
     ];
 
     public static readonly GeneratedCodeCheck[] BatchCallNoextFallsBackToCom = [
-        new(DoesNotContain, "new CallLanding")
+        new(DoesNotContain, "new DetourBeforeReturn")
     ];
 
     public static readonly GeneratedCodeCheck[] CcCall32Bit = [

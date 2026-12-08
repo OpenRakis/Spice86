@@ -134,7 +134,7 @@ public class MyOverrides : CSharpOverrideHelper {
 }
 ```
 
-Hand-written overrides registered with `DefineFunction` hand control back to the interpreter at whatever CS:IP their action leaves. Generated code registers with `DefineFunctionWithoutInterpreterFallback`, whose transfers must land on another override or the expected return address and never fall back to the interpreter.
+Hand-written overrides registered with `DefineFunction` hand control back to the interpreter at whatever CS:IP their action leaves. Generated code is strict because its helper sets `ObservedTransfersOnly => true`, which `DefineFunction` copies into each registration. Its transfers must land on another override or the expected return address and never fall back to the interpreter.
 
 ### CSharpOverrideHelper Capabilities
 - Access CPU state via `State`, `Stack`, `Memory`, `UInt8/16/32` indexers

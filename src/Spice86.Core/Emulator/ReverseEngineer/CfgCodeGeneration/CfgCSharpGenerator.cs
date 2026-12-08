@@ -276,7 +276,7 @@ internal sealed class CfgCSharpGenerator {
         EmitEntryFields(wiringWriter, plan, analysis.TypedSignatures);
         EmitGlobalsFields(wiringWriter, analysis.GlobalClasses.Classes, analysis.GlobalClasses.TableClasses);
         EmitConstructor(wiringWriter, program, plan, analysis.GlobalClasses.Classes, analysis.GlobalClasses.TableClasses,
-            analysis.TypedSignatures, transferEmitter.CallLandings);
+            analysis.TypedSignatures, transferEmitter.DetoursBeforeReturn);
         EmitHardwareInterruptDispatch(wiringWriter, program, plan, analysis.TypedSignatures);
         wiringWriter.Line("protected override bool ObservedTransfersOnly => true;");
         wiringWriter.CloseBlock();
@@ -1119,7 +1119,7 @@ internal sealed class CfgCSharpGenerator {
         IReadOnlyList<GlobalAccessClassification.GlobalClassInfo> globalsClasses,
         IReadOnlyList<GlobalAccessClassification.TableClassInfo> tableClasses,
         TypedSignatures typedSignatures,
-        IReadOnlyDictionary<(SegmentedAddress ExpectedReturn, MethodGroupNode? Target), CallLandingListNode> callLandings) {
+        IReadOnlyDictionary<(SegmentedAddress ExpectedReturn, MethodGroupNode? Target), DetourBeforeReturnListNode> detoursBeforeReturn) {
         writer.OpenBlock($"public {GeneratedOverrideNames.OverrideClassName}(IDictionary<SegmentedAddress, FunctionInformation> functionInformations, Machine machine, ILogger loggerService, Configuration configuration, ushort programStartSegment) : base(functionInformations, machine, loggerService, configuration)");
         foreach (SegmentFieldPlan segment in plan.SegmentFields) {
             writer.Line($"{segment.FieldName} = {segment.Initializer};");
@@ -1152,10 +1152,10 @@ internal sealed class CfgCSharpGenerator {
         }
         Dictionary<ushort, string> segmentVariable = plan.SegmentFields
             .ToDictionary(field => field.Segment, field => field.FieldName);
-        // The entries a terminate's batch-launch resume runs: the armed call landings pointing at
+        // The entries a terminate's batch-launch resume runs: the armed detours before return pointing at
         // the recorded resume targets - the arm names the right entry even when several partitions
         // serve the same address under different contexts.
-        List<(SegmentedAddress Address, MethodGroupNode Entry)> batchResumes = [.. callLandings
+        List<(SegmentedAddress Address, MethodGroupNode Entry)> batchResumes = [.. detoursBeforeReturn
             .SelectMany(row => row.Value.Arms)
             .Where(arm => program.Inputs.HardwareInterrupts.TerminateResumeTargets
                 .Contains(arm.Address))
@@ -1171,14 +1171,14 @@ internal sealed class CfgCSharpGenerator {
                     .OrderBy(arm => arm.Address.Linear)
                     .ThenBy(arm => arm.Entry.MethodName)
                     .Select(arm =>
-                        $"new CallLanding(new({segmentVariable[arm.Address.Segment]}, 0x{arm.Address.Offset:X4}), {EntryDelegateExpression(arm.Entry.MethodName, arm.Entry.LoadOffset, arm.Entry.SingleEntry, typedSignatures)})"));
+                        $"new DetourBeforeReturn(new({segmentVariable[arm.Address.Segment]}, 0x{arm.Address.Offset:X4}), {EntryDelegateExpression(arm.Entry.MethodName, arm.Entry.LoadOffset, arm.Entry.SingleEntry, typedSignatures)})"));
                 delegateExpression = $"RunBatchPrograms({delegateExpression}, {arms})";
             }
-            writer.Line($"DefineFunctionWithoutInterpreterFallback({registration.SegmentVariable}, 0x{registration.Offset:X4}, {delegateExpression}, \"{symbolName}\");");
+            writer.Line($"DefineFunction({registration.SegmentVariable}, 0x{registration.Offset:X4}, {delegateExpression}, name: \"{symbolName}\");");
         }
-        List<(SegmentedAddress ExpectedReturn, string Arms, List<string> Targets)> landingGroups = [];
-        Dictionary<(SegmentedAddress ExpectedReturn, string Arms), List<string>> targetsByGroup = [];
-        foreach (KeyValuePair<(SegmentedAddress ExpectedReturn, MethodGroupNode? Target), CallLandingListNode> row in callLandings
+        List<(SegmentedAddress ExpectedReturn, string Arms, List<string> Callees)> detourGroups = [];
+        Dictionary<(SegmentedAddress ExpectedReturn, string Arms), List<string>> calleesByGroup = [];
+        foreach (KeyValuePair<(SegmentedAddress ExpectedReturn, MethodGroupNode? Target), DetourBeforeReturnListNode> row in detoursBeforeReturn
             .OrderBy(row => row.Key.ExpectedReturn.Linear)
             .ThenBy(row => row.Key.Target?.MethodName)
             .ThenBy(row => row.Key.Target?.LoadOffset)) {
@@ -1187,17 +1187,17 @@ internal sealed class CfgCSharpGenerator {
                 ? EntryDelegateExpression(function.MethodName, function.LoadOffset, function.SingleEntry, typedSignatures)
                 : "null";
             string arms = string.Join(", ", row.Value.Arms.Select(arm =>
-                $"new CallLanding(new({segmentVariable[arm.Address.Segment]}, 0x{arm.Address.Offset:X4}), {EntryDelegateExpression(arm.Entry.MethodName, arm.Entry.LoadOffset, arm.Entry.SingleEntry, typedSignatures)})"));
+                $"new DetourBeforeReturn(new({segmentVariable[arm.Address.Segment]}, 0x{arm.Address.Offset:X4}), {EntryDelegateExpression(arm.Entry.MethodName, arm.Entry.LoadOffset, arm.Entry.SingleEntry, typedSignatures)})"));
             (SegmentedAddress ExpectedReturn, string Arms) groupKey = (expectedReturn, arms);
-            if (!targetsByGroup.TryGetValue(groupKey, out List<string>? targets)) {
-                targets = [];
-                targetsByGroup.Add(groupKey, targets);
-                landingGroups.Add((expectedReturn, arms, targets));
+            if (!calleesByGroup.TryGetValue(groupKey, out List<string>? callees)) {
+                callees = [];
+                calleesByGroup.Add(groupKey, callees);
+                detourGroups.Add((expectedReturn, arms, callees));
             }
-            targets.Add(target);
+            callees.Add(target);
         }
-        foreach ((SegmentedAddress expectedReturn, string arms, List<string> targets) in landingGroups) {
-            writer.Line($"DefineCallLandings(new({segmentVariable[expectedReturn.Segment]}, 0x{expectedReturn.Offset:X4}), [{string.Join(", ", targets)}], {arms});");
+        foreach ((SegmentedAddress expectedReturn, string arms, List<string> callees) in detourGroups) {
+            writer.Line($"DefineDetoursBeforeReturn(new({segmentVariable[expectedReturn.Segment]}, 0x{expectedReturn.Offset:X4}), [{string.Join(", ", callees)}], {arms});");
         }
         writer.CloseBlock();
         writer.Line();

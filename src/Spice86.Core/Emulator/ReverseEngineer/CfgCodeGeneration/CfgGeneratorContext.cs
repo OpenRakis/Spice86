@@ -196,7 +196,7 @@ internal sealed class CfgGeneratorContext {
     /// edge when present, otherwise a single <see cref="InstructionSuccessorType.CallToMisalignedReturn"/> edge. When more than
     /// one misaligned continuation was observed the call is a shared trampoline-style thunk whose callee returns to a different
     /// address per calling context; no single static continuation can be picked, so none is recorded and the runtime call helper
-    /// (<c>ExecuteCallEnsuringSameStack</c>) dispatches to the actual return target instead. When no continuation edge was observed
+    /// (<c>RunCall</c>) dispatches to the actual return target instead. When no continuation edge was observed
     /// the callee did not return during discovery, which is a supported behaviour: the helper still runs, but the generator must
     /// fail as untested if the post-call path is reached at runtime.
     /// </para>
@@ -226,7 +226,7 @@ internal sealed class CfgGeneratorContext {
         // Several observed misaligned continuations means a shared trampoline-style call whose callee
         // returns to a different address per calling context (e.g. an overlay/interrupt thunk). The
         // generator cannot bake a single static post-call edge, but it does not need to: the call helper
-        // ExecuteCallEnsuringSameStack resolves the actual return target at runtime and dispatches into
+        // RunCall resolves the actual return target at runtime and dispatches into
         // whichever continuation partition the stack unwinds to. So no static continuation is recorded here.
         return new CallContinuation(expectedReturn, ObservedContinuationEdge: null, redirected);
     }
@@ -239,7 +239,7 @@ internal sealed class CfgGeneratorContext {
     /// </summary>
     /// <param name="calleePartition">The partition the call site transfers to.</param>
     /// <param name="expectedReturn">The address the call expects to return to.</param>
-    public IReadOnlyList<(CfgCodePartition Partition, CfgCodePartitionEntry Entry)> ResolveCallLandings(
+    public IReadOnlyList<(CfgCodePartition Partition, CfgCodePartitionEntry Entry)> ResolveDetoursBeforeReturn(
         CfgCodePartition calleePartition, SegmentedAddress expectedReturn) =>
         ResolveLandings(calleePartition, expectedReturn, skipDirectFlows: true).Entries;
 
