@@ -1174,7 +1174,7 @@ internal sealed class CfgCSharpGenerator {
                         $"new CallLanding(new({segmentVariable[arm.Address.Segment]}, 0x{arm.Address.Offset:X4}), {EntryDelegateExpression(arm.Entry.MethodName, arm.Entry.LoadOffset, arm.Entry.SingleEntry, typedSignatures)})"));
                 delegateExpression = $"RunBatchPrograms({delegateExpression}, {arms})";
             }
-            writer.Line($"DefineFunctionWithoutInterpreterFallback({registration.SegmentVariable}, 0x{registration.Offset:X4}, {delegateExpression}, \"{symbolName}\");");
+            writer.Line($"DefineFunction({registration.SegmentVariable}, 0x{registration.Offset:X4}, {delegateExpression}, name: \"{symbolName}\");");
         }
         List<(SegmentedAddress ExpectedReturn, string Arms, List<string> Targets)> landingGroups = [];
         Dictionary<(SegmentedAddress ExpectedReturn, string Arms), List<string>> targetsByGroup = [];

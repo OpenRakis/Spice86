@@ -689,22 +689,7 @@ public class CSharpOverrideHelper {
         Func<int, Action> overrideFunc,
         bool failOnExisting = true,
         string? name = null) {
-        RegisterOverride(segment, offset, overrideFunc, failOnExisting, false, name);
-    }
-
-    /// <summary>
-    /// Registers generated code at the specified segmented address. Generated code owns the complete
-    /// control flow of its partitions, so the registration makes every control transfer of the override
-    /// land on another override or on the call's expected return address instead of falling back to the
-    /// interpreter. Fails when a function is already registered at that address.
-    /// </summary>
-    /// <param name="segment">The segment part of the segmented address.</param>
-    /// <param name="offset">The offset part of the segmented address.</param>
-    /// <param name="overrideFunc">The function to register.</param>
-    /// <param name="name">The name of the function.</param>
-    /// <exception cref="UnrecoverableException">A function is already registered at that address.</exception>
-    public void DefineFunctionWithoutInterpreterFallback(ushort segment, ushort offset, Func<int, Action> overrideFunc, string name) {
-        RegisterOverride(segment, offset, overrideFunc, true, true, name);
+        RegisterOverride(segment, offset, overrideFunc, failOnExisting, name);
     }
 
     /// <summary>
@@ -716,12 +701,11 @@ public class CSharpOverrideHelper {
     /// <param name="offset">The offset part of the segmented address.</param>
     /// <param name="overrideFunc">The function to register.</param>
     /// <param name="failOnExisting">Whether to fail when a function already exists at the specified address.</param>
-    /// <param name="forbidsInterpreterFallback">Whether the override owns the complete control flow of its code.</param>
     /// <param name="name">The name of the function, or null to parse it from the delegate's method name.</param>
     /// <exception cref="UnrecoverableException">A function already exists at the address and
     /// <paramref name="failOnExisting"/> is set, or the name cannot be parsed.</exception>
     private void RegisterOverride(ushort segment, ushort offset, Func<int, Action> overrideFunc,
-        bool failOnExisting, bool forbidsInterpreterFallback, string? name) {
+        bool failOnExisting, string? name) {
         SegmentedAddress address = new(segment, offset);
         FunctionInformation? existing = GetFunctionAtAddress(failOnExisting, address);
         if (existing?.HasOverride is true) {
@@ -744,7 +728,7 @@ public class CSharpOverrideHelper {
         }
 
         FunctionInformations[address] = new FunctionInformation(address, functionName, overrideFunc) {
-            ForbidsInterpreterFallback = forbidsInterpreterFallback
+            ForbidsInterpreterFallback = ObservedTransfersOnly
         };
     }
 
@@ -1768,9 +1752,12 @@ public class CSharpOverrideHelper {
     /// <summary>
     /// Whether generated code may only run the call landings and hardware interrupt handlers that
     /// discovery observed (<see langword="true"/>) or any override registered there
-    /// (<see langword="false"/>). The base implementation keeps the permissive chain for hand-written
-    /// overrides; a generated program overrides it so unobserved landings and unobserved handler
-    /// deliveries fail as untested.
+    /// (<see langword="false"/>). Registration copies it into
+    /// <see cref="FunctionInformation.ForbidsInterpreterFallback"/>, which
+    /// <see cref="FunctionHandler"/> reads because it cannot see the helper, and each call reads it
+    /// again. A subclass must return its final value before it registers functions. The base
+    /// implementation keeps the permissive chain for hand-written overrides; a generated program
+    /// overrides it so unobserved landings and unobserved handler deliveries fail as untested.
     /// </summary>
     protected virtual bool ObservedTransfersOnly => false;
 
