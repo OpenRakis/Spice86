@@ -111,11 +111,19 @@ internal sealed class GeneratedCallRunner {
     }
 
     /// <summary>
-    /// Logs a nested override call: once at warning level per (expected return, landing) pair of this
-    /// helper, then at debug level, since each occurrence grows the C# stack once more.
+    /// Logs code run inside a call: control flow below the call's stack level at debug level, and a
+    /// nested override once at warning level per (expected return, landing) pair, then at debug level.
     /// </summary>
     private void LogNestedOverrideCall(SegmentedAddress expectedReturn, SegmentedAddress actualReturn,
         uint expectedStackAddress, uint actualStackAddress, string? functionName) {
+        if (actualStackAddress < expectedStackAddress) {
+            if (_logger.IsEnabled(LogLevel.Debug)) {
+                _logger.LogDebug(
+                    "The call expecting to return to {ExpectedReturn} continued at {ActualReturn} while the callee's frame was still on the stack (stack {ActualStackAddress}, before the call {ExpectedStackAddress}). Running {FunctionName} inside the call.",
+                    expectedReturn, actualReturn, actualStackAddress, expectedStackAddress, functionName);
+            }
+            return;
+        }
         if (_warnedNestedOverrideCalls.Add((expectedReturn, actualReturn))) {
             if (_logger.IsEnabled(LogLevel.Warning)) {
                 _logger.LogWarning(
@@ -180,7 +188,7 @@ internal sealed class GeneratedCallRunner {
                 if (registeredOverride is not { FunctionOverride: { } functionOverride }) {
                     return LandingRun.NothingToRun;
                 }
-                RunRegisteredOverride(registeredOverride, functionOverride);
+                RunInsideCall(functionOverride, registeredOverride.Name);
                 return LandingRun.Ran;
             }
 
@@ -192,7 +200,7 @@ internal sealed class GeneratedCallRunner {
                 }
             }
             if (landing is { } armed) {
-                RunArmedLanding(armed);
+                RunInsideCall(armed.Entry, armed.Entry.Method.Name);
                 return LandingRun.Ran;
             }
             if (_runner._searchFunctionOverride(landedAddress) is not null) {
@@ -202,42 +210,15 @@ internal sealed class GeneratedCallRunner {
             return LandingRun.NothingToRun;
         }
 
-        private void RunRegisteredOverride(FunctionInformation function, Func<int, Action> functionOverride) {
+        private void RunInsideCall(Func<int, Action> entry, string? functionName) {
             SegmentedAddress actualReturn = _runner._state.IpSegmentedAddress;
             uint actualStackAddress = _runner._state.StackPhysicalAddress;
-            if (actualStackAddress < _expectedStackAddress) {
-                if (_runner._logger.IsEnabled(LogLevel.Debug)) {
-                    _runner._logger.LogDebug(
-                        "The call expecting to return to {ExpectedReturn} continued at {ActualReturn} while the callee's frame was still on the stack (stack {ActualStackAddress}, before the call {ExpectedStackAddress}). Running {FunctionName} inside the call.",
-                        _expectedReturn, actualReturn, actualStackAddress, _expectedStackAddress, function.Name);
-                }
-            } else {
-                _runner.LogNestedOverrideCall(_expectedReturn, actualReturn, _expectedStackAddress,
-                    actualStackAddress, function.Name);
-            }
+            _runner.LogNestedOverrideCall(_expectedReturn, actualReturn, _expectedStackAddress,
+                actualStackAddress, functionName);
 
             // A consumed unwind leaves CS:IP at an accepted return address, so the next step of the chain ends it.
-            _runner.ExecuteCallConsumingUnwindTo(functionOverride,
-                () => functionOverride.Invoke(0).Invoke(), _expectedReturn, _expectedStackAddress, _redirectedReturns);
-        }
-
-        private void RunArmedLanding(CallLanding landing) {
-            SegmentedAddress actualReturn = _runner._state.IpSegmentedAddress;
-            uint actualStackAddress = _runner._state.StackPhysicalAddress;
-            string? functionName = landing.Entry.Method.Name;
-            if (actualStackAddress < _expectedStackAddress) {
-                if (_runner._logger.IsEnabled(LogLevel.Debug)) {
-                    _runner._logger.LogDebug(
-                        "The call expecting to return to {ExpectedReturn} continued at {ActualReturn} while the callee's frame was still on the stack (stack {ActualStackAddress}, before the call {ExpectedStackAddress}). Running {FunctionName} inside the call.",
-                        _expectedReturn, actualReturn, actualStackAddress, _expectedStackAddress, functionName);
-                }
-            } else {
-                _runner.LogNestedOverrideCall(_expectedReturn, actualReturn, _expectedStackAddress,
-                    actualStackAddress, functionName);
-            }
-
-            _runner.ExecuteCallConsumingUnwindTo(landing.Entry,
-                () => landing.Entry.Invoke(0).Invoke(), _expectedReturn, _expectedStackAddress, _redirectedReturns);
+            _runner.ExecuteCallConsumingUnwindTo(entry,
+                () => entry.Invoke(0).Invoke(), _expectedReturn, _expectedStackAddress, _redirectedReturns);
         }
 
         /// <inheritdoc />
