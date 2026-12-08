@@ -15,8 +15,7 @@ using Spice86.Shared.Emulator.Memory;
 internal sealed class GeneratedCallRunner {
     private readonly State _state;
     private readonly ILogger _logger;
-    private readonly Func<FunctionHandler> _functionHandlerInUse;
-    private readonly Func<bool> _observedTransfersOnly;
+    private readonly IFunctionHandlerProvider _functionHandlerProvider;
     private readonly Func<SegmentedAddress, Func<int, Action>?> _searchFunctionOverride;
     private readonly Func<string, UnrecoverableException> _failAsUntested;
     private readonly Action<Func<int, Action>, Action> _executeCall;
@@ -24,13 +23,12 @@ internal sealed class GeneratedCallRunner {
     private readonly Dictionary<(SegmentedAddress ExpectedReturn, Func<int, Action>? Target), CallLanding[]> _callLandings = new();
     private readonly HashSet<(SegmentedAddress, SegmentedAddress)> _warnedNestedOverrideCalls = new();
 
-    public GeneratedCallRunner(State state, ILogger logger, Func<FunctionHandler> functionHandlerInUse,
-        Func<bool> observedTransfersOnly, Func<SegmentedAddress, Func<int, Action>?> searchFunctionOverride,
+    public GeneratedCallRunner(State state, ILogger logger, IFunctionHandlerProvider functionHandlerProvider,
+        Func<SegmentedAddress, Func<int, Action>?> searchFunctionOverride,
         Func<string, UnrecoverableException> failAsUntested, Action<Func<int, Action>, Action> executeCall, Action exit) {
         _state = state;
         _logger = logger;
-        _functionHandlerInUse = functionHandlerInUse;
-        _observedTransfersOnly = observedTransfersOnly;
+        _functionHandlerProvider = functionHandlerProvider;
         _searchFunctionOverride = searchFunctionOverride;
         _failAsUntested = failAsUntested;
         _executeCall = executeCall;
@@ -55,7 +53,8 @@ internal sealed class GeneratedCallRunner {
     /// (<c>false</c>).
     /// </summary>
     public bool ExecuteCallEnsuringSameStack(ushort expectedReturnCs, ushort expectedReturnIp,
-        ushort targetCs, Func<int, Action> function, Action action, SegmentedAddress[] redirectedReturns, bool interruptCall) {
+        ushort targetCs, Func<int, Action> function, Action action, SegmentedAddress[] redirectedReturns, bool interruptCall,
+        bool observedTransfersOnly) {
         uint expectedStackAddress = _state.StackPhysicalAddress;
         // CS is set to the callee's segment for the duration of the call: this is the segment the emulated
         // CPU runs in while inside the callee, so reads of CS (e.g. a "push CS" idiom) observe the right value.
@@ -68,8 +67,8 @@ internal sealed class GeneratedCallRunner {
         SegmentedAddress expectedReturn = new SegmentedAddress(expectedReturnCs, expectedReturnIp);
         ExecuteCallConsumingUnwindTo(function, action, expectedReturn, expectedStackAddress, redirectedReturns);
         CSharpCallChainCaller caller = new(this, expectedReturn, expectedStackAddress, redirectedReturns);
-        if (!_observedTransfersOnly()) {
-            _functionHandlerInUse().RunOverrideChain(caller, null);
+        if (!observedTransfersOnly) {
+            _functionHandlerProvider.FunctionHandlerInUse.RunOverrideChain(caller, null);
             return caller.EndedAtRedirectedReturn;
         }
         Func<int, Action>? landingTarget = interruptCall ? null : function;

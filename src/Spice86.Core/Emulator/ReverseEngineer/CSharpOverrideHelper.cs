@@ -571,8 +571,8 @@ public class CSharpOverrideHelper {
         ReturnOperationsHelper = new(State, Stack);
         _typedCalls = new(State, Stack, FailAsUntested);
         _serviceCalls = new(State, Stack, FailAsUntested);
-        _generatedCalls = new(State, _loggerService, () => Machine.CfgCpu.FunctionHandlerInUse,
-            () => ObservedTransfersOnly, SearchFunctionOverride, FailAsUntested, ExecuteCall, Exit);
+        _generatedCalls = new(State, _loggerService, Machine.CfgCpu,
+            SearchFunctionOverride, FailAsUntested, ExecuteCall, Exit);
         _dosChildProcesses = new(State, Stack, Memory, () => Dos.ReadPspAddress(),
             _interruptVectorTable, FailAsUntested, SearchFunctionOverride);
         VgaPorts = new(machine.IoPortDispatcher);
@@ -866,7 +866,7 @@ public class CSharpOverrideHelper {
                 new SegmentedAddress(expectedReturnCs, expectedReturnIp));
             Action returnAction = function.Invoke(0);
             returnAction.Invoke();
-        }, redirectedReturns, false);
+        }, redirectedReturns, false, ObservedTransfersOnly);
     }
 
     /// <summary>
@@ -896,7 +896,7 @@ public class CSharpOverrideHelper {
                 new SegmentedAddress(expectedReturnCs, expectedReturnIp));
             Action returnAction = function.Invoke(0);
             returnAction.Invoke();
-        }, redirectedReturns, false);
+        }, redirectedReturns, false, ObservedTransfersOnly);
     }
 
     /// <summary>
@@ -927,7 +927,7 @@ public class CSharpOverrideHelper {
                 new SegmentedAddress(expectedReturnCs, expectedReturnIp));
             Action returnAction = function.Invoke(0);
             returnAction.Invoke();
-        }, redirectedReturns, false);
+        }, redirectedReturns, false, ObservedTransfersOnly);
     }
 
     /// <summary>
@@ -960,7 +960,7 @@ public class CSharpOverrideHelper {
                 new SegmentedAddress(expectedReturnCs, expectedReturnIp));
             Action returnAction = function.Invoke(0);
             returnAction.Invoke();
-        }, redirectedReturns, false);
+        }, redirectedReturns, false, ObservedTransfersOnly);
     }
 
     /// <summary>
@@ -1421,7 +1421,7 @@ public class CSharpOverrideHelper {
             InterruptFlag = false;
             Action returnAction = function.Invoke(0);
             returnAction.Invoke();
-        }, redirectedReturns, true);
+        }, redirectedReturns, true, ObservedTransfersOnly);
     }
 
     /// <summary>
