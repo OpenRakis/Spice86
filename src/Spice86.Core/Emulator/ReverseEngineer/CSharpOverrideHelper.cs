@@ -572,7 +572,7 @@ public class CSharpOverrideHelper {
         _typedCalls = new(State, Stack, FailAsUntested);
         _serviceCalls = new(State, Stack, FailAsUntested);
         _generatedCalls = new(State, _loggerService, Machine.CfgCpu,
-            SearchFunctionOverride, FailAsUntested, ExecuteCall, Exit);
+            FailAsUntested, ExecuteCall, Exit);
         _dosChildProcesses = new(State, Stack, Memory, () => Dos.ReadPspAddress(),
             _interruptVectorTable, FailAsUntested, SearchFunctionOverride);
         VgaPorts = new(machine.IoPortDispatcher);
@@ -845,7 +845,7 @@ public class CSharpOverrideHelper {
     /// <returns><c>true</c> when the call ended at a redirected return address, <c>false</c> when it
     /// ended at the expected return address.</returns>
     public bool NearCallReturnedElsewhere(ushort expectedReturnCs, ushort expectedReturnIp, Func<int, Action> function, SegmentedAddress[] redirectedReturns) =>
-        CallReturnedElsewhere(CallDistance.Near, BitWidth.WORD_16, expectedReturnCs, expectedReturnCs, expectedReturnIp, function, redirectedReturns);
+        CallReturnedElsewhere(CallDistance.Near, BitWidth.WORD_16, expectedReturnCs, expectedReturnIp, expectedReturnCs, function, redirectedReturns);
 
     /// <summary>
     /// Performs a near call with a 32-bit operand size, pushing a 32-bit return EIP onto the stack
@@ -869,7 +869,7 @@ public class CSharpOverrideHelper {
     /// <returns><c>true</c> when the call ended at a redirected return address, <c>false</c> when it
     /// ended at the expected return address.</returns>
     public bool NearCall32ReturnedElsewhere(ushort expectedReturnCs, ushort expectedReturnIp, Func<int, Action> function, SegmentedAddress[] redirectedReturns) =>
-        CallReturnedElsewhere(CallDistance.Near, BitWidth.DWORD_32, expectedReturnCs, expectedReturnCs, expectedReturnIp, function, redirectedReturns);
+        CallReturnedElsewhere(CallDistance.Near, BitWidth.DWORD_32, expectedReturnCs, expectedReturnIp, expectedReturnCs, function, redirectedReturns);
 
     /// <summary>
     /// Performs a far call.
@@ -894,7 +894,7 @@ public class CSharpOverrideHelper {
     /// <returns><c>true</c> when the call ended at a redirected return address, <c>false</c> when it
     /// ended at the expected return address.</returns>
     public bool FarCallReturnedElsewhere(ushort expectedReturnCs, ushort expectedReturnIp, ushort targetCs, Func<int, Action> function, SegmentedAddress[] redirectedReturns) =>
-        CallReturnedElsewhere(CallDistance.Far, BitWidth.WORD_16, targetCs, expectedReturnCs, expectedReturnIp, function, redirectedReturns);
+        CallReturnedElsewhere(CallDistance.Far, BitWidth.WORD_16, expectedReturnCs, expectedReturnIp, targetCs, function, redirectedReturns);
 
     /// <summary>
     /// Performs a far call with a 32-bit operand size, pushing the return address as a 32-bit far pointer
@@ -921,10 +921,11 @@ public class CSharpOverrideHelper {
     /// <returns><c>true</c> when the call ended at a redirected return address, <c>false</c> when it
     /// ended at the expected return address.</returns>
     public bool FarCall32ReturnedElsewhere(ushort expectedReturnCs, ushort expectedReturnIp, ushort targetCs, Func<int, Action> function, SegmentedAddress[] redirectedReturns) =>
-        CallReturnedElsewhere(CallDistance.Far, BitWidth.DWORD_32, targetCs, expectedReturnCs, expectedReturnIp, function, redirectedReturns);
+        CallReturnedElsewhere(CallDistance.Far, BitWidth.DWORD_32, expectedReturnCs, expectedReturnIp, targetCs, function, redirectedReturns);
 
-    private bool CallReturnedElsewhere(CallDistance callDistance, BitWidth bitWidth, ushort targetCs,
-        ushort expectedReturnCs, ushort expectedReturnIp, Func<int, Action> function, SegmentedAddress[] redirectedReturns) {
+    private bool CallReturnedElsewhere(CallDistance callDistance, BitWidth bitWidth,
+        ushort expectedReturnCs, ushort expectedReturnIp, ushort targetCs, Func<int, Action> function,
+        SegmentedAddress[] redirectedReturns) {
         return _generatedCalls.RunCall(expectedReturnCs, expectedReturnIp, targetCs, function, () => {
             Stack.PushReturnAddress(callDistance, bitWidth,
                 new SegmentedAddress(expectedReturnCs, expectedReturnIp));

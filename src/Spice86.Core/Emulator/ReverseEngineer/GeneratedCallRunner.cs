@@ -18,7 +18,6 @@ internal sealed class GeneratedCallRunner {
     private readonly State _state;
     private readonly ILogger _logger;
     private readonly IFunctionHandlerProvider _functionHandlerProvider;
-    private readonly Func<SegmentedAddress, Func<int, Action>?> _searchFunctionOverride;
     private readonly Func<string, UnrecoverableException> _failAsUntested;
     private readonly Action<Func<int, Action>, Action> _executeCall;
     private readonly Action _exit;
@@ -26,12 +25,10 @@ internal sealed class GeneratedCallRunner {
     private readonly HashSet<(SegmentedAddress, SegmentedAddress)> _warnedNestedOverrideCalls = new();
 
     public GeneratedCallRunner(State state, ILogger logger, IFunctionHandlerProvider functionHandlerProvider,
-        Func<SegmentedAddress, Func<int, Action>?> searchFunctionOverride,
         Func<string, UnrecoverableException> failAsUntested, Action<Func<int, Action>, Action> executeCall, Action exit) {
         _state = state;
         _logger = logger;
         _functionHandlerProvider = functionHandlerProvider;
-        _searchFunctionOverride = searchFunctionOverride;
         _failAsUntested = failAsUntested;
         _executeCall = executeCall;
         _exit = exit;
@@ -202,7 +199,7 @@ internal sealed class GeneratedCallRunner {
                 RunInsideCall(armed.Entry, armed.Entry.Method.Name);
                 return LandingRun.Ran;
             }
-            if (_runner._searchFunctionOverride(landedAddress) is not null) {
+            if (registeredOverride is not null) {
                 throw _runner._failAsUntested(
                     $"The call expecting to return to {_expectedReturn} landed at {landedAddress}, which discovery did not observe it landing on");
             }

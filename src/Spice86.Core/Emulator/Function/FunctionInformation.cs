@@ -16,10 +16,10 @@ public record FunctionInformation : IComparable<FunctionInformation> {
 
     /// <summary>
     /// Gets a value indicating whether this override owns the complete control flow of its code, so a
-    /// control transfer of its action must land on another override or on the call's expected return
-    /// address and never falls back to the interpreter. Registration sets it from the registering helper's
-    /// <c>ObservedTransfersOnly</c>. Hand-written overrides keep it false: after their action, the
-    /// interpreter continues at whatever CS:IP it left.
+    /// control transfer of its action must land on another override or end the call at its expected return
+    /// address, where the caller continues; it must never hand control to the interpreter anywhere else.
+    /// Registration sets it from the registering helper's <c>ObservedTransfersOnly</c>. Hand-written
+    /// overrides keep it false: after their action, the interpreter continues at whatever CS:IP it left.
     /// </summary>
     public bool ForbidsInterpreterFallback { get; init; }
 
