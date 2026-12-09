@@ -52,7 +52,7 @@
         <PackageVersion Include="Roslynator.CodeAnalysis.Analyzers" Version="5.0.0" />
         <PackageVersion Include="Semi.Avalonia" Version="12.1.0.1" />
         <PackageVersion Include="Semi.Avalonia.Dock" Version="12.0.0.2" />
-        <PackageVersion Include="Serilog" Version="4.4.0" />
+        <PackageVersion Include="Serilog" Version="4.4.2" />
         <PackageVersion Include="Serilog.Extensions.Hosting" Version="10.0.0" />
         <PackageVersion Include="Serilog.Extensions.Logging" Version="10.0.0" />
         <PackageVersion Include="Serilog.Sinks.Async" Version="2.1.0" />
