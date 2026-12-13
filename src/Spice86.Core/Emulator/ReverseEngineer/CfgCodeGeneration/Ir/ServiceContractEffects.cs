@@ -2,6 +2,7 @@ namespace Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Ir;
 
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast;
 using Spice86.Core.Emulator.InterruptHandlers.Common.Contracts;
+using Spice86.Core.Emulator.InterruptHandlers.Dos;
 using Spice86.Core.Emulator.ReverseEngineer.Contracts;
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Ast;
 
@@ -18,6 +19,8 @@ using System.Linq;
 /// event delivery occurs inside the selected cores (delivery stays on the separate event-check
 /// statement). The call builds the interrupt frame the interpreted <c>int</c> pushes and pops it
 /// like <c>iret</c>, so it reads the frame's SS/SP/CS/FLAGS/DF in addition to the service inputs.
+/// A DOS <c>int 21h</c> service that saves the caller stack also reads DS and ES: the entry hook
+/// saves the caller's segment registers below the frame.
 /// </summary>
 internal static class ServiceContractEffects {
     /// <summary>The effects of <paramref name="node"/>, without the reads of its printed
@@ -29,13 +32,17 @@ internal static class ServiceContractEffects {
         // also reads SS/SP to push and pop and CS/FLAGS (the pushed image); the popped FLAGS keeps
         // its pre-call value except where the service wrote a declared flag result into the frame.
         // Without a frame only the entry hook's stack-pointer read remains, and only while the
-        // call runs it.
+        // call runs it. A DOS int 21h service that saves the caller stack also reads DS/ES: the
+        // entry hook saves the caller's segment registers below the frame.
         CpuValues reads = CpuValues.None;
         if (node.WritesFrame) {
             reads = CpuValues.Ss | CpuValues.Sp | CpuValues.Cs
                 | CpuValues.StatusFlags | CpuValues.Direction;
         } else if (node.RunsEntryHook) {
             reads = CpuValues.Ss | CpuValues.Sp;
+        }
+        if (node.Vector == 0x21 && DosInt21Handler.SavesCallerStack((byte)node.SelectorValue)) {
+            reads |= CpuValues.Ds | CpuValues.Es;
         }
         if (node.Contract.Transfer is ServiceTransferKind.RunsChild) {
             // An EXEC call loads and runs a whole child program: it can write anything, but it
@@ -54,7 +61,8 @@ internal static class ServiceContractEffects {
     /// handler (<see cref="InterruptSiteKind.BuiltInDispatch"/>): the real dispatch builds the
     /// interrupt frame and runs the dispatcher, so the call reads the contract's inputs plus the
     /// frame's SS/SP/CS/FLAGS/DF, must-writes nothing (the iret restores the frame) and may-write
-    /// the contract's outputs. Anything else is unknown.</summary>
+    /// the contract's outputs. An <c>int 21h</c> dispatch also reads DS and ES: the DOS entry hook
+    /// saves the caller's segment registers below the frame. Anything else is unknown.</summary>
     public static IrEffects Of(InterruptCallHelperNode node) {
         if (node.Kind != InterruptSiteKind.BuiltInDispatch
             || node.Service is not { Services: { } services }) {
@@ -72,6 +80,9 @@ internal static class ServiceContractEffects {
         IrEffects effects = Of(entry.Contract);
         CpuValues reads = effects.Reads | CpuValues.Ss | CpuValues.Sp
             | CpuValues.Cs | CpuValues.StatusFlags | CpuValues.Direction;
+        if (node.Service.VectorNumber == 0x21) {
+            reads |= CpuValues.Ds | CpuValues.Es;
+        }
         // The int writes the FLAGS/CS/IP frame and its iret reads it back, whatever the service
         // itself does to memory.
         return new IrEffects(reads, effects.MustWrite, effects.MayWrite,
