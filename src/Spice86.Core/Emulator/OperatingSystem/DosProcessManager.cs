@@ -1198,11 +1198,8 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
 
         WriteAdditionalStringCountWord(ms);
 
-        // Get the DOS path for the program (not the host path)
-        string dosPath = _fileManager.GetDosProgramPath(programPath);
-
-        // Write the DOS path to the environment block
-        byte[] programPathBytes = Encoding.ASCII.GetBytes(dosPath);
+        // Write the resolved DOS path of the program to the environment block
+        byte[] programPathBytes = Encoding.ASCII.GetBytes(programPath);
         ms.Write(programPathBytes, 0, programPathBytes.Length);
         ms.WriteByte(0); // Null terminator for program path
 
@@ -1407,8 +1404,7 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
 
         WriteAdditionalStringCountWord(ms);
 
-        string dosPath = _fileManager.GetDosProgramPath(programPath);
-        byte[] programPathBytes = Encoding.ASCII.GetBytes(dosPath);
+        byte[] programPathBytes = Encoding.ASCII.GetBytes(programPath);
         ms.Write(programPathBytes, 0, programPathBytes.Length);
         ms.WriteByte(0);
 
