@@ -293,7 +293,7 @@ public class MouseSwitchableCallTest {
             "both switchable calls read their offset from the pointer at call time");
         program.SourceText.Should().Contain("SegmentD000Globals.Word006D",
             "the int 74h stub's call reads the offset word of its pointer");
-        program.SourceText.Should().Contain("CsGlobals.Word00FB",
+        program.SourceText.Should().Contain("CsGlobals.Word0100",
             "the driver's user-routine call reads the offset word of its pointer");
         program.SourceText.Should().NotContain("PatchedCallGuard",
             "no mouse-specific byte guard is emitted for the switchable call");

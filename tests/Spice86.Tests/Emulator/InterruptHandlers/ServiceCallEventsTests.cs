@@ -134,6 +134,29 @@ public sealed class ServiceCallEventsTests {
     }
 
     [Fact]
+    public void GeneratedInt27RunRaisesTheSameServiceEventsAsTheInterpretedRun() {
+        // Arrange
+        AsmScenario scenario = AsmScenarioCatalog.DosScenario("tsr_int27_minimum");
+        using AsmRunScope discovery = scenario.Prepare();
+        AsmRunSettings settings = discovery.Fixture.Settings;
+        CfgPartitionedProgram program = GeneratedCodeMachineTestRunner.GenerateProgram(discovery).Program;
+        GeneratedCSharpProgram checkBuild = Generate(program, GeneratorOptions.CheckBuild);
+        using CompiledGeneratedOverride compiled = new GeneratedOverrideCompiler().CompileSupplier(checkBuild);
+        Recorder interpreted = new();
+        Recorder generated = new();
+
+        // Act
+        using AsmFixtureRun interpretedRun =
+            AsmFixtureRunner.RunSettings(Observed(settings, interpreted), JitMode.InterpretedOnly);
+        using AsmFixtureRun generatedRun =
+            AsmFixtureRunner.RunSettingsWithOverride(Observed(settings, generated), compiled.Supplier);
+
+        // Assert: INT 27h raises the same nested INT 21h AH=31h notification in both modes
+        interpreted.Lines.Should().NotBeEmpty();
+        generated.Lines.Should().Equal(interpreted.Lines);
+    }
+
+    [Fact]
     public void DefaultBuildPrintsNoNotificationAndRaisesNoEventForADirectCall() {
         // Arrange
         using AsmRunScope discovery = new(AsmFixtureCatalog.Partition("data_strings"));

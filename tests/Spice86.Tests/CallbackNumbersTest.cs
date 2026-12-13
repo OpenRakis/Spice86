@@ -69,8 +69,8 @@ public class CallbackNumbersTest {
             [CallbackNumbers.DefaultIrq11] = new SegmentedAddress(0xF000, 0x008A),
             [CallbackNumbers.DosInt21CheckStdinReady] = new SegmentedAddress(0xF000, 0x00AF),
             [CallbackNumbers.DosInt21StdinInputDispatch] = new SegmentedAddress(0xF000, 0x00BF),
-            [CallbackNumbers.MouseBeforeUserHandler] = new SegmentedAddress(0xF000, 0x00ED),
-            [CallbackNumbers.MouseAfterUserHandler] = new SegmentedAddress(0xF000, 0x00F6),
+            [CallbackNumbers.MouseBeforeUserHandler] = new SegmentedAddress(0xF000, 0x00F2),
+            [CallbackNumbers.MouseAfterUserHandler] = new SegmentedAddress(0xF000, 0x00FB),
             [CallbackNumbers.InternalProgram] = new SegmentedAddress(DosProcessManager.CommandComSegment, 0x100)
         };
     }
