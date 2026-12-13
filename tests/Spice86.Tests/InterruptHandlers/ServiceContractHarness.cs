@@ -11,6 +11,7 @@ using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 using Spice86.Core.Emulator.InterruptHandlers.Common.Callback;
 using Spice86.Core.Emulator.InterruptHandlers.Common.Contracts;
 using Spice86.Core.Emulator.InterruptHandlers;
+using Spice86.Core.Emulator.InterruptHandlers.Dos;
 using Spice86.Core.Emulator.Memory;
 using Spice86.Core.Emulator.OperatingSystem;
 using Spice86.Core.Emulator.ReverseEngineer.Contracts;
@@ -322,9 +323,13 @@ internal static class ServiceContractHarness {
             frameBaseOffset = state.SP;
         }
         // The frame is 6 bytes at consecutive offsets; each is translated separately
-        // because the offset can wrap (SP below 6 wraps to the segment top).
+        // because the offset can wrap (SP below 6 wraps to the segment top). The DOS
+        // int 21 entry hook also saves the caller's DS and ES in the 4 bytes just below
+        // the frame; when the case's handler saves the caller stack, those 4 bytes are
+        // call-mechanism bytes like the frame.
+        int savedSegmentBytes = handler is DosInt21Handler && DosInt21Handler.SavesCallerStack((byte)testCase.SelectorValue) ? 4 : 0;
         HashSet<int> frameBytes = new();
-        for (int i = 0; i < Stack.InterruptFrameSize; i++) {
+        for (int i = -savedSegmentBytes; i < Stack.InterruptFrameSize; i++) {
             frameBytes.Add((int)MemoryUtils.ToPhysicalAddress(state.SS,
                 (ushort)(frameBaseOffset + i)));
         }
@@ -598,8 +603,12 @@ internal static class ServiceContractHarness {
         // The same invocation shape as CSharpOverrideHelper.ServiceCallCore.
         state.InterruptFlag = false;
         spice86.Machine.Stack.PushInterruptFrame(new SegmentedAddress(0xF000, 0x0100));
+        // The typed invocation shape calls the entry hook unconditionally, like
+        // ServiceCallRunner.ServiceCallCore, so the DOS int 21 handler always saves the
+        // caller's DS and ES in the 4 bytes below the frame: call-mechanism bytes.
+        int savedSegmentBytes = handler is DosInt21Handler ? 4 : 0;
         HashSet<int> frameBytes = new();
-        for (int i = 0; i < Stack.InterruptFrameSize; i++) {
+        for (int i = -savedSegmentBytes; i < Stack.InterruptFrameSize; i++) {
             frameBytes.Add((int)MemoryUtils.ToPhysicalAddress(state.SS, (ushort)(state.SP + i)));
         }
         handler?.OnInterruptEntry();
