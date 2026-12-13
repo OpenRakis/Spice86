@@ -314,6 +314,73 @@ public class DosProcessManagerTests {
     }
 
     [Fact]
+    public void LoadAndExecute_Com_ExplicitEnvironmentWithLateTerminatorKeepsSuppliedVariables() {
+        // Arrange
+        DosProcessManagerTestContext context = CreateContext();
+        context.ProcessManager.CreateRootCommandComPsp();
+
+        byte[] environment = BuildLargeEnvironmentBytes(DosProcessManager.MaximumEnvironmentScanLength - 2);
+        ushort paragraphsNeeded = (ushort)Math.Max(1, (environment.Length + 15) / 16);
+        DosMemoryControlBlock suppliedEnvBlock = context.MemoryManager.AllocateMemoryBlock(paragraphsNeeded)
+            ?? throw new InvalidOperationException("Unable to allocate the supplied environment block.");
+        context.Memory.LoadData(MemoryUtils.ToPhysicalAddress(suppliedEnvBlock.DataBlockSegment, 0), environment);
+
+        using TempFile tempFile = new("DosProcessManagerTests");
+        string comFilePath = AddFileToZDrive(context, CreateFileFromResource(tempFile, "program.com", "nop_sled_ret_1.com"));
+        DosExecParameterBlock parameterBlock = CreateParameterBlock();
+
+        // Act
+        DosExecResult execResult = context.ProcessManager.LoadOrLoadAndExecute(
+            comFilePath,
+            parameterBlock,
+            string.Empty,
+            DosExecLoadType.LoadOnly,
+            environmentSegment: suppliedEnvBlock.DataBlockSegment);
+
+        // Assert
+        execResult.Success.Should().BeTrue();
+        DosProgramSegmentPrefix childPsp = new(context.Memory, MemoryUtils.ToPhysicalAddress(execResult.InitialCS, 0));
+        childPsp.EnvironmentTableSegment.Should().NotBe(suppliedEnvBlock.DataBlockSegment);
+
+        byte[] firstEntry = context.Memory.ReadRam(11, MemoryUtils.ToPhysicalAddress(childPsp.EnvironmentTableSegment, 0));
+        Encoding.ASCII.GetString(firstEntry).Should().Be("VAR0=VALUE0");
+
+        EnvironmentBlockInfo environmentInfo = ReadEnvironmentBlockInfo(context.Memory, childPsp.EnvironmentTableSegment);
+        environmentInfo.TotalLength.Should().Be(environment.Length + 2 + environmentInfo.ProgramPath.Length + 1);
+        environmentInfo.ProgramPath.Should().EndWith("PROGRAM.COM");
+    }
+
+    [Fact]
+    public void LoadAndExecute_Com_ExplicitEnvironmentWithoutTerminatorFailsTheExec() {
+        // Arrange
+        DosProcessManagerTestContext context = CreateContext();
+        context.ProcessManager.CreateRootCommandComPsp();
+
+        byte[] environment = new byte[DosProcessManager.MaximumEnvironmentScanLength];
+        Array.Fill(environment, (byte)'A');
+        ushort paragraphsNeeded = (ushort)Math.Max(1, (environment.Length + 15) / 16);
+        DosMemoryControlBlock suppliedEnvBlock = context.MemoryManager.AllocateMemoryBlock(paragraphsNeeded)
+            ?? throw new InvalidOperationException("Unable to allocate the supplied environment block.");
+        context.Memory.LoadData(MemoryUtils.ToPhysicalAddress(suppliedEnvBlock.DataBlockSegment, 0), environment);
+
+        using TempFile tempFile = new("DosProcessManagerTests");
+        string comFilePath = AddFileToZDrive(context, CreateFileFromResource(tempFile, "program.com", "nop_sled_ret_1.com"));
+        DosExecParameterBlock parameterBlock = CreateParameterBlock();
+
+        // Act
+        DosExecResult execResult = context.ProcessManager.LoadOrLoadAndExecute(
+            comFilePath,
+            parameterBlock,
+            string.Empty,
+            DosExecLoadType.LoadOnly,
+            environmentSegment: suppliedEnvBlock.DataBlockSegment);
+
+        // Assert
+        execResult.Success.Should().BeFalse();
+        context.Registry.Images.Should().BeEmpty();
+    }
+
+    [Fact]
     public void LoadAndExecuteExe_SetsRegistersPerDosContract() {
         DosProcessManagerTestContext context = CreateContext();
         context.ProcessManager.CreateRootCommandComPsp();

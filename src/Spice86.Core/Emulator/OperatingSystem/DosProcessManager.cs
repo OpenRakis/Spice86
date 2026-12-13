@@ -619,7 +619,19 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
 
         byte[] environmentBlock;
         if (sourceEnvironmentSegment != 0) {
-            environmentBlock = CreateEnvironmentBlockFromParent(sourceEnvironmentSegment, hostPath);
+            byte[]? copiedEnvironment = CreateEnvironmentBlockFromParent(sourceEnvironmentSegment, hostPath);
+            if (copiedEnvironment is null && environmentSegment == 0) {
+                // The parent's own environment keeps the historical fallback to default variables.
+                copiedEnvironment = CreateEnvironmentBlock(hostPath);
+            }
+
+            if (copiedEnvironment is null) {
+                // An explicit environment that cannot be copied fails the EXEC instead of being replaced by defaults.
+                envBlock = null;
+                return false;
+            }
+
+            environmentBlock = copiedEnvironment;
         } else {
             environmentBlock = CreateEnvironmentBlock(hostPath);
         }
@@ -1368,23 +1380,18 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
         return MaximumEnvironmentScanLength;
     }
 
-    private byte[] CreateEnvironmentBlockFromParent(ushort environmentSegment, string programPath) {
+    /// <summary>
+    /// Copies the source environment variables up to and including the double null terminator,
+    /// or returns null when no terminator is found within the scan bound.
+    /// </summary>
+    private byte[]? CreateEnvironmentBlockFromParent(ushort environmentSegment, string programPath) {
         using MemoryStream ms = new();
 
         uint environmentBaseAddress = MemoryUtils.ToPhysicalAddress(environmentSegment, 0);
         int offset = 0;
         bool doubleNullFound = false;
-        int maxParentBytes = MaximumEnvironmentScanLength - EnvironmentKeepFreeBytes;
 
-        // Copy the parent's environment variables up to and including the double null terminator.
         while (offset + 1 < MaximumEnvironmentScanLength) {
-            if (offset >= maxParentBytes) {
-                if (_loggerService.IsEnabled(LogLevel.Warning)) {
-                    _loggerService.LogWarning("Environment block exceeded {Max} bytes, rebuilding from defaults.", maxParentBytes);
-                }
-                return CreateEnvironmentBlock(programPath);
-            }
-
             byte current = _memory.UInt8[environmentBaseAddress + (uint)offset];
             byte next = _memory.UInt8[environmentBaseAddress + (uint)(offset + 1)];
 
@@ -1399,7 +1406,7 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
         }
 
         if (!doubleNullFound) {
-            return CreateEnvironmentBlock(programPath);
+            return null;
         }
 
         WriteAdditionalStringCountWord(ms);
