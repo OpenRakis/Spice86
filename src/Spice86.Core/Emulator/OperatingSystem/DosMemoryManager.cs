@@ -835,6 +835,51 @@ public class DosMemoryManager {
     }
 
     /// <summary>
+    /// Merges a freed block into its free predecessor MCB in the same chain, so that freeing a
+    /// block does not leave a split free region behind. Last-fit allocation carves from the end of
+    /// a free block, which leaves the free remainder as the freed block's predecessor.
+    /// </summary>
+    /// <returns>The MCB to use as the coalescing base: the merged predecessor when one was free,
+    /// otherwise the block itself.</returns>
+    private DosMemoryControlBlock JoinFreePredecessorBlock(DosMemoryControlBlock block) {
+        DosMemoryControlBlock? predecessor = FindPredecessorInChain(_start, block);
+        if (predecessor is null && _umbChainStart is not null) {
+            predecessor = FindPredecessorInChain(_umbChainStart, block);
+        }
+
+        if (predecessor is not null && predecessor.IsFree) {
+            JoinContiguousBlocks(predecessor, block);
+            return predecessor;
+        }
+
+        return block;
+    }
+
+    /// <summary>
+    /// Finds the MCB that immediately precedes <paramref name="block"/> in the chain starting at
+    /// <paramref name="start"/>.
+    /// </summary>
+    /// <returns>The preceding MCB, or null when <paramref name="block"/> starts the chain or is
+    /// not in it.</returns>
+    private static DosMemoryControlBlock? FindPredecessorInChain(DosMemoryControlBlock start, DosMemoryControlBlock block) {
+        DosMemoryControlBlock? current = start;
+        while (current is not null && !current.IsLast && current.BaseAddress != block.BaseAddress) {
+            DosMemoryControlBlock? next = current.GetNextOrDefault();
+            if (next is null) {
+                return null;
+            }
+
+            if (next.BaseAddress == block.BaseAddress) {
+                return current;
+            }
+
+            current = next;
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// Split the block:
     /// <ul>
     /// <li>If size is more than the block size => error, returns false</li>
@@ -1068,7 +1113,8 @@ public class DosMemoryManager {
         }
 
         block.SetFree();
-        JoinBlocks(block, true);
+        DosMemoryControlBlock mergeBase = JoinFreePredecessorBlock(block);
+        JoinBlocks(mergeBase, true);
         LogMemoryGraphic($"FreeEnvironmentBlock - freed env:{ConvertUtils.ToHex16(environmentSegment)} owner:{ConvertUtils.ToHex16(ownerPspSegment)}");
         return true;
     }

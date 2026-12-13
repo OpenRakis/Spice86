@@ -247,6 +247,30 @@ public class DosMemoryManagerTests {
     }
 
     /// <summary>
+    /// Ensures that freeing an environment block allocated with a last-fit strategy coalesces it
+    /// with the free fragment that precedes it, so the largest allocatable block does not shrink.
+    /// </summary>
+    [Fact]
+    public void FreeEnvironmentBlockCoalescesFreePredecessorFragment() {
+        // Arrange: a last-fit strategy carves allocations from the end of a free block
+        DosMemoryManager upperMemoryManager = new(_memory, _initialPspSegment, _loggerService,
+            _dosSysVars, true, false);
+        upperMemoryManager.AllocationStrategy = DosMemoryAllocationStrategy.LastFitHighOnlyNoFallback;
+
+        ushort largestFreeBefore = upperMemoryManager.FindLargestFreeSizeForAllocation();
+        largestFreeBefore.Should().Be(0x1FFF);
+
+        // Act: an environment allocation splits the free UMB block from the end, then the block is freed
+        DosMemoryControlBlock environmentBlock = upperMemoryManager.AllocateMemoryBlock(0x400)
+            ?? throw new InvalidOperationException("Unable to allocate environment block.");
+        bool freed = upperMemoryManager.FreeEnvironmentBlock(environmentBlock.DataBlockSegment, _initialPspSegment);
+
+        // Assert
+        freed.Should().BeTrue();
+        upperMemoryManager.FindLargestFreeSizeForAllocation().Should().Be(largestFreeBefore);
+    }
+
+    /// <summary>
     /// Ensures that the memory manager can allocate the first block of memory after it has been
     /// initialized.
     /// </summary>
