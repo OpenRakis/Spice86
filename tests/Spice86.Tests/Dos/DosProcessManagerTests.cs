@@ -252,7 +252,10 @@ public class DosProcessManagerTests {
 
     [Fact]
     public void LoadAndExecute_Com_ClonesEnvironmentWithinDosLimits() {
-        DosProcessManagerTestContext context = CreateContext();
+        // The parent environment block holds MaximumEnvironmentScanLength bytes, so the context
+        // starts below 1 MB: with the default entry point the block would sit at the top of
+        // memory and the A20-off wrap would alias its tail over the swappable data area.
+        DosProcessManagerTestContext context = CreateContext(programEntryPointSegment: 0x8000);
         context.ProcessManager.CreateRootCommandComPsp();
 
         DosProgramSegmentPrefix rootPsp = GetRootPsp(context);
@@ -284,8 +287,11 @@ public class DosProcessManagerTests {
         ushort childSegment = context.CurrentPspSegment;
         DosProgramSegmentPrefix childPsp = new(context.Memory, MemoryUtils.ToPhysicalAddress(childSegment, 0));
 
+        byte[] firstEntry = context.Memory.ReadRam(11, MemoryUtils.ToPhysicalAddress(childPsp.EnvironmentTableSegment, 0));
+        Encoding.ASCII.GetString(firstEntry).Should().Be("VAR0=VALUE0");
+
         EnvironmentBlockInfo environmentInfo = ReadEnvironmentBlockInfo(context.Memory, childPsp.EnvironmentTableSegment);
-        environmentInfo.TotalLength.Should().BeLessThanOrEqualTo(DosProcessManager.MaximumEnvironmentScanLength);
+        environmentInfo.TotalLength.Should().Be(largeEnvironment.Length + 2 + environmentInfo.ProgramPath.Length + 1);
         environmentInfo.AdditionalStringCount.Should().Be(AdditionalEnvironmentStringsCount);
         environmentInfo.ProgramPath.Should().EndWith(expectedDosFileName);
     }
