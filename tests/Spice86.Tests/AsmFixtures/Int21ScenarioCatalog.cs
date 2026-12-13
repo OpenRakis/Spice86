@@ -136,6 +136,7 @@ internal static class Int21ScenarioCatalog {
         PspSwitchFrameReuse(),
         ExecCtrlCChildFrame(),
         ExecNestedTerminate(),
+        CallerManagedChildDoesNotConsumeExecSnapshot(),
         DosEntryHookFunction(),
         WithHandleTestFiles("set_handle_count_relocates_jft.com"),
         ProgramScenario("bios_disk_parameters_hdd", "bios_disk_parameters.com",
@@ -309,6 +310,39 @@ internal static class Int21ScenarioCatalog {
         }, [$"{ResourceSubDirectory}/{programFileName}",
             $"{ResourceSubDirectory}/{childFileName}",
             $"{ResourceSubDirectory}/{grandFileName}"]) {
+            PrimaryResourceFileName = programFileName
+        };
+    }
+
+    /// <summary>Runs caller_managed_child_does_not_consume_exec_snapshot.com: the parent EXECs
+    /// CHILD.COM while DS points at the filename scratch segment, and the child selects the parent
+    /// PSP with AH=50h and creates a caller-managed child under it with AH=55h. The snapshot of
+    /// the parent's EXEC launch must reach the parent when the EXEC child itself terminates, and
+    /// only then: a caller-managed child's terminate must leave the fallback registers instead.</summary>
+    private static AsmScenario CallerManagedChildDoesNotConsumeExecSnapshot() {
+        const string identity = "caller_managed_child_does_not_consume_exec_snapshot";
+        const string programFileName = "caller_managed_child_does_not_consume_exec_snapshot.com";
+        const string childFileName = "caller_managed_child_does_not_consume_exec_snapshot_child.com";
+        return new AsmScenario(identity, scope => {
+            string directory = scope.CreateWorkingDirectory(identity);
+            CopyResourceFile(childFileName, directory, "CHILD.COM");
+            string programPath = CopyResourceFile(programFileName, directory);
+            AsmRunSettings settings = new() {
+                BinName = programPath,
+                ScenarioName = identity,
+                MaxCycles = MaxCycles,
+                InstallInterruptVectors = true,
+                EnableA20Gate = true,
+                CDrive = directory,
+                ConfigureMachine = machine => RegisterTestPortHandler(scope, machine)
+            };
+            return new AsmFixture(settings, [], result => {
+                TestIoPortHandler testHandler = result.Observations.Get<TestIoPortHandler>(TestPortResultsObservation);
+                testHandler.Results.Should().Contain(TestPortSuccess,
+                    $"{programFileName} must report success (details: {string.Join(",", testHandler.Details)})");
+            });
+        }, [$"{ResourceSubDirectory}/{programFileName}",
+            $"{ResourceSubDirectory}/{childFileName}"]) {
             PrimaryResourceFileName = programFileName
         };
     }

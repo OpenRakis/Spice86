@@ -58,9 +58,11 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
     private readonly Stack<ResidentBlockInfo> _pendingResidentBlocks = new();
     private byte? _nextTerminationExitCode;
 
-    // Parent DS/ES saved when an EXEC LoadAndExecute child is started, keyed by the parent PSP
-    // segment. Emulator-owned storage: the guest stack below the parent's frame is not safe,
-    // because caller-managed child PSPs (AH=55h) share the caller stack and can reuse those words.
+    // Parent DS/ES saved when an EXEC LoadAndExecute child is started, keyed by the EXEC child's
+    // PSP segment, so the pair is consumed only when that exact child terminates. A caller-managed
+    // child (AH=55h) has its own PSP and therefore never consumes another launch's pending pair.
+    // Emulator-owned storage: the guest stack below the parent's frame is not safe, because
+    // caller-managed child PSPs share the caller stack and can reuse those words.
     private readonly Dictionary<ushort, (ushort Ds, ushort Es)> _execOwnedParentSegments = new();
 
     /// <summary>
@@ -521,7 +523,7 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
         DosProgramSegmentPrefix exePsp = new(_memory, MemoryUtils.ToPhysicalAddress(block.DataBlockSegment, 0));
         // FreeDOS: parent PSP's ps_stack field stores the parent's current iregs frame (only for LoadAndExecute).
         if (loadType == DosExecLoadType.LoadAndExecute) {
-            SaveParentStack(parentPspSegment, parentSS, parentReservedSP);
+            SaveParentStack(parentPspSegment, block.DataBlockSegment, parentSS, parentReservedSP);
         }
         CopyFcbFromPointer(paramBlock.FirstFcbPointer, exePsp.FirstFileControlBlock);
         CopyFcbFromPointer(paramBlock.SecondFcbPointer, exePsp.SecondFileControlBlock);
@@ -586,7 +588,7 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
         DosProgramSegmentPrefix comPsp = new(_memory, MemoryUtils.ToPhysicalAddress(comBlock.DataBlockSegment, 0));
         // FreeDOS: parent PSP's ps_stack field stores the parent's current iregs frame (only for LoadAndExecute).
         if (loadType == DosExecLoadType.LoadAndExecute) {
-            SaveParentStack(parentPspSegment, parentSS, parentReservedSP);
+            SaveParentStack(parentPspSegment, comBlock.DataBlockSegment, parentSS, parentReservedSP);
         }
         CopyFcbFromPointer(paramBlock.FirstFcbPointer, comPsp.FirstFileControlBlock);
         CopyFcbFromPointer(paramBlock.SecondFcbPointer, comPsp.SecondFileControlBlock);
@@ -661,9 +663,9 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
         }
     }
 
-    private void SaveParentStack(ushort parentPspSegment, ushort parentSS, ushort parentReservedSP) {
+    private void SaveParentStack(ushort parentPspSegment, ushort childPspSegment, ushort parentSS, ushort parentReservedSP) {
         if (parentPspSegment != CommandComSegment) {
-            _execOwnedParentSegments[parentPspSegment] = (_state.DS, _state.ES);
+            _execOwnedParentSegments[childPspSegment] = (_state.DS, _state.ES);
         }
         DosProgramSegmentPrefix parentPsp = new(_memory, MemoryUtils.ToPhysicalAddress(parentPspSegment, 0));
         parentPsp.StackPointer = new SegmentedAddress(parentSS, parentReservedSP);
@@ -785,7 +787,7 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
         SegmentedAddress parentStackPtr = parentPsp.StackPointer;
         _state.SS = parentStackPtr.Segment;
         _state.SP = parentStackPtr.Offset;
-        if (_execOwnedParentSegments.Remove(parentPspSegment, out (ushort Ds, ushort Es) parentSegments)) {
+        if (_execOwnedParentSegments.Remove(currentPspSegment, out (ushort Ds, ushort Es) parentSegments)) {
             _state.DS = parentSegments.Ds;
             _state.ES = parentSegments.Es;
         } else {
