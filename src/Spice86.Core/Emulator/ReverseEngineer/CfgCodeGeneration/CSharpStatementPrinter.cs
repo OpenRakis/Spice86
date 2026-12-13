@@ -144,6 +144,9 @@ internal sealed class CSharpStatementPrinter(CSharpSourceWriter writer, CSharpEx
                 // A terminating service never reaches the code after the site: the call is the
                 // method's exit, and TerminateCall positions CS:IP at the int's return address so
                 // the implementation pushes the frame bytes the interpreted int pushed.
+                if (serviceCallNotifications) {
+                    writer.Line(ServiceCallNotification(terminating));
+                }
                 writer.Line($"return {HelperCallNames.TerminateCallMethodName}(" +
                     $"{expressions.Print(terminating.ReturnSegment).Text}, " +
                     $"{expressions.Print(terminating.ReturnOffset).Text}, " +

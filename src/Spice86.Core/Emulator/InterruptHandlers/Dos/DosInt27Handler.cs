@@ -38,6 +38,7 @@ public class DosInt27Handler : InterruptHandler {
     /// <summary>Terminates the current process with the requested bytes kept resident.</summary>
     public Action Terminate(ushort bytesToKeep) {
         PrepareTermination(bytesToKeep);
+        _dosInt21Handler.NotifyTerminateAndStayResidentCall();
         return _dosInt21Handler.TerminateAndStayResident(0, State.DX);
     }
 

@@ -1519,6 +1519,14 @@ public class DosInt21Handler : InterruptHandler {
     }
 
     /// <summary>
+    /// Tells the service call observer that the terminate-and-stay-resident service is about to run,
+    /// the way the dispatch of <see cref="Run()"/> does when the interpreted INT 27h delegates to
+    /// this handler. The generated INT 27h entry calls it so both modes raise the same nested
+    /// INT 21h AH=31h event.
+    /// </summary>
+    internal void NotifyTerminateAndStayResidentCall() => NotifyServiceCall(0x31);
+
+    /// <summary>
     /// Returns the amount of free disk space, in clusters, sectors per byte, and number of available clusters.
     /// <remarks>
     /// Always returns 127 sectors per cluster, 512 bytes per sector, 4031 clusters available (~250MB), and 16383 total clusters (~1000MB)
