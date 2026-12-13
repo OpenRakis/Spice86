@@ -2373,8 +2373,6 @@ public class DosInt21Handler : InterruptHandler {
         if (pspSegment == 0) {
             return;
         }
-        Memory.UInt16[ss, (ushort)(callerSp - Stack.InterruptFrameSize - 4), SegmentAccessKind.Stack] = State.DS;
-        Memory.UInt16[ss, (ushort)(callerSp - Stack.InterruptFrameSize - 2), SegmentAccessKind.Stack] = State.ES;
         DosProgramSegmentPrefix psp = new(Memory, MemoryUtils.ToPhysicalAddress(pspSegment, 0));
         psp.StackPointer = new SegmentedAddress(ss, (ushort)(callerSp - Stack.InterruptFrameSize));
     }
