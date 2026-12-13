@@ -291,6 +291,29 @@ public class DosProcessManagerTests {
     }
 
     [Fact]
+    public void LoadAndExecute_Com_ChildEnvironmentProgramPathKeepsExecutableDirectory() {
+        DosProcessManagerTestContext context = CreateContext();
+        context.ProcessManager.CreateRootCommandComPsp();
+
+        using TempFile tempFile = new("DosProcessManagerTests");
+        string hostPath = CreateFileFromResource(tempFile, "program.com", "nop_sled_ret_1.com");
+        context.ZDrive.AddFile(@"SUB\PROGRAM.COM", File.ReadAllBytes(hostPath));
+
+        DosExecParameterBlock parameterBlock = CreateParameterBlock();
+        DosExecResult execResult = context.ProcessManager.LoadOrLoadAndExecute(
+            @"Z:\SUB\PROGRAM.COM",
+            parameterBlock,
+            string.Empty,
+            DosExecLoadType.LoadOnly,
+            environmentSegment: 0);
+
+        execResult.Success.Should().BeTrue();
+        DosProgramSegmentPrefix childPsp = new(context.Memory, MemoryUtils.ToPhysicalAddress(execResult.InitialCS, 0));
+        EnvironmentBlockInfo environment = ReadEnvironmentBlockInfo(context.Memory, childPsp.EnvironmentTableSegment);
+        environment.ProgramPath.Should().Be(@"Z:\SUB\PROGRAM.COM");
+    }
+
+    [Fact]
     public void LoadAndExecuteExe_SetsRegistersPerDosContract() {
         DosProcessManagerTestContext context = CreateContext();
         context.ProcessManager.CreateRootCommandComPsp();

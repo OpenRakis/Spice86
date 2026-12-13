@@ -1068,7 +1068,7 @@ public class DosMemoryManager {
         }
 
         block.SetFree();
-        JoinBlocks(_start, true);
+        JoinBlocks(block, true);
         LogMemoryGraphic($"FreeEnvironmentBlock - freed env:{ConvertUtils.ToHex16(environmentSegment)} owner:{ConvertUtils.ToHex16(ownerPspSegment)}");
         return true;
     }

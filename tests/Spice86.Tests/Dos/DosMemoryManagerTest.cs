@@ -219,6 +219,34 @@ public class DosMemoryManagerTests {
     }
 
     /// <summary>
+    /// Ensures that freeing an environment block coalesces it with the free fragments that follow it
+    /// inside the unlinked upper-memory chain, so the largest allocatable block does not shrink.
+    /// </summary>
+    [Fact]
+    public void FreeEnvironmentBlockCoalescesFragmentInUnlinkedUmbChain() {
+        // Arrange: a high-memory strategy serves allocations from the unlinked UMB chain first
+        DosMemoryManager upperMemoryManager = new(_memory, _initialPspSegment, _loggerService,
+            _dosSysVars, true, false);
+        upperMemoryManager.AllocationStrategy = DosMemoryAllocationStrategy.FirstFitHighThenLow;
+
+        // Exhaust conventional memory so the only free memory left is the unlinked UMB chain
+        DosMemoryControlBlock conventionalBlock = upperMemoryManager.FindLargestFree();
+        upperMemoryManager.AllocateMemoryBlock(conventionalBlock.Size).Should().NotBeNull();
+        ushort largestFreeBefore = upperMemoryManager.FindLargestFreeSizeForAllocation();
+        largestFreeBefore.Should().Be(0x1FFF);
+
+        // Act: an environment allocation splits the free UMB block, then the block is freed
+        DosMemoryControlBlock environmentBlock = upperMemoryManager.AllocateMemoryBlock(0x400)
+            ?? throw new InvalidOperationException("Unable to allocate environment block.");
+        environmentBlock.DataBlockSegment.Should().Be(0xD001);
+        bool freed = upperMemoryManager.FreeEnvironmentBlock(environmentBlock.DataBlockSegment, _initialPspSegment);
+
+        // Assert
+        freed.Should().BeTrue();
+        upperMemoryManager.FindLargestFreeSizeForAllocation().Should().Be(largestFreeBefore);
+    }
+
+    /// <summary>
     /// Ensures that the memory manager can allocate the first block of memory after it has been
     /// initialized.
     /// </summary>

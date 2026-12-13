@@ -2193,35 +2193,4 @@ public class DosFileManager {
                 return (DosFileOperationResult.LogError(DosErrorCode.FunctionNumberInvalid), null, dx);
         }
     }
-
-    /// <summary>
-    /// Gets the proper DOS path for the emulated program.
-    /// </summary>
-    /// <param name="programPath">The DOS or host path to the executable file.</param>
-    /// <returns>A properly formatted DOS absolute path for the PSP env block.</returns>
-    internal string GetDosProgramPath(string programPath) {
-        string fileName = GetFileSpecWithoutSubFolderOrDriveInIt(programPath) ?? programPath;
-
-        // Create a DOS path using the current drive and directory
-        string currentDrive = _dosDriveManager.CurrentDrive.DosVolume;
-        string currentDir = _dosDriveManager.CurrentDrive.CurrentDosDirectory;
-
-        // Ensure current directory has trailing backslash
-        if (!string.IsNullOrEmpty(currentDir) && !currentDir.EndsWith('\\')) {
-            currentDir += '\\';
-        }
-
-        // Build the full DOS path
-        string dosPath = $"{currentDrive}\\{currentDir}{fileName}";
-
-        // Replace slashes and standardize
-        dosPath = dosPath.Replace('/', '\\').ToUpperInvariant();
-
-        // Clean up any double backslashes
-        while (dosPath.Contains("\\\\")) {
-            dosPath = dosPath.Replace("\\\\", "\\");
-        }
-
-        return dosPath;
-    }
 }
