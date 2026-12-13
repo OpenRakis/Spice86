@@ -148,7 +148,8 @@ internal static class Int21ScenarioCatalog {
                 FloppyImages = directory => new Dictionary<char, string> { ['A'] = Path.Join(directory, "disk.img") }
             }, NoDetailAssertions),
         ProgramScenario("bios_disk_parameters_absent", "bios_disk_parameters.com",
-            new Int21RunSetup { ExeArgs = "a" }, NoDetailAssertions)
+            new Int21RunSetup { ExeArgs = "a" }, NoDetailAssertions),
+        Simple("swappable_data_area.com")
     ];
 
     private static AsmScenario Simple(string programFileName) {
