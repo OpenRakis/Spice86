@@ -58,6 +58,11 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
     private readonly Stack<ResidentBlockInfo> _pendingResidentBlocks = new();
     private byte? _nextTerminationExitCode;
 
+    // Parent DS/ES saved when an EXEC LoadAndExecute child is started, keyed by the parent PSP
+    // segment. Emulator-owned storage: the guest stack below the parent's frame is not safe,
+    // because caller-managed child PSPs (AH=55h) share the caller stack and can reuse those words.
+    private readonly Dictionary<ushort, (ushort Ds, ushort Es)> _execOwnedParentSegments = new();
+
     /// <summary>
     /// The segment address where the root COMMAND.COM PSP is created.
     /// Follows FreeDOS convention: at 0x60, and with no PSP MCB.
@@ -658,8 +663,7 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
 
     private void SaveParentStack(ushort parentPspSegment, ushort parentSS, ushort parentReservedSP) {
         if (parentPspSegment != CommandComSegment) {
-            _stack.Poke16(-4, _state.DS);
-            _stack.Poke16(-2, _state.ES);
+            _execOwnedParentSegments[parentPspSegment] = (_state.DS, _state.ES);
         }
         DosProgramSegmentPrefix parentPsp = new(_memory, MemoryUtils.ToPhysicalAddress(parentPspSegment, 0));
         parentPsp.StackPointer = new SegmentedAddress(parentSS, parentReservedSP);
@@ -781,12 +785,12 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
         SegmentedAddress parentStackPtr = parentPsp.StackPointer;
         _state.SS = parentStackPtr.Segment;
         _state.SP = parentStackPtr.Offset;
-        if (parentIsRootCommandCom) {
+        if (_execOwnedParentSegments.Remove(parentPspSegment, out (ushort Ds, ushort Es) parentSegments)) {
+            _state.DS = parentSegments.Ds;
+            _state.ES = parentSegments.Es;
+        } else {
             _state.DS = parentPspSegment;
             _state.ES = parentPspSegment;
-        } else {
-            _state.DS = _stack.Peek16(-4);
-            _state.ES = _stack.Peek16(-2);
         }
         // Patch the iregs frame with child's TerminateAddress (INT 22h vector).
         _stack.Poke16(0, terminateAddr.Offset);
