@@ -10,8 +10,19 @@ result_port equ 0999h
 success equ 00h
 failure equ 0FFh
 filename_segment equ 3000h
+parent_block_paragraphs equ 100h
+parent_stack_top equ 0FF0h
 
 start:
+    ; The initial COM load gives the parent the largest free conventional block. Shrink it before
+    ; the EXEC so the child's environment has free memory to be allocated from, and keep the
+    ; stack inside the retained memory.
+    mov bx, parent_block_paragraphs
+    mov ah, 4Ah
+    int 21h
+    jc failed
+    mov sp, parent_stack_top
+
     ; The test is only meaningful when the parent PSP segment differs from the filename
     ; scratch segment: the snapshot this EXEC stores is (filename_segment, parent PSP).
     mov ah, 62h
@@ -43,6 +54,9 @@ start:
     mov bx, param_block
     mov ax, 4B00h
     int 21h
+    ; EXEC must have run the child: a carry means the launch failed and the checks below
+    ; would compare the parent's own registers instead of the child's snapshot.
+    jc failed
     ; control resumes here when the EXEC child terminates.
     mov ah, 62h
     int 21h
