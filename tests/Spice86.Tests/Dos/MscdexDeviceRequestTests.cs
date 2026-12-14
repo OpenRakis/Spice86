@@ -21,6 +21,25 @@ using Xunit;
 
 public class MscdexDeviceRequestTests {
     [Fact]
+    public void AddDrive_ReplacesADriveByStoppingAndDisposingThePreviousImage() {
+        // Arrange
+        State state = new(CpuModel.INTEL_80286);
+        IMemory memory = new Memory(new(), new Ram(0x200000), new A20Gate(), new RealModeMmu386(), false);
+        Mscdex mscdex = new Mscdex(state, memory, Substitute.For<ILogger>(), new DriveActivityNotifier());
+        ICdRomDrive previousDrive = Substitute.For<ICdRomDrive>();
+        ICdRomImage previousImage = Substitute.For<ICdRomImage>();
+        previousDrive.Image.Returns(previousImage);
+        mscdex.AddDrive(new MscdexDriveEntry('D', 3, previousDrive));
+
+        // Act
+        mscdex.AddDrive(new MscdexDriveEntry('D', 3, Substitute.For<ICdRomDrive>()));
+
+        // Assert
+        previousDrive.Received(1).StopAudio();
+        previousImage.Received(1).Dispose();
+    }
+
+    [Fact]
     public void GetDirectoryEntry_DirectCopy_ReturnsIsoDirectoryRecord() {
         using TempFile tempFile = new("cdrom-mscdex-directory");
         CdRomDrive drive = CdRomTestFixture.CreateCookedOnlyCdRomDrive(tempFile, out ICdRomImage image);

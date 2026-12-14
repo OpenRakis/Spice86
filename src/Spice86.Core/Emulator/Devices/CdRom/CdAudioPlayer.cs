@@ -9,6 +9,7 @@ using Spice86.Audio.Filters;
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
+using System.Threading;
 
 /// <summary>Manages real-time CD audio streaming through the software mixer.</summary>
 public sealed class CdAudioPlayer {
@@ -22,6 +23,8 @@ public sealed class CdAudioPlayer {
     private readonly char _driveLetter = '\0';
     private byte[] _rawAudioBuffer = [];
     private float[] _floatSampleBuffer = [];
+    private readonly Lock _playbackMutex = new();
+    private bool _playbackRequested;
 
     /// <summary>Initialises a new <see cref="CdAudioPlayer"/> with an activity notifier.</summary>
     /// <param name="cdRomDrive">The CD-ROM drive</param>
@@ -39,21 +42,36 @@ public sealed class CdAudioPlayer {
 
     /// <summary>Enables the sound channel to begin streaming audio.</summary>
     public void StartPlayback() {
+        lock (_playbackMutex) {
+            _playbackRequested = true;
+        }
         _soundChannel.Enable(true);
     }
 
-    /// <summary>Disables the sound channel and halts audio streaming.</summary>
+    /// <summary>
+    /// Disables the sound channel and halts audio streaming.
+    /// Does not return while an audio callback that is already reading the image is still in flight.
+    /// </summary>
     public void StopPlayback() {
+        lock (_playbackMutex) {
+            _playbackRequested = false;
+        }
         _soundChannel.Enable(false);
     }
 
     /// <summary>Disables the sound channel without resetting the playback position.</summary>
     public void PausePlayback() {
+        lock (_playbackMutex) {
+            _playbackRequested = false;
+        }
         _soundChannel.Enable(false);
     }
 
     /// <summary>Re-enables the sound channel to continue streaming audio.</summary>
     public void ResumePlayback() {
+        lock (_playbackMutex) {
+            _playbackRequested = true;
+        }
         _soundChannel.Enable(true);
     }
 
@@ -74,6 +92,17 @@ public sealed class CdAudioPlayer {
         if (_drive == null) {
             return;
         }
+        // Hold the playback gate for the whole callback: a concurrent Stop/Pause waits on
+        // this lock, so the image is not disposed while the callback reads it.
+        lock (_playbackMutex) {
+            if (!_playbackRequested) {
+                return;
+            }
+            StreamAudioFrames(framesRequested);
+        }
+    }
+
+    private void StreamAudioFrames(int framesRequested) {
         CdAudioPlayback status = _drive.GetAudioStatus();
         if (status.Status != CdAudioStatus.Playing) {
             _soundChannel.Enable(false);

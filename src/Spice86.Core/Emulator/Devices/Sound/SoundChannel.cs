@@ -561,16 +561,22 @@ public sealed class SoundChannel {
             throw new ArgumentException("Frames requested must be positive", nameof(framesRequested));
         }
 
-        if (!IsEnabled) {
-            return;
+        lock (_mutex) {
+            if (!IsEnabled) {
+                return;
+            }
+            _framesNeeded = framesRequested;
         }
 
-        _framesNeeded = framesRequested;
-
-        // Simple loop that calls handler until we have enough frames
-        while (_framesNeeded > AudioFrames.Count) {
+        // Call the handler until the channel has enough frames or gets disabled;
+        // Enable(false) resets _framesNeeded under the same lock, so the loop always ends.
+        while (true) {
             int framesRemaining;
             lock (_mutex) {
+                if (!IsEnabled) {
+                    return;
+                }
+
                 // Calculate stretch factor based on sample rates
                 float stretchFactor = _sampleRateHz / (float)_mixerSampleRateHz;
 
