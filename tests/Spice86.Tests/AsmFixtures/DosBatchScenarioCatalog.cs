@@ -123,6 +123,7 @@ internal static class DosBatchScenarioCatalog {
         ExplicitExtensionRunsExactNameOnly(),
         NoExtensionFileYieldsToSuffixedExecutable(),
         DirectoryDoesNotPreemptExecutableFile(),
+        DirectoryShadowYieldsToBatchDirectory(),
         ImgMountInternalCommandPrecedence(),
         GotoSkipsCommands(),
         DriveChangeToZUsesMemoryDrive(),
@@ -499,6 +500,20 @@ internal static class DosBatchScenarioCatalog {
             return new AsmFixture(settings, [], result => Cell(result, 0).Should().Be('Q',
                 "the guest TOOL.COM on the mounted image must run, proving the TOOL directory does not shadow it"));
         });
+    }
+
+    /// <summary>A directory named like a command on the current drive is not an executable match:
+    /// a bare command must fall through to the batch-directory search and run the .COM that sits
+    /// beside the batch file.</summary>
+    /// <returns>The scenario.</returns>
+    private static AsmScenario DirectoryShadowYieldsToBatchDirectory() {
+        return Scenario("batch_directory_shadow_yields_to_batch_dir", run => run
+            .Folder("TOOL")
+            .Folder("SUB")
+            .Text("SUB/MAIN.BAT", "TOOL\r\n")
+            .ResourceCopy(ProgramDirectory, "video_writer_q_0.com", "SUB/TOOL.COM")
+            .Run("SUB/MAIN.BAT", result => Cell(result, 0).Should().Be('Q',
+                "the TOOL directory on the current drive must not shadow SUB\\TOOL.COM")));
     }
 
     /// <summary>The IMGMOUNT internal command must win over an IMGMOUNT.BAT of the same name in the

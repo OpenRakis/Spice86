@@ -154,7 +154,13 @@ internal sealed partial class DosBatchExecutionEngine {
             }
         }
 
-        return DosFileExists(candidatePrefix) ? candidatePrefix : null;
+        // A directory named like the command is not an executable match: the resolution must
+        // fall through to the next search step (batch directory, then PATH).
+        if (DosFileExists(candidatePrefix) && !IsDosDirectory(candidatePrefix)) {
+            return candidatePrefix;
+        }
+
+        return null;
     }
 
     private static bool IsRelativeCommandToken(string commandToken) {
