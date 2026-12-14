@@ -137,8 +137,8 @@ batch_dir_sort_on.ivt.spec	program	0	0	0	0	0	0	0	0	0	0	0	0	2	0	-
 batch_dir_sort_on.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	105	0	-
 batch_dir_with_pattern.ivt.spec	program	0	0	0	0	0	0	0	0	0	0	0	0	2	0	-
 batch_dir_with_pattern.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	105	0	-
-batch_directory_not_executable_match.ivt.spec	program	0	0	0	0	0	0	0	0	0	0	0	0	2	0	-
-batch_directory_not_executable_match.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	105	0	-
+batch_directory_not_executable_match.ivt.spec	program	0	0	0	0	1	5	5	0	0	0	0	0	14	2	serviceCalls.Dos>=1
+batch_directory_not_executable_match.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	138	1	-
 batch_dotted_directory_suffix_probe.ivt.spec	program	0	0	0	0	1	5	5	0	0	0	0	0	14	2	serviceCalls.Dos>=1
 batch_dotted_directory_suffix_probe.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	138	1	-
 batch_double_input_operator.ivt.spec	program	0	0	0	0	3	10	9	0	0	0	0	0	21	4	serviceCalls.Dos>=2
@@ -920,7 +920,7 @@ partition_cross_function_loop.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	AluCalls
 partition_far_call_chain.spec	program	0	0	0	0	41	31	22	6	8	6	0	0	115	1	-
 partition_far_call_chain.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	22	0	-
 partition_far_dispatch.spec	program	0	0	0	0	30	22	16	4	10	4	0	0	63	2	-
-partition_far_dispatch.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	16	0	-
+partition_far_dispatch.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	12	0	-
 partition_far_jump_segment_change.spec	program	0	0	0	0	16	18	18	6	9	8	0	0	71	1	-
 partition_far_jump_segment_change.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	15	0	-
 partition_indirect_call_jump.spec	program	0	0	0	0	18	21	13	0	0	0	0	0	49	3	-
