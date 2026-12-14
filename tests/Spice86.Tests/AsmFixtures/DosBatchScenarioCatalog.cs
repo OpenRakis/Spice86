@@ -439,10 +439,11 @@ internal static class DosBatchScenarioCatalog {
     }
 
     /// <summary>A command that already carries an extension is probed by its exact name only:
-    /// an FOO.EXE.BAT shadow must not run when FOO.EXE itself is absent.</summary>
+    /// an FOO.EXE.BAT shadow must not run when FOO.EXE itself is absent. No guest program
+    /// runs, so the scenario is shell-only.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario ExplicitExtensionRunsExactNameOnly() {
-        return Scenario("batch_explicit_extension_no_suffixed_shadow", run => run
+        return ShellOnlyScenario("batch_explicit_extension_no_suffixed_shadow", run => run
             .Text("FOO.EXE.BAT", "echo RAN > C:\\SHADOW.TXT\r\n")
             .StartBatch("FOO.EXE\r\n", _ => {
                 run.HostFileExists("SHADOW.TXT").Should().BeFalse(
@@ -463,8 +464,10 @@ internal static class DosBatchScenarioCatalog {
                 result => Cell(result, 0).Should().Be('C', "the .COM variant must win over the extensionless file and the .BAT shadow")));
     }
 
-    /// <summary>A directory named like the command on a mounted CD-ROM image is not an executable
-    /// match: with a TOOL directory and a TOOL.COM file on the image, the TOOL command runs TOOL.COM.</summary>
+    /// <summary>A directory named like the command on a CD-ROM image is not an executable match:
+    /// the batch mounts the image itself with the IMGMOUNT internal command, then with a TOOL
+    /// directory and a TOOL.COM file on the image, the TOOL command must run TOOL.COM, and the
+    /// batch unmounts the image so no file handle outlives the run.</summary>
     /// <returns>The scenario.</returns>
     private static AsmScenario DirectoryDoesNotPreemptExecutableFile() {
         return Scenario("batch_directory_not_executable_match", run => {
@@ -474,7 +477,7 @@ internal static class DosBatchScenarioCatalog {
             DosTestFiles.SetFixedDirectoryTimes(Path.Join(isoSource, "TOOL"));
             File.WriteAllText(Path.Join(isoSource, "TOOL", "INNER.TXT"), "not a program");
             DosTestFiles.SetFixedTimes(Path.Join(isoSource, "TOOL", "INNER.TXT"));
-            File.Copy(Path.Join(AppContext.BaseDirectory, "Resources", ProgramDirectory, "video_writer_c_0.com"),
+            File.Copy(Path.Join(AppContext.BaseDirectory, "Resources", ProgramDirectory, "video_writer_q_0.com"),
                 Path.Join(isoSource, "TOOL.COM"));
             DosTestFiles.SetFixedTimes(Path.Join(isoSource, "TOOL.COM"));
             using (VirtualIsoImage image = new(isoSource, "SPICE86")) {
@@ -490,12 +493,11 @@ internal static class DosBatchScenarioCatalog {
             }
 
             DosTestFiles.SetFixedTimes(run.PathOf("disc.iso"));
-            run.Text(DosProgramRun.StartBatchFileName, "D:TOOL\r\n");
-            AsmRunSettings settings = run.SettingsForHostPath(run.PathOf(DosProgramRun.StartBatchFileName)) with {
-                MountedCdRomImages = new Dictionary<char, string> { ['D'] = run.PathOf("disc.iso") }
-            };
-            return new AsmFixture(settings, [], result => Cell(result, 0).Should().Be('C',
-                "a directory named TOOL on the CD image must not shadow the TOOL.COM file"));
+            run.Text(DosProgramRun.StartBatchFileName,
+                "imgmount d \"C:\\disc.iso\" -t cdrom\r\nD:TOOL\r\nimgmount -u d:\r\n");
+            AsmRunSettings settings = run.SettingsForHostPath(run.PathOf(DosProgramRun.StartBatchFileName));
+            return new AsmFixture(settings, [], result => Cell(result, 0).Should().Be('Q',
+                "the guest TOOL.COM on the mounted image must run, proving the TOOL directory does not shadow it"));
         });
     }
 
