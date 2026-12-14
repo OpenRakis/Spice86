@@ -51,8 +51,6 @@ batch_cd_dotdot_parent.ivt.spec	program	0	0	0	0	0	0	0	0	0	0	0	0	2	0	-
 batch_cd_dotdot_parent.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	105	0	-
 batch_cd_no_args.ivt.spec	program	0	0	0	0	0	0	0	0	0	0	0	0	2	0	-
 batch_cd_no_args.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	105	0	-
-batch_current_directory_helper_precedence.ivt.spec	program	0	0	0	0	1	5	5	0	0	0	0	0	14	2	serviceCalls.Dos>=1
-batch_current_directory_helper_precedence.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	138	1	-
 batch_choice_case_insensitive.ivt.spec	program	2	0	0	0	9	12	11	0	0	0	0	0	42	2	serviceCalls.Dos>=2
 batch_choice_case_insensitive.ivt.spec	support	0	0	0	0	13	0	0	5	10	6	0	0	145	2	-
 batch_choice_case_sensitive_flag.ivt.spec	program	2	0	0	0	5	10	10	0	0	0	0	0	32	2	serviceCalls.Dos>=2
@@ -97,6 +95,8 @@ batch_copy_to_directory.ivt.spec	program	0	0	0	0	0	0	0	0	0	0	0	0	2	0	-
 batch_copy_to_directory.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	105	0	-
 batch_copy_wildcard.ivt.spec	program	0	0	0	0	0	0	0	0	0	0	0	0	2	0	-
 batch_copy_wildcard.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	105	0	-
+batch_current_directory_helper_precedence.ivt.spec	program	0	0	0	0	1	5	5	0	0	0	0	0	14	2	serviceCalls.Dos>=1
+batch_current_directory_helper_precedence.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	138	1	-
 batch_date_help.ivt.spec	program	0	0	0	0	0	0	0	0	0	0	0	0	2	0	-
 batch_date_help.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	105	0	-
 batch_date_host_sync.ivt.spec	program	0	0	0	0	0	0	0	0	0	0	0	0	2	0	-
@@ -137,6 +137,8 @@ batch_dir_sort_on.ivt.spec	program	0	0	0	0	0	0	0	0	0	0	0	0	2	0	-
 batch_dir_sort_on.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	105	0	-
 batch_dir_with_pattern.ivt.spec	program	0	0	0	0	0	0	0	0	0	0	0	0	2	0	-
 batch_dir_with_pattern.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	105	0	-
+batch_directory_not_executable_match.ivt.spec	program	0	0	0	0	0	0	0	0	0	0	0	0	2	0	-
+batch_directory_not_executable_match.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	105	0	-
 batch_double_input_operator.ivt.spec	program	0	0	0	0	3	10	9	0	0	0	0	0	21	4	serviceCalls.Dos>=2
 batch_double_input_operator.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	138	1	-
 batch_drive_change_z_memory_drive.ivt.spec	program	0	0	0	0	0	0	0	0	0	0	0	0	2	0	-
@@ -181,6 +183,8 @@ batch_exit_inside_call_stops_all.ivt.spec	program	0	0	0	0	1	5	5	0	0	0	0	0	14	2	s
 batch_exit_inside_call_stops_all.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	138	1	-
 batch_exit_stops_execution.ivt.spec	program	0	0	0	0	1	5	5	0	0	0	0	0	14	2	serviceCalls.Dos>=1
 batch_exit_stops_execution.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	138	1	-
+batch_explicit_extension_no_suffixed_shadow.ivt.spec	program	0	0	0	0	0	0	0	0	0	0	0	0	2	0	-
+batch_explicit_extension_no_suffixed_shadow.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	105	0	-
 batch_for_bare_star.ivt.spec	program	0	0	0	0	0	0	0	0	0	0	0	0	2	0	-
 batch_for_bare_star.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	105	0	-
 batch_for_comma_semicolon_delimiters.ivt.spec	program	0	0	0	0	3	6	6	1	2	1	0	0	15	3	serviceCalls.Dos>=1
@@ -305,6 +309,8 @@ batch_multi_output_tight.ivt.spec	program	0	0	0	0	0	0	0	0	0	0	0	0	2	0	-
 batch_multi_output_tight.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	105	0	-
 batch_nested_batch_call.ivt.spec	program	0	0	0	0	1	5	5	0	0	0	0	0	14	2	serviceCalls.Dos>=1
 batch_nested_batch_call.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	138	1	-
+batch_noext_file_yields_to_com.ivt.spec	program	0	0	0	0	1	5	5	0	0	0	0	0	14	2	serviceCalls.Dos>=1
+batch_noext_file_yields_to_com.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	138	1	-
 batch_output_redirection.ivt.spec	program	0	0	0	0	2	5	4	0	0	0	0	0	11	1	serviceCalls.Dos>=2
 batch_output_redirection.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	136	1	-
 batch_path_command_expansion.ivt.spec	program	0	0	0	0	1	5	5	0	0	0	0	0	14	2	serviceCalls.Dos>=1

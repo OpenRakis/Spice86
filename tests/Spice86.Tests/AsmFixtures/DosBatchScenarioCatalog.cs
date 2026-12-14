@@ -6,6 +6,8 @@ using Spice86.Core.Emulator.OperatingSystem;
 
 using Spice86.Shared.Emulator.Memory;
 
+using Spice86.Shared.Emulator.Storage.CdRom;
+
 using Spice86.Tests.Dos;
 using Spice86.Tests.Dos.FileSystem;
 
@@ -117,6 +119,9 @@ internal static class DosBatchScenarioCatalog {
         AitdTatouWithoutExtensionPrefersCom(),
         NestedBatchCall(),
         BatchCurrentDirectoryHelperPrecedence(),
+        ExplicitExtensionRunsExactNameOnly(),
+        NoExtensionFileYieldsToSuffixedExecutable(),
+        DirectoryDoesNotPreemptExecutableFile(),
         ImgMountInternalCommandPrecedence(),
         GotoSkipsCommands(),
         DriveChangeToZUsesMemoryDrive(),
@@ -415,6 +420,67 @@ internal static class DosBatchScenarioCatalog {
             .StartBatch("C:\\SUB\\CHILD.BAT\r\n",
                 result => Cell(result, 0).Should().Be('P',
                     "the helper in the current directory must win over the same-named file next to the batch")));
+    }
+
+    /// <summary>A command that already carries an extension is probed by its exact name only:
+    /// an FOO.EXE.BAT shadow must not run when FOO.EXE itself is absent.</summary>
+    /// <returns>The scenario.</returns>
+    private static AsmScenario ExplicitExtensionRunsExactNameOnly() {
+        return Scenario("batch_explicit_extension_no_suffixed_shadow", run => run
+            .Text("FOO.EXE.BAT", "echo RAN > C:\\SHADOW.TXT\r\n")
+            .StartBatch("FOO.EXE\r\n", _ => {
+                run.HostFileExists("SHADOW.TXT").Should().BeFalse(
+                    "an explicit FOO.EXE must not probe FOO.EXE.BAT");
+            }));
+    }
+
+    /// <summary>An extensionless file named like the command does not preempt the .COM, .EXE and .BAT
+    /// probe: with TOOL, TOOL.COM and TOOL.BAT all present, TOOL.COM runs.</summary>
+    /// <returns>The scenario.</returns>
+    private static AsmScenario NoExtensionFileYieldsToSuffixedExecutable() {
+        return Scenario("batch_noext_file_yields_to_com", run => run
+            .ResourceCopy(ProgramDirectory, "video_writer_a_0.com", "TOOL")
+            .ResourceCopy(ProgramDirectory, "video_writer_c_0.com", "TOOL.COM")
+            .Text("TOOL.BAT", "CALL BATWIN.COM\r\n")
+            .ResourceCopy(ProgramDirectory, "video_writer_b_0.com", "BATWIN.COM")
+            .StartBatch("CALL TOOL\r\n",
+                result => Cell(result, 0).Should().Be('C', "the .COM variant must win over the extensionless file and the .BAT shadow")));
+    }
+
+    /// <summary>A directory named like the command on a mounted CD-ROM image is not an executable
+    /// match: with a TOOL directory and a TOOL.COM file on the image, the TOOL command runs TOOL.COM.</summary>
+    /// <returns>The scenario.</returns>
+    private static AsmScenario DirectoryDoesNotPreemptExecutableFile() {
+        return Scenario("batch_directory_not_executable_match", run => {
+            string isoSource = Path.Join(run.HostDirectory, "iso-source");
+            Directory.CreateDirectory(Path.Join(isoSource, "TOOL"));
+            DosTestFiles.SetFixedDirectoryTimes(isoSource);
+            DosTestFiles.SetFixedDirectoryTimes(Path.Join(isoSource, "TOOL"));
+            File.WriteAllText(Path.Join(isoSource, "TOOL", "INNER.TXT"), "not a program");
+            DosTestFiles.SetFixedTimes(Path.Join(isoSource, "TOOL", "INNER.TXT"));
+            File.Copy(Path.Join(AppContext.BaseDirectory, "Resources", ProgramDirectory, "video_writer_c_0.com"),
+                Path.Join(isoSource, "TOOL.COM"));
+            DosTestFiles.SetFixedTimes(Path.Join(isoSource, "TOOL.COM"));
+            using (VirtualIsoImage image = new(isoSource, "SPICE86")) {
+                byte[] isoBytes = new byte[image.TotalSectors * 2048];
+                for (int lba = 0; lba < image.TotalSectors; lba++) {
+                    int bytesRead = image.Read(lba, isoBytes.AsSpan(lba * 2048, 2048), CdSectorMode.CookedData2048);
+                    if (bytesRead != 2048) {
+                        throw new InvalidOperationException("Expected a complete cooked ISO sector.");
+                    }
+                }
+
+                File.WriteAllBytes(run.PathOf("disc.iso"), isoBytes);
+            }
+
+            DosTestFiles.SetFixedTimes(run.PathOf("disc.iso"));
+            run.Text(DosProgramRun.StartBatchFileName, "D:TOOL\r\n");
+            AsmRunSettings settings = run.SettingsForHostPath(run.PathOf(DosProgramRun.StartBatchFileName)) with {
+                MountedCdRomImages = new Dictionary<char, string> { ['D'] = run.PathOf("disc.iso") }
+            };
+            return new AsmFixture(settings, [], result => Cell(result, 0).Should().Be('C',
+                "a directory named TOOL on the CD image must not shadow the TOOL.COM file"));
+        });
     }
 
     /// <summary>The IMGMOUNT internal command must win over an IMGMOUNT.BAT of the same name in the
