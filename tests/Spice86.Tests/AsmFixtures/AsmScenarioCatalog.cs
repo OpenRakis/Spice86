@@ -94,6 +94,7 @@ internal static class AsmScenarioCatalog {
         TsrInt27("tsr_int27_aligned", "1", 0x20),
         TsrInt27("tsr_int27_rounded", "2", 0x21),
         TsrInt27("tsr_int27_maximum", "3", 0x1000),
+        TsrInt27McbSp(),
         TsrParentPspAllocation(),
         TsrBatchContinues()
     ];
@@ -213,6 +214,38 @@ internal static class AsmScenarioCatalog {
                     .Should().Be(0x0300);
             });
         }, ["DosTsrTests/tsr_int27.com"]) { PrimaryResourceFileName = "tsr_int27.com" };
+    }
+
+    /// <summary>
+    /// Runs INT 27h with SP parked at 0066h, so the interrupt frame the terminate path pushes lands
+    /// exactly where the free MCB of the resized allocation must appear (segment PSP+6). The MCB
+    /// chain after the run must still be valid.
+    /// </summary>
+    /// <returns>The scenario whose oracle reads the free MCB created by the resize.</returns>
+    private static AsmScenario TsrInt27McbSp() {
+        const string identity = "tsr_int27_mcb_sp";
+        return new AsmScenario(identity, scope => {
+            string directory = scope.CreateWorkingDirectory(identity);
+            string target = CopyResourceFile("DosTsrTests", "tsr_int27_mcb_sp.com", directory);
+            AsmRunSettings settings = new() {
+                BinName = target,
+                ScenarioName = identity,
+                MaxCycles = 200000L,
+                InstallInterruptVectors = true,
+                EnableA20Gate = true
+            };
+            return new AsmFixture(settings, [], result => {
+                SegmentedAddress entry = result.Observations.Get<SegmentedAddress>(AsmRunScope.EntryPointObservation);
+                ushort psp = entry.Segment;
+                DosMemoryControlBlock resident = new(result.Memory, MemoryUtils.ToPhysicalAddress((ushort)(psp - 1), 0));
+                resident.Size.Should().Be(6);
+                resident.PspSegment.Should().Be(psp);
+                DosMemoryControlBlock free = new(result.Memory, MemoryUtils.ToPhysicalAddress((ushort)(psp + 6), 0));
+                new byte[] { (byte)'M', (byte)'Z' }.Should().Contain(free.TypeField,
+                    "the frame pushed for INT 27h must not overwrite the free MCB of the resized allocation");
+                free.IsFree.Should().BeTrue();
+            });
+        }, ["DosTsrTests/tsr_int27_mcb_sp.com"]) { PrimaryResourceFileName = "tsr_int27_mcb_sp.com" };
     }
 
     /// <summary>

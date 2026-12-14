@@ -1125,6 +1125,8 @@ tsr_int27_aligned.a20.ivt.spec	program	0	0	0	0	1	5	5	1	5	2	0	0	22	2	serviceCalls
 tsr_int27_aligned.a20.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	115	1	-
 tsr_int27_maximum.a20.ivt.spec	program	0	0	0	0	1	5	5	1	5	2	0	0	21	2	serviceCalls.DosInt27>=1
 tsr_int27_maximum.a20.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	115	1	-
+tsr_int27_mcb_sp.a20.ivt.spec	program	0	0	0	0	3	2	2	0	0	0	0	0	6	0	serviceCalls.DosInt27>=1
+tsr_int27_mcb_sp.a20.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	114	1	-
 tsr_int27_minimum.a20.ivt.spec	program	0	0	0	0	1	5	5	1	5	2	0	0	23	2	serviceCalls.DosInt27>=1
 tsr_int27_minimum.a20.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	115	1	-
 tsr_int27_rounded.a20.ivt.spec	program	0	0	0	0	1	5	5	1	5	2	0	0	22	2	serviceCalls.DosInt27>=1
