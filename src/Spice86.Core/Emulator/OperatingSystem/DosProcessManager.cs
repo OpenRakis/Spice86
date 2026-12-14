@@ -675,11 +675,7 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
     /// <param name="relocationFactor">Relocation adjustment applied to each relocation entry.</param>
     /// <returns>A result indicating success or the DOS error encountered.</returns>
     public DosExecResult LoadOverlay(string programName, ushort loadSegment, ushort relocationFactor) {
-        string programPath = _fileManager.GetFullHostExecutablePathFromDos(programName) ?? programName;
-        byte[] fileBytes;
-        if (File.Exists(programPath)) {
-            fileBytes = File.ReadAllBytes(programPath);
-        } else if (!TryReadProgramFile(programName, out fileBytes, out programPath)) {
+        if (!TryReadProgramFile(programName, out byte[] fileBytes, out string programPath)) {
             return DosExecResult.Fail(DosErrorCode.FileNotFound);
         }
 

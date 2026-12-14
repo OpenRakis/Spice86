@@ -331,14 +331,15 @@ public class DosProcessManagerTests {
         const ushort relocationInitialValue = 0x0042;
 
         using TempFile tempFile = new("DosProcessManagerTests");
-        string overlayFilePath =
+        string overlayHostPath =
             CreateFileFromResource(tempFile, "overlay.exe", "overlay_exe_image_with_relocation.bin");
+        string overlayDosPath = AddFileToZDrive(context, overlayHostPath);
 
         const ushort loadSegment = 0x4000;
         const ushort relocationFactor = 0x1234;
 
         DosExecResult execResult = context.ProcessManager.LoadOverlay(
-            overlayFilePath,
+            overlayDosPath,
             loadSegment,
             relocationFactor);
 
@@ -535,19 +536,20 @@ public class DosProcessManagerTests {
         context.ProcessManager.CreateRootCommandComPsp();
 
         using TempFile tempFile = new("DosProcessManagerTests");
-        string overlayFilePath =
+        string overlayHostPath =
             CreateFileFromResource(tempFile, "overlay.exe", "overlay_exe_image_with_relocation.bin");
+        string overlayDosPath = AddFileToZDrive(context, overlayHostPath);
 
         // Act
         const ushort loadSegment = 0x4000;
-        DosExecResult result = context.ProcessManager.LoadOverlay(overlayFilePath, loadSegment, 0x1234);
+        DosExecResult result = context.ProcessManager.LoadOverlay(overlayDosPath, loadSegment, 0x1234);
 
         // Assert
         result.Success.Should().BeTrue();
-        DosExeFile exeFile = new(new ByteArrayReaderWriter(File.ReadAllBytes(overlayFilePath)));
+        DosExeFile exeFile = new(new ByteArrayReaderWriter(File.ReadAllBytes(overlayHostPath)));
         LoadedImage image = context.Registry.Images.Should().ContainSingle().Subject;
         image.Kind.Should().Be(LoadedImageKind.DosOverlay);
-        image.Name.Should().Be(overlayFilePath);
+        image.Name.Should().Be(overlayDosPath);
         image.FirstSegment.Should().Be(loadSegment);
         image.StartAddress.Should().Be(MemoryUtils.ToPhysicalAddress(loadSegment, 0));
         image.SizeInBytes.Should().Be(exeFile.ProgramSize);
@@ -597,8 +599,9 @@ public class DosProcessManagerTests {
         context.ProcessManager.CreateRootCommandComPsp();
 
         using TempFile tempFile = new("DosProcessManagerTests");
-        string overlayFilePath =
+        string overlayHostPath =
             CreateFileFromResource(tempFile, "overlay.exe", "overlay_exe_image_with_relocation.bin");
+        string overlayDosPath = AddFileToZDrive(context, overlayHostPath);
 
         const ushort loadSegment = 0x4000;
         const ushort relocationFactor = 0x1234;
@@ -607,7 +610,7 @@ public class DosProcessManagerTests {
             relocatedWordAtEvent = context.Memory.UInt16[MemoryUtils.ToPhysicalAddress(loadSegment, 0)];
 
         // Act
-        DosExecResult result = context.ProcessManager.LoadOverlay(overlayFilePath, loadSegment, relocationFactor);
+        DosExecResult result = context.ProcessManager.LoadOverlay(overlayDosPath, loadSegment, relocationFactor);
 
         // Assert
         result.Success.Should().BeTrue();
