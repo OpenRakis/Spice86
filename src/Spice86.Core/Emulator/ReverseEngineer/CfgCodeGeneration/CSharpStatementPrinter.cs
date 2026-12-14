@@ -145,6 +145,11 @@ internal sealed class CSharpStatementPrinter(CSharpSourceWriter writer, CSharpEx
                 // method's exit, and TerminateCall positions CS:IP at the int's return address so
                 // the implementation pushes the frame bytes the interpreted int pushed.
                 if (serviceCallNotifications) {
+                    if (terminating.Vector == DosInt27Handler.InterruptVector) {
+                        // INT 27h nests the INT 21h AH=31h service: its handler raises the nested
+                        // event only when generated code reports service calls.
+                        writer.Line($"{terminating.PropertyPath}.{nameof(DosInt27Handler.NotifyNestedServiceCall)} = true;");
+                    }
                     writer.Line(ServiceCallNotification(terminating));
                 }
                 writer.Line($"return {HelperCallNames.TerminateCallMethodName}(" +
