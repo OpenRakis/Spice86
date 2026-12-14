@@ -42,10 +42,7 @@ public sealed class CdAudioPlayer {
 
     /// <summary>Enables the sound channel to begin streaming audio.</summary>
     public void StartPlayback() {
-        lock (_playbackMutex) {
-            _playbackRequested = true;
-        }
-        _soundChannel.Enable(true);
+        SetPlaybackRequested(true);
     }
 
     /// <summary>
@@ -53,26 +50,26 @@ public sealed class CdAudioPlayer {
     /// Does not return while an audio callback that is already reading the image is still in flight.
     /// </summary>
     public void StopPlayback() {
-        lock (_playbackMutex) {
-            _playbackRequested = false;
-        }
-        _soundChannel.Enable(false);
+        SetPlaybackRequested(false);
     }
 
     /// <summary>Disables the sound channel without resetting the playback position.</summary>
     public void PausePlayback() {
-        lock (_playbackMutex) {
-            _playbackRequested = false;
-        }
-        _soundChannel.Enable(false);
+        SetPlaybackRequested(false);
     }
 
     /// <summary>Re-enables the sound channel to continue streaming audio.</summary>
     public void ResumePlayback() {
+        SetPlaybackRequested(true);
+    }
+
+    // The flag write and the channel enable share one lock, so concurrent start/stop
+    // callers can never leave the channel enabled while the playback gate is closed.
+    private void SetPlaybackRequested(bool requested) {
         lock (_playbackMutex) {
-            _playbackRequested = true;
+            _playbackRequested = requested;
+            _soundChannel.Enable(requested);
         }
-        _soundChannel.Enable(true);
     }
 
     /// <summary>Applies MSCDEX channel-control routing and gain to the live CD audio mixer channel.</summary>

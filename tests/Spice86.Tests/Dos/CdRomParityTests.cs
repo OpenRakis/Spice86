@@ -125,6 +125,68 @@ public class CdRomParityTests {
             "the mixer loop must exit once the channel is disabled instead of spinning on a stopped playback");
     }
 
+    [Fact]
+    public async Task CdAudioPlayer_ConcurrentStartStop_NeverLeavesTheChannelEnabledWithThePlaybackGateClosed() {
+        // Arrange: a real channel whose handler reads an image that returns no bytes.
+        EmptyAudioImage image = new();
+        SoundChannel[] channelSlot = new SoundChannel[1];
+        ISoundChannelCreator channelCreator = Substitute.For<ISoundChannelCreator>();
+        channelCreator
+            .AddChannel(Arg.Any<Action<int>>(), Arg.Any<int>(), Arg.Any<string>(), Arg.Any<HashSet<ChannelFeature>>())
+            .Returns(callInfo => {
+                channelSlot[0] = new SoundChannel((Action<int>)callInfo[0], "CD Audio", new HashSet<ChannelFeature>());
+                return channelSlot[0];
+            });
+        CdRomDrive drive = new(image, channelCreator, Substitute.For<IDriveActivityNotifier>(), 'D');
+        CdAudioPlayer player = new(drive, channelCreator, Substitute.For<IDriveActivityNotifier>(), 'D');
+        drive.PlayAudio(0, 4);
+        using CancellationTokenSource stopToggling = new(TimeSpan.FromMilliseconds(500));
+
+        // Act: two threads flip playback on and off while the main thread runs the mixer loop.
+        Task[] togglers = [
+            Task.Run(() => {
+                while (!stopToggling.IsCancellationRequested) {
+                    player.StartPlayback();
+                    player.StopPlayback();
+                }
+            }, TestContext.Current.CancellationToken),
+            Task.Run(() => {
+                while (!stopToggling.IsCancellationRequested) {
+                    player.ResumePlayback();
+                    player.PausePlayback();
+                }
+            }, TestContext.Current.CancellationToken),
+        ];
+        Task<bool> mixTask = Task.Run(() => {
+            for (int i = 0; i < 100 && !stopToggling.IsCancellationRequested; i++) {
+                channelSlot[0].Mix(588);
+            }
+            return true;
+        }, TestContext.Current.CancellationToken);
+
+        (await mixTask.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).Should().BeTrue();
+        player.StopPlayback();
+        await Task.WhenAll(togglers);
+
+        // Assert
+        channelSlot[0].IsEnabled.Should().BeFalse(
+            "a completed StopPlayback must leave the channel disabled even when concurrent callers flip the gate");
+    }
+
+    private sealed class EmptyAudioImage : ICdRomImage {
+        public IReadOnlyList<CdTrack> Tracks { get; } = new List<CdTrack>();
+        public int TotalSectors => 4;
+        public IsoVolumeDescriptor PrimaryVolume { get; } = new(string.Empty, 0, 0, 2048, 4);
+        public string? UpcEan => null;
+        public string ImagePath => string.Empty;
+
+        public int Read(int lba, Span<byte> destination, CdSectorMode mode) {
+            return 0;
+        }
+
+        public void Dispose() { }
+    }
+
     private sealed class BlockingAudioImage : ICdRomImage {
         private int _inFlight;
 
