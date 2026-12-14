@@ -1,16 +1,32 @@
 namespace Spice86.Core.Emulator.InterruptHandlers.Input.Mouse;
 
 using Spice86.Core.Emulator.Devices.Input.Mouse;
+using Spice86.Core.Emulator.Memory.ReaderWriter;
+using Spice86.Core.Emulator.ReverseEngineer.DataStructure;
 
-internal sealed class MouseDriverStateStorage(IMouseDriver driver, IMouseDevice device) {
-    internal const ushort Size = 6 * (sizeof(int) + 2 * sizeof(double)) +
+/// <summary>
+/// The mouse driver state buffer that INT 33h functions 0x16 and 0x17 save and restore.
+/// The buffer lives in host memory, not in emulated memory.
+/// </summary>
+/// <param name="driver">The mouse driver whose state is captured and restored.</param>
+/// <param name="device">The mouse device whose state is captured and restored.</param>
+public sealed class MouseDriverStateStorage(IMouseDriver driver, IMouseDevice device)
+    : MemoryBasedDataStructure(new ByteArrayReaderWriter(new byte[Size]), 0) {
+
+    /// <summary>
+    /// The size, in bytes, of the driver state buffer.
+    /// </summary>
+    public const ushort Size = 6 * (sizeof(int) + 2 * sizeof(double)) +
         6 * sizeof(int) + 3 * sizeof(ushort) + 4 * sizeof(double) + 3 * sizeof(int);
 
-    internal byte[] Capture() {
+    /// <summary>
+    /// Serializes the driver and device state into the host buffer.
+    /// </summary>
+    /// <returns>The host buffer holding the serialized state.</returns>
+    public byte[] Capture() {
         MouseDriverState state = driver.CaptureState();
         MouseDeviceState mouse = device.CaptureState();
-        byte[] buffer = new byte[Size];
-        using MemoryStream stream = new(buffer);
+        using MemoryStream stream = new(((ByteArrayReaderWriter)ByteReaderWriter).Array);
         using BinaryWriter writer = new(stream);
         WriteCounters(writer, state.ButtonPresses);
         WriteCounters(writer, state.ButtonReleases);
@@ -30,10 +46,14 @@ internal sealed class MouseDriverStateStorage(IMouseDriver driver, IMouseDevice 
         writer.Write(mouse.DoubleSpeedThreshold);
         writer.Write(mouse.HorizontalMickeysPerPixel);
         writer.Write(mouse.VerticalMickeysPerPixel);
-        return buffer;
+        return ((ByteArrayReaderWriter)ByteReaderWriter).Array;
     }
 
-    internal void Restore(byte[] buffer) {
+    /// <summary>
+    /// Restores the driver and device state from a buffer laid out like the host buffer.
+    /// </summary>
+    /// <param name="buffer">The buffer holding the serialized state.</param>
+    public void Restore(byte[] buffer) {
         using MemoryStream stream = new(buffer, writable: false);
         using BinaryReader reader = new(stream);
         MouseDriverState current = driver.CaptureState();
