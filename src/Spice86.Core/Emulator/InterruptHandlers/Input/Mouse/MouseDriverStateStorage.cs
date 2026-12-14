@@ -17,7 +17,7 @@ public sealed class MouseDriverStateStorage(IMouseDriver driver, IMouseDevice de
     /// The size, in bytes, of the driver state buffer.
     /// </summary>
     public const ushort Size = 6 * (sizeof(int) + 2 * sizeof(double)) +
-        6 * sizeof(int) + 3 * sizeof(ushort) + 4 * sizeof(double) + 3 * sizeof(int);
+        6 * sizeof(int) + 3 * sizeof(ushort) + 6 * sizeof(double) + 3 * sizeof(int);
 
     /// <summary>
     /// Serializes the driver and device state into the host buffer.
@@ -41,6 +41,8 @@ public sealed class MouseDriverStateStorage(IMouseDriver driver, IMouseDevice de
         writer.Write(state.MaxY);
         writer.Write(mouse.MouseXRelative);
         writer.Write(mouse.MouseYRelative);
+        writer.Write(mouse.PreviousMouseXRelative);
+        writer.Write(mouse.PreviousMouseYRelative);
         writer.Write(mouse.DeltaX);
         writer.Write(mouse.DeltaY);
         writer.Write(mouse.DoubleSpeedThreshold);
@@ -68,13 +70,11 @@ public sealed class MouseDriverStateStorage(IMouseDriver driver, IMouseDevice de
             MinY = reader.ReadInt32(),
             MaxY = reader.ReadInt32()
         };
-        double mouseXRelative = reader.ReadDouble();
-        double mouseYRelative = reader.ReadDouble();
         MouseDeviceState mouse = device.CaptureState() with {
-            MouseXRelative = mouseXRelative,
-            MouseYRelative = mouseYRelative,
-            PreviousMouseXRelative = mouseXRelative,
-            PreviousMouseYRelative = mouseYRelative,
+            MouseXRelative = reader.ReadDouble(),
+            MouseYRelative = reader.ReadDouble(),
+            PreviousMouseXRelative = reader.ReadDouble(),
+            PreviousMouseYRelative = reader.ReadDouble(),
             DeltaX = reader.ReadDouble(),
             DeltaY = reader.ReadDouble(),
             DoubleSpeedThreshold = reader.ReadInt32(),
