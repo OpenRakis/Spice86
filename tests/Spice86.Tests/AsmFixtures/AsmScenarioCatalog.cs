@@ -85,7 +85,7 @@ internal static class AsmScenarioCatalog {
     public static IReadOnlyList<AsmScenario> TsrScenarios => [
         TsrExitCode("tsr22h.com", 0),
         TsrExitCode("tsr_basic.com", 0),
-        TsrExitCode("tsr_zero_paragraphs.com", 0),
+        TsrExitCode("tsr_zero_paragraphs.com", 0, DosProgramSegmentPrefix.PspSizeInParagraphs),
         TsrExitCode("tsr_valid_paragraphs.com", 0),
         TsrExitCode("tsr_return_code.com", 66),
         TsrExitCode("tsr_large_paragraphs.com", 0),
@@ -170,8 +170,11 @@ internal static class AsmScenarioCatalog {
     /// </summary>
     /// <param name="programName">File name of the TSR program under Resources/DosTsrTests.</param>
     /// <param name="expectedExitCode">Exit code the program terminates with.</param>
+    /// <param name="expectedResidentBlockParagraphs">When set, the size in paragraphs of the MCB
+    /// block the resident program keeps.</param>
     /// <returns>The scenario for that program.</returns>
-    public static AsmScenario TsrExitCode(string programName, byte expectedExitCode) {
+    public static AsmScenario TsrExitCode(string programName, byte expectedExitCode,
+        ushort? expectedResidentBlockParagraphs = null) {
         string identity = Path.GetFileNameWithoutExtension(programName);
         return new AsmScenario(identity, scope => {
             string directory = scope.CreateWorkingDirectory(identity);
@@ -188,6 +191,14 @@ internal static class AsmScenarioCatalog {
                     DosSwappableDataArea.BaseSegment, DosSwappableDataArea.ReturnCodeOffset];
                 ((byte)(returnCode & 0xFF)).Should().Be(expectedExitCode,
                     $"{programName} leaves its exit code in DOS's SDA");
+                if (expectedResidentBlockParagraphs is { } expectedParagraphs) {
+                    SegmentedAddress entry =
+                        result.Observations.Get<SegmentedAddress>(AsmRunScope.EntryPointObservation);
+                    DosMemoryControlBlock block = new(result.Memory,
+                        MemoryUtils.ToPhysicalAddress((ushort)(entry.Segment - 1), 0));
+                    block.Size.Should().Be(expectedParagraphs,
+                        $"{programName} keeps {expectedParagraphs} paragraphs resident");
+                }
             });
         }, [$"DosTsrTests/{programName}"]);
     }

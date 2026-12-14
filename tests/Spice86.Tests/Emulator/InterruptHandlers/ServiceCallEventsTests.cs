@@ -157,6 +157,25 @@ public sealed class ServiceCallEventsTests {
     }
 
     [Fact]
+    public void DefaultBuildRaisesNoEventForTheInt27hDirectCall() {
+        // Arrange: a default build of the INT 27h program runs against an installed observer
+        AsmScenario scenario = AsmScenarioCatalog.DosScenario("tsr_int27_minimum");
+        using AsmRunScope discovery = scenario.Prepare();
+        AsmRunSettings settings = discovery.Fixture.Settings;
+        CfgPartitionedProgram program = GeneratedCodeMachineTestRunner.GenerateProgram(discovery).Program;
+        GeneratedCSharpProgram defaultBuild = Generate(program, GeneratorOptions.Default);
+        using CompiledGeneratedOverride compiled = new GeneratedOverrideCompiler().CompileSupplier(defaultBuild);
+        Recorder generated = new();
+
+        // Act
+        using AsmFixtureRun generatedRun =
+            AsmFixtureRunner.RunSettingsWithOverride(Observed(settings, generated), compiled.Supplier);
+
+        // Assert: like every other direct service call, INT 27h raises no event in a default build
+        generated.Calls.Should().BeEmpty();
+    }
+
+    [Fact]
     public void DefaultBuildPrintsNoNotificationAndRaisesNoEventForADirectCall() {
         // Arrange
         using AsmRunScope discovery = new(AsmFixtureCatalog.Partition("data_strings"));
