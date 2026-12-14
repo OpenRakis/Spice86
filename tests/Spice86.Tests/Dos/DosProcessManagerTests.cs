@@ -28,6 +28,7 @@ using Spice86.Core.Emulator.VM.Clock;
 using Spice86.Core.Emulator.VM.Breakpoint;
 using Spice86.Core.Emulator.VM;
 using Spice86.Shared.Emulator.Memory;
+using Spice86.Shared.Emulator.Storage.CdRom;
 using Spice86.Shared.Interfaces;
 using Spice86.Shared.Utils;
 using Spice86.Tests.Utility;
@@ -484,6 +485,50 @@ public class DosProcessManagerTests {
     }
 
     [Fact]
+    public void LoadOverlay_LoadsFromAMountedCdImageWithoutAHostFile() {
+        // Arrange
+        DosProcessManagerTestContext context = CreateContext();
+        context.ProcessManager.CreateRootCommandComPsp();
+
+        using TempFile tempFile = new("DosProcessManagerTests");
+        string isoPath = CreateOverlayCdImage(tempFile);
+        context.DriveManager.MountImageAsCdRom('D', isoPath);
+
+        // Act
+        const ushort loadSegment = 0x4000;
+        const ushort relocationFactor = 0x1234;
+        DosExecResult result = context.ProcessManager.LoadOverlay("D:OVERLAY.EXE", loadSegment, relocationFactor);
+
+        // Assert
+        result.Success.Should().BeTrue();
+        context.Memory.UInt16[MemoryUtils.ToPhysicalAddress(loadSegment, 0)].Should()
+            .Be((ushort)(0x0042 + relocationFactor),
+                "the overlay bytes read from the CD image must be relocated like a host-file overlay");
+        LoadedImage image = context.Registry.Images.Should().ContainSingle().Subject;
+        image.Kind.Should().Be(LoadedImageKind.DosOverlay);
+        image.Name.Should().Be(@"D:\OVERLAY.EXE");
+        image.FirstSegment.Should().Be(loadSegment);
+
+        // The mounted image keeps the ISO file open until the drive is unmounted.
+        context.DriveManager.Unmount('D');
+    }
+
+    private static string CreateOverlayCdImage(TempFile tempFile) {
+        string sourceDirectory = tempFile.CreateDirectory("overlay_cd_source");
+        byte[] overlayBytes = File.ReadAllBytes(
+            Path.Join(AppContext.BaseDirectory, "Resources", ResourceDirectory, "overlay_exe_image_with_relocation.bin"));
+        File.WriteAllBytes(Path.Join(sourceDirectory, "OVERLAY.EXE"), overlayBytes);
+        using VirtualIsoImage virtualIsoImage = new VirtualIsoImage(sourceDirectory, "SPICE86");
+        byte[] isoBytes = new byte[virtualIsoImage.TotalSectors * 2048];
+        for (int lba = 0; lba < virtualIsoImage.TotalSectors; lba++) {
+            int bytesRead = virtualIsoImage.Read(lba, isoBytes.AsSpan(lba * 2048, 2048), CdSectorMode.CookedData2048);
+            bytesRead.Should().Be(2048, $"a full cooked sector must exist at LBA {lba}");
+        }
+
+        return tempFile.CreateFile("overlay_disc.iso", isoBytes);
+    }
+
+    [Fact]
     public void LoadOverlay_RegistersOverlayImage() {
         // Arrange
         DosProcessManagerTestContext context = CreateContext();
@@ -642,7 +687,7 @@ public class DosProcessManagerTests {
             new DosDateTime(emulatedClock, loggerService),
             loggerService);
 
-        return new DosProcessManagerTestContext(memory, processManager, state, memoryManager, registry, zDrive);
+        return new DosProcessManagerTestContext(memory, processManager, state, memoryManager, registry, zDrive, driveManager);
     }
 
     private static DosProgramSegmentPrefix GetRootPsp(DosProcessManagerTestContext context) {
@@ -741,13 +786,15 @@ public class DosProcessManagerTests {
 
     private sealed class DosProcessManagerTestContext {
         public DosProcessManagerTestContext(Memory memory, DosProcessManager processManager,
-            State state, DosMemoryManager memoryManager, LoadedImageRegistry registry, MemoryDrive zDrive) {
+            State state, DosMemoryManager memoryManager, LoadedImageRegistry registry, MemoryDrive zDrive,
+            DosDriveManager driveManager) {
             Memory = memory;
             ProcessManager = processManager;
             State = state;
             MemoryManager = memoryManager;
             Registry = registry;
             ZDrive = zDrive;
+            DriveManager = driveManager;
         }
 
         public Memory Memory { get; }
@@ -756,6 +803,7 @@ public class DosProcessManagerTests {
         public DosMemoryManager MemoryManager { get; }
         public LoadedImageRegistry Registry { get; }
         public MemoryDrive ZDrive { get; }
+        public DosDriveManager DriveManager { get; }
 
         /// <summary>
         /// Gets the current PSP segment directly from the DOS SDA.
