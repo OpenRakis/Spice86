@@ -142,8 +142,8 @@ internal sealed partial class DosBatchExecutionEngine {
     }
 
     private string? ResolveExecutablePath(string candidatePrefix) {
-        if (DosFileExists(candidatePrefix)) {
-            return candidatePrefix;
+        if (Path.HasExtension(candidatePrefix)) {
+            return DosFileExists(candidatePrefix) ? candidatePrefix : null;
         }
 
         string[] extensions = [".COM", ".EXE", ".BAT"];
@@ -154,7 +154,7 @@ internal sealed partial class DosBatchExecutionEngine {
             }
         }
 
-        return null;
+        return DosFileExists(candidatePrefix) ? candidatePrefix : null;
     }
 
     private static bool IsRelativeCommandToken(string commandToken) {
