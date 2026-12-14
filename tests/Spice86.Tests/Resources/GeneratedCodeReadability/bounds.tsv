@@ -139,6 +139,8 @@ batch_dir_with_pattern.ivt.spec	program	0	0	0	0	0	0	0	0	0	0	0	0	2	0	-
 batch_dir_with_pattern.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	105	0	-
 batch_directory_not_executable_match.ivt.spec	program	0	0	0	0	0	0	0	0	0	0	0	0	2	0	-
 batch_directory_not_executable_match.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	105	0	-
+batch_dotted_directory_suffix_probe.ivt.spec	program	0	0	0	0	1	5	5	0	0	0	0	0	14	2	serviceCalls.Dos>=1
+batch_dotted_directory_suffix_probe.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	138	1	-
 batch_double_input_operator.ivt.spec	program	0	0	0	0	3	10	9	0	0	0	0	0	21	4	serviceCalls.Dos>=2
 batch_double_input_operator.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	138	1	-
 batch_drive_change_z_memory_drive.ivt.spec	program	0	0	0	0	0	0	0	0	0	0	0	0	2	0	-

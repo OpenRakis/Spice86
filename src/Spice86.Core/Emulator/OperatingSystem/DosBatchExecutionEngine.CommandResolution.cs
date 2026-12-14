@@ -38,7 +38,7 @@ internal sealed partial class DosBatchExecutionEngine {
             return DosFileExists(commandToken);
         }
 
-        if (commandToken.Contains('*') || commandToken.Contains('?') || Path.HasExtension(commandToken)) {
+        if (commandToken.Contains('*') || commandToken.Contains('?') || Path.HasExtension(GetFileNameFromDosPath(commandToken))) {
             return false;
         }
 
@@ -76,7 +76,7 @@ internal sealed partial class DosBatchExecutionEngine {
 
     private string ResolveCommandTokenForCurrentBatchContext(string commandToken) {
         if (!IsRelativeCommandToken(commandToken)) {
-            if (!Path.HasExtension(commandToken)) {
+            if (!Path.HasExtension(GetFileNameFromDosPath(commandToken))) {
                 string? resolvedNonRelative = ResolveExecutablePath(commandToken);
                 if (resolvedNonRelative != null) {
                     return resolvedNonRelative;
@@ -142,7 +142,7 @@ internal sealed partial class DosBatchExecutionEngine {
     }
 
     private string? ResolveExecutablePath(string candidatePrefix) {
-        if (Path.HasExtension(candidatePrefix)) {
+        if (Path.HasExtension(GetFileNameFromDosPath(candidatePrefix))) {
             return DosFileExists(candidatePrefix) ? candidatePrefix : null;
         }
 

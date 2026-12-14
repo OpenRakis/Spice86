@@ -119,6 +119,7 @@ internal static class DosBatchScenarioCatalog {
         AitdTatouWithoutExtensionPrefersCom(),
         NestedBatchCall(),
         BatchCurrentDirectoryHelperPrecedence(),
+        DottedDirectorySuffixProbe(),
         ExplicitExtensionRunsExactNameOnly(),
         NoExtensionFileYieldsToSuffixedExecutable(),
         DirectoryDoesNotPreemptExecutableFile(),
@@ -420,6 +421,21 @@ internal static class DosBatchScenarioCatalog {
             .StartBatch("C:\\SUB\\CHILD.BAT\r\n",
                 result => Cell(result, 0).Should().Be('P',
                     "the helper in the current directory must win over the same-named file next to the batch")));
+    }
+
+    /// <summary>A bare command called after the batch changes directory resolves through the batch
+    /// directory candidate: the dot in the directory name must not look like a file extension, or the
+    /// .COM suffix probing never runs.</summary>
+    /// <returns>The scenario.</returns>
+    private static AsmScenario DottedDirectorySuffixProbe() {
+        return Scenario("batch_dotted_directory_suffix_probe", run => run
+            .Folder("GAMES.1")
+            .Folder("OTHER")
+            .ResourceCopy(ProgramDirectory, "video_writer_q_0.com", "GAMES.1/TOOL.COM")
+            .Text("GAMES.1/CHILD.BAT", "ECHO OFF\r\nCD C:\\OTHER\r\nTOOL\r\n")
+            .StartBatch("ECHO OFF\r\nCALL C:\\GAMES.1\\CHILD.BAT\r\n",
+                result => Cell(result, 0).Should().Be('Q',
+                    "TOOL must resolve to GAMES.1\\TOOL.COM by suffix probing even though the directory name carries a dot")));
     }
 
     /// <summary>A command that already carries an extension is probed by its exact name only:
