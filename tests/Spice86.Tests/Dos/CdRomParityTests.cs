@@ -163,14 +163,19 @@ public class CdRomParityTests {
                 }
             }, TestContext.Current.CancellationToken),
         ];
+        CancellationToken testCancellation = TestContext.Current.CancellationToken;
         Task<bool> mixTask = Task.Run(() => {
-            for (int i = 0; i < 100 && !stopToggling.IsCancellationRequested; i++) {
+            // The stress window can close before this task is scheduled, so keep attempting
+            // until the callback has been entered once. Each attempt re-opens the playback
+            // gate so a delayed start cannot skip callback coverage.
+            while (Volatile.Read(ref callbackEntries) == 0 && !testCancellation.IsCancellationRequested) {
+                player.ResumePlayback();
                 channelSlot[0].Mix(588);
             }
             return true;
-        }, TestContext.Current.CancellationToken);
+        }, testCancellation);
 
-        (await mixTask.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).Should().BeTrue();
+        (await mixTask.WaitAsync(TimeSpan.FromSeconds(30), testCancellation)).Should().BeTrue();
         player.StopPlayback();
         await Task.WhenAll(togglers);
 
