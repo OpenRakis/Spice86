@@ -864,8 +864,15 @@ public class DosMemoryManager {
     private static DosMemoryControlBlock? FindPredecessorInChain(DosMemoryControlBlock start, DosMemoryControlBlock block) {
         DosMemoryControlBlock? current = start;
         while (current is not null && !current.IsLast && current.BaseAddress != block.BaseAddress) {
+            // A corrupted MCB (for example the fake 0xFFFF size marker) can make the chain link
+            // point back to the same block, so stop the scan on invalid blocks or links that do
+            // not advance instead of looping forever.
+            if (!current.IsValid) {
+                return null;
+            }
+
             DosMemoryControlBlock? next = current.GetNextOrDefault();
-            if (next is null) {
+            if (next is null || next.BaseAddress == current.BaseAddress) {
                 return null;
             }
 

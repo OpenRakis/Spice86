@@ -271,6 +271,31 @@ public class DosMemoryManagerTests {
     }
 
     /// <summary>
+    /// Ensures that freeing an environment block does not hang when the MCB that precedes the block
+    /// in the chain is corrupted (type 'M' with a fake 0xFFFF size), which makes the chain link
+    /// point back to the same block.
+    /// </summary>
+    [Fact]
+    public void FreeEnvironmentBlockStopsScanOnCorruptedPredecessorMcb() {
+        // Arrange: two allocated blocks; corrupt the MCB before the first one so its size is the
+        // fake 0xFFFF marker used for unlinked MCBs and its successor link loops on itself.
+        DosMemoryControlBlock firstBlock = _memoryManager.AllocateMemoryBlock(0x100)
+            ?? throw new InvalidOperationException("Unable to allocate the first block.");
+        DosMemoryControlBlock secondBlock = _memoryManager.AllocateMemoryBlock(0x100)
+            ?? throw new InvalidOperationException("Unable to allocate the second block.");
+        DosMemoryControlBlock corruptedMcb = new(_memory,
+            MemoryUtils.ToPhysicalAddress((ushort)(firstBlock.DataBlockSegment - 1), 0));
+        corruptedMcb.TypeField = 0x4D;
+        corruptedMcb.Size = 0xFFFF;
+
+        // Act
+        bool freed = _memoryManager.FreeEnvironmentBlock(secondBlock.DataBlockSegment, _initialPspSegment);
+
+        // Assert: the free succeeds without scanning the corrupted link forever.
+        freed.Should().BeTrue();
+    }
+
+    /// <summary>
     /// Ensures that the memory manager can allocate the first block of memory after it has been
     /// initialized.
     /// </summary>
