@@ -98,7 +98,8 @@ public class SystemBiosInt15Handler : InterruptHandler {
             if (LoggerService.IsEnabled(LogLevel.Trace)) {
                 LoggerService.LogTrace("INT 15h: unsupported function AH={AH:X2}, AL={AL:X2}", operation, State.AL);
             }
-            Unsupported();
+            NotifyServiceCall(operation);
+            WriteUnsupported();
             return;
         }
         Run(operation);
