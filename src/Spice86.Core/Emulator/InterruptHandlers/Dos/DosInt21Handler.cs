@@ -1513,8 +1513,10 @@ public class DosInt21Handler : InterruptHandler {
     /// the machine stopped, otherwise unwinds to the parent's resume address.
     /// </summary>
     public Action TerminateAndStayResident(byte returnCode, ushort paragraphsToKeep) {
+        PushInterruptFrame();
+        RecordCallerStack(State.SS, (ushort)(State.SP + Stack.InterruptFrameSize));
         KeepResidentMemory(returnCode, paragraphsToKeep);
-        return TerminateProcessAndThrow(returnCode, DosTerminationType.TSR, true);
+        return TerminateProcessLeavingNoFrame(returnCode, DosTerminationType.TSR, true);
     }
 
     /// <summary>
