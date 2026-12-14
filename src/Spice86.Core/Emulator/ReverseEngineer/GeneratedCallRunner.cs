@@ -91,17 +91,17 @@ internal sealed class GeneratedCallRunner {
         }
     }
 
-    /// <summary>A landed address is an accepted redirected return of a call when it is listed in
+    /// <summary>The current address is an accepted redirected return when it is listed in
     /// <paramref name="redirectedReturns"/> and the stack is back at or above its level before the
     /// call's pushes (at or above so <c>ret n</c>, which pops more than the frame, also counts).
     /// The runtime check is looser than discovery: discovery requires an exact stack match to
     /// record a redirected return, but generated code reads the stack pointer from the CPU state
-    /// at landing time, so continuing at a listed address with a higher stack pointer does what
+    /// after the transfer, so continuing at a listed address with a higher stack pointer does what
     /// the interpreter does. The address itself is always one discovery observed with an exact
     /// stack match.</summary>
-    private static bool IsRedirectedReturn(SegmentedAddress[] redirectedReturns, SegmentedAddress landedAddress,
+    private static bool IsRedirectedReturn(SegmentedAddress[] redirectedReturns, SegmentedAddress currentAddress,
         uint stackPhysicalAddress, uint expectedStackAddress) =>
-        stackPhysicalAddress >= expectedStackAddress && redirectedReturns.Contains(landedAddress);
+        stackPhysicalAddress >= expectedStackAddress && redirectedReturns.Contains(currentAddress);
 
     private bool IsAcceptedUnwindTarget(SegmentedAddress target, SegmentedAddress expectedReturn,
         uint expectedStackAddress, SegmentedAddress[] redirectedReturns) {
@@ -113,7 +113,7 @@ internal sealed class GeneratedCallRunner {
 
     /// <summary>
     /// Logs code run inside a call: control flow below the call's stack level at debug level, and a
-    /// nested override once at warning level per (expected return, landing) pair, then at debug level.
+    /// nested override once at warning level per (expected return, current address) pair, then at debug level.
     /// </summary>
     private void LogNestedOverrideCall(SegmentedAddress expectedReturn, SegmentedAddress actualReturn,
         uint expectedStackAddress, uint actualStackAddress, string? functionName) {
@@ -174,41 +174,39 @@ internal sealed class GeneratedCallRunner {
         public SegmentedAddress? ExpectedReturnAddress => _expectedReturn;
 
         /// <inheritdoc />
-        public bool AcceptsRedirectedReturn(SegmentedAddress landedAddress, uint stackPhysicalAddress) {
-            bool accepted = GeneratedCallRunner.IsRedirectedReturn(_redirectedReturns, landedAddress, stackPhysicalAddress, _expectedStackAddress);
+        public bool AcceptsRedirectedReturn(SegmentedAddress currentAddress, uint stackPhysicalAddress) {
+            bool accepted = GeneratedCallRunner.IsRedirectedReturn(_redirectedReturns, currentAddress, stackPhysicalAddress, _expectedStackAddress);
             EndedAtRedirectedReturn |= accepted;
             return accepted;
         }
 
-        /// <summary>Runs the code this call allows at <paramref name="landedAddress"/>. With observed
-        /// transfers only, only the detours discovery observed for this call run; a landing on another
-        /// registered override fails as untested, and a landing with no override leaves the shared chain
-        /// to unwind.</summary>
-        public LandingRun RunLanding(SegmentedAddress landedAddress, FunctionInformation? registeredOverride) {
+        /// <summary>Strict calls run only detours observed for this call, even if another override
+        /// exists at the current address.</summary>
+        public OverrideChainStepResult TryRunAtAddress(SegmentedAddress currentAddress, FunctionInformation? registeredOverride) {
             if (!_observedTransfersOnly) {
                 if (registeredOverride is not { FunctionOverride: { } functionOverride }) {
-                    return LandingRun.NothingToRun;
+                    return OverrideChainStepResult.NothingToRun;
                 }
                 RunInsideCall(functionOverride, registeredOverride.Name);
-                return LandingRun.Ran;
+                return OverrideChainStepResult.Ran;
             }
 
             DetourBeforeReturn? detour = null;
             foreach (DetourBeforeReturn candidate in _detours) {
-                if (candidate.Address == landedAddress) {
+                if (candidate.Address == currentAddress) {
                     detour = candidate;
                     break;
                 }
             }
             if (detour is { } armed) {
                 RunInsideCall(armed.Entry, armed.Entry.Method.Name);
-                return LandingRun.Ran;
+                return OverrideChainStepResult.Ran;
             }
             if (registeredOverride is not null) {
                 throw _runner._failAsUntested(
-                    $"The call expecting to return to {_expectedReturn} landed at {landedAddress}, which discovery did not observe it landing on");
+                    $"Discovery did not observe the call expecting to return to {_expectedReturn} transfer control to {currentAddress}");
             }
-            return LandingRun.NothingToRun;
+            return OverrideChainStepResult.NothingToRun;
         }
 
         private void RunInsideCall(Func<int, Action> entry, string? functionName) {

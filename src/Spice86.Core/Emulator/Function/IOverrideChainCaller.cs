@@ -10,18 +10,12 @@ internal interface IOverrideChainCaller {
     /// <summary>Address the call expects to return to, or null when the call defines none.</summary>
     SegmentedAddress? ExpectedReturnAddress { get; }
 
-    /// <summary>Tells whether control landing on <paramref name="landedAddress"/> is an accepted
-    /// redirected return of the call, so the chain ends there without running any override.
-    /// The interpreter accepts none; generated C# code accepts the return addresses the call was
-    /// observed to be redirected to, with the stack back at or above its pre-call level.</summary>
-    /// <param name="landedAddress">The address control landed on.</param>
-    /// <param name="stackPhysicalAddress">The physical stack address at that moment.</param>
-    /// <returns>True when the chain must end at <paramref name="landedAddress"/>.</returns>
-    bool AcceptsRedirectedReturn(SegmentedAddress landedAddress, uint stackPhysicalAddress);
+    /// <summary>Generated calls can end at an observed redirected return when the stack is back
+    /// at or above its pre-call level. The interpreter accepts no redirected returns.</summary>
+    bool AcceptsRedirectedReturn(SegmentedAddress currentAddress, uint stackPhysicalAddress);
 
-    /// <summary>Runs the code this call allows at <paramref name="landedAddress"/>, where
-    /// <paramref name="registeredOverride"/> is the override registered there, if any.</summary>
-    LandingRun RunLanding(SegmentedAddress landedAddress, FunctionInformation? registeredOverride);
+    /// <summary>Runs an override or a detour if the call allows it at the current address.</summary>
+    OverrideChainStepResult TryRunAtAddress(SegmentedAddress currentAddress, FunctionInformation? registeredOverride);
 
     /// <summary>Called when the machine stopped during the chain, before the chain ends.</summary>
     void OnMachineStopped();

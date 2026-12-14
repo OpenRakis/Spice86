@@ -266,50 +266,47 @@ public class FunctionHandler {
     private void OverrideUntilControlReturnsToInterpreter(FunctionInformation initialFunction,
         SegmentedAddress? expectedReturnAddress) {
         InterpreterChainCaller caller = new(expectedReturnAddress);
-        if (caller.RunLanding(initialFunction.Address, initialFunction) == LandingRun.CallEnded) {
+        if (caller.TryRunAtAddress(initialFunction.Address, initialFunction) == OverrideChainStepResult.CallEnded) {
             return;
         }
         RunOverrideChain(caller, initialFunction);
     }
 
     /// <summary>
-    /// Runs the overrides that control transfers land on until control reaches the call's expected return
-    /// address. Landing on an address that has no override and is not the expected return throws, because
-    /// continuing would let the interpreter run code that the override chain owns.
+    /// Runs overrides and detours until the call ends or the machine stops.
     /// </summary>
     /// <param name="caller">The code waiting for the chain.</param>
     /// <param name="lastRunOverride">The override whose activation started the chain, or null when the
     /// caller's own C# code did.</param>
-    /// <exception cref="CallStackUnwindException">Control landed on an address with no override that is not
-    /// the expected return address.</exception>
+    /// <exception cref="CallStackUnwindException">The call cannot return or run code at the current address.</exception>
     internal void RunOverrideChain(IOverrideChainCaller caller, FunctionInformation? lastRunOverride) {
         while (true) {
             if (!_state.IsRunning) {
                 caller.OnMachineStopped();
                 return;
             }
-            SegmentedAddress landedAddress = _state.IpSegmentedAddress;
-            bool atExpectedReturn = caller.ExpectedReturnAddress is { } expectedReturn && landedAddress == expectedReturn;
+            SegmentedAddress currentAddress = _state.IpSegmentedAddress;
+            bool atExpectedReturn = caller.ExpectedReturnAddress is { } expectedReturn && currentAddress == expectedReturn;
             if (atExpectedReturn) {
                 return;
             }
-            if (caller.AcceptsRedirectedReturn(landedAddress, _state.StackPhysicalAddress)) {
+            if (caller.AcceptsRedirectedReturn(currentAddress, _state.StackPhysicalAddress)) {
                 return;
             }
-            FunctionInformation? registered = FindOverride(landedAddress);
-            LandingRun run = caller.RunLanding(landedAddress, registered);
-            if (run == LandingRun.CallEnded) {
+            FunctionInformation? registered = FindOverride(currentAddress);
+            OverrideChainStepResult result = caller.TryRunAtAddress(currentAddress, registered);
+            if (result == OverrideChainStepResult.CallEnded) {
                 return;
             }
-            if (run == LandingRun.Ran) {
+            if (result == OverrideChainStepResult.Ran) {
                 lastRunOverride = registered ?? lastRunOverride;
                 continue;
             }
             string origin = lastRunOverride is null
                 ? $"The call expecting to return to {caller.ExpectedReturnAddress}"
                 : $"Override of {lastRunOverride}";
-            throw new CallStackUnwindException(landedAddress,
-                $"{origin} transferred control to {landedAddress} but there is no C# override at {landedAddress} " +
+            throw new CallStackUnwindException(currentAddress,
+                $"{origin} transferred control to {currentAddress} but there is no C# override at {currentAddress} " +
                 "and it is not the call's expected return address. Refusing to fall back to the interpreter.");
         }
     }
@@ -416,14 +413,14 @@ public class FunctionHandler {
         public SegmentedAddress? ExpectedReturnAddress => _expectedReturnAddress;
 
         /// <inheritdoc />
-        public bool AcceptsRedirectedReturn(SegmentedAddress landedAddress, uint stackPhysicalAddress) => false;
+        public bool AcceptsRedirectedReturn(SegmentedAddress currentAddress, uint stackPhysicalAddress) => false;
 
         /// <inheritdoc />
-        public LandingRun RunLanding(SegmentedAddress landedAddress, FunctionInformation? registeredOverride) {
+        public OverrideChainStepResult TryRunAtAddress(SegmentedAddress currentAddress, FunctionInformation? registeredOverride) {
             if (registeredOverride is not { FunctionOverride: { } functionOverride }) {
-                return LandingRun.NothingToRun;
+                return OverrideChainStepResult.NothingToRun;
             }
-            return RunOverride(registeredOverride, functionOverride) ? LandingRun.CallEnded : LandingRun.Ran;
+            return RunOverride(registeredOverride, functionOverride) ? OverrideChainStepResult.CallEnded : OverrideChainStepResult.Ran;
         }
 
         private bool RunOverride(FunctionInformation function, Func<int, Action> functionOverride) {
