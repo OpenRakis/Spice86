@@ -116,6 +116,7 @@ internal static class DosBatchScenarioCatalog {
         MaupitiTatouRunsFromNestedDirectory(),
         AitdTatouWithoutExtensionPrefersCom(),
         NestedBatchCall(),
+        BatchCurrentDirectoryHelperPrecedence(),
         ImgMountInternalCommandPrecedence(),
         GotoSkipsCommands(),
         DriveChangeToZUsesMemoryDrive(),
@@ -400,6 +401,20 @@ internal static class DosBatchScenarioCatalog {
             .Text("CHILD.BAT", "CALL WRITER.COM\r\n")
             .StartBatch("CALL CHILD.BAT\r\n",
                 result => Cell(result, 0).Should().Be('B')));
+    }
+
+    /// <summary>A bare helper call from a batch invoked by its absolute path resolves to the helper in
+    /// the current directory, not to the same-named file next to the batch file.</summary>
+    /// <returns>The scenario.</returns>
+    private static AsmScenario BatchCurrentDirectoryHelperPrecedence() {
+        return Scenario("batch_current_directory_helper_precedence", run => run
+            .ResourceCopy(ProgramDirectory, "video_writer_p_0.com", "HELPER.COM")
+            .Folder("SUB")
+            .ResourceCopy(ProgramDirectory, "video_writer_c_0.com", "SUB/HELPER.COM")
+            .Text("SUB/CHILD.BAT", "HELPER.COM\r\n")
+            .StartBatch("C:\\SUB\\CHILD.BAT\r\n",
+                result => Cell(result, 0).Should().Be('P',
+                    "the helper in the current directory must win over the same-named file next to the batch")));
     }
 
     /// <summary>The IMGMOUNT internal command must win over an IMGMOUNT.BAT of the same name in the

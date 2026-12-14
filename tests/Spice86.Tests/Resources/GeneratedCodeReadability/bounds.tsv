@@ -51,6 +51,8 @@ batch_cd_dotdot_parent.ivt.spec	program	0	0	0	0	0	0	0	0	0	0	0	0	2	0	-
 batch_cd_dotdot_parent.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	105	0	-
 batch_cd_no_args.ivt.spec	program	0	0	0	0	0	0	0	0	0	0	0	0	2	0	-
 batch_cd_no_args.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	105	0	-
+batch_current_directory_helper_precedence.ivt.spec	program	0	0	0	0	1	5	5	0	0	0	0	0	14	2	serviceCalls.Dos>=1
+batch_current_directory_helper_precedence.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	138	1	-
 batch_choice_case_insensitive.ivt.spec	program	2	0	0	0	9	12	11	0	0	0	0	0	42	2	serviceCalls.Dos>=2
 batch_choice_case_insensitive.ivt.spec	support	0	0	0	0	13	0	0	5	10	6	0	0	145	2	-
 batch_choice_case_sensitive_flag.ivt.spec	program	2	0	0	0	5	10	10	0	0	0	0	0	32	2	serviceCalls.Dos>=2
