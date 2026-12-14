@@ -63,7 +63,7 @@ public class DosInt27Handler : InterruptHandler {
     private void PrepareTermination(ushort bytesToKeep) {
         ushort paragraphsToKeep =
             (ushort)((bytesToKeep + DosSysVars.ParagraphSizeInBytes - 1) / DosSysVars.ParagraphSizeInBytes);
-        State.DX = (ushort)Math.Max(paragraphsToKeep, MinimumResidentParagraphs);
+        State.DX = Math.Max(paragraphsToKeep, MinimumResidentParagraphs);
         State.AX = TerminateAndStayResidentFunction;
     }
 }
