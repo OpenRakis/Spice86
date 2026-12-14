@@ -129,12 +129,18 @@ public class CdRomParityTests {
     public async Task CdAudioPlayer_ConcurrentStartStop_NeverLeavesTheChannelEnabledWithThePlaybackGateClosed() {
         // Arrange: a real channel whose handler reads an image that returns no bytes.
         EmptyAudioImage image = new();
+        int callbackEntries = 0;
         SoundChannel[] channelSlot = new SoundChannel[1];
         ISoundChannelCreator channelCreator = Substitute.For<ISoundChannelCreator>();
         channelCreator
             .AddChannel(Arg.Any<Action<int>>(), Arg.Any<int>(), Arg.Any<string>(), Arg.Any<HashSet<ChannelFeature>>())
             .Returns(callInfo => {
-                channelSlot[0] = new SoundChannel((Action<int>)callInfo[0], "CD Audio", new HashSet<ChannelFeature>());
+                Action<int> handler = (Action<int>)callInfo[0];
+                channelSlot[0] = new SoundChannel(frames => {
+                    Interlocked.Increment(ref callbackEntries);
+                    handler(frames);
+                }, "CD Audio", new HashSet<ChannelFeature>());
+                channelSlot[0].SampleRate = 44100;
                 return channelSlot[0];
             });
         CdRomDrive drive = new(image, channelCreator, Substitute.For<IDriveActivityNotifier>(), 'D');
@@ -171,6 +177,8 @@ public class CdRomParityTests {
         // Assert
         channelSlot[0].IsEnabled.Should().BeFalse(
             "a completed StopPlayback must leave the channel disabled even when concurrent callers flip the gate");
+        Volatile.Read(ref callbackEntries).Should().BeGreaterThan(0,
+            "the mixer must actually reach the audio callback while playback is enabled");
     }
 
     private sealed class EmptyAudioImage : ICdRomImage {
