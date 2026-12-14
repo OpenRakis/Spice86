@@ -525,7 +525,8 @@ public class MouseInt33Handler : InterruptHandler {
     private void SaveDriverState() {
         byte[] buffer = _driverStateStorage.Capture();
         for (int i = 0; i < buffer.Length; i++) {
-            Memory.UInt8[State.ES, (uint)State.DX + (uint)i] = buffer[i];
+            // The 16-bit offset wraps at the 64 KiB boundary, as on real hardware.
+            Memory.UInt8[State.ES, (ushort)(State.DX + i)] = buffer[i];
         }
     }
 
@@ -533,7 +534,8 @@ public class MouseInt33Handler : InterruptHandler {
     private void RestoreDriverState() {
         byte[] buffer = new byte[MouseDriverStateStorage.Size];
         for (int i = 0; i < buffer.Length; i++) {
-            buffer[i] = Memory.UInt8[State.ES, (uint)State.DX + (uint)i];
+            // The 16-bit offset wraps at the 64 KiB boundary, as on real hardware.
+            buffer[i] = Memory.UInt8[State.ES, (ushort)(State.DX + i)];
         }
         _driverStateStorage.Restore(buffer);
     }
