@@ -363,7 +363,8 @@ public class Spice86DependencyInjection : IDisposable {
         CfgCpu cfgCpu = new(memory, state, ioPortDispatcher, callbackHandler,
             dualPic, emulatorBreakpointsManager, pauseHandler, functionCatalogue,
             configuration.UseCodeOverrideOption, configuration.FailOnInvalidOpcode, configuration.AllowIvtAddress0, configuration.HltStopsEmulation, configuration.EnableSpeculativeCfgExploration, loggerService, loggerState, cfgNodeExecutionCompiler, cfgIdAllocator, cpuHeavyLogger);
-        ICallTargetRegistry callTargetRegistry = cfgCpu.CallTargetRegistry;
+        DiscoveryQueue discoveryQueue = cfgCpu.CfgNodeFeeder.DiscoveryQueue;
+        discoveryQueue.EntryPointDecoded += cfgCpu.ExecutionContextManager.RegisterEntryPoint;
 
         if (loggerService.IsEnabled(LogLevel.Information)) {
             loggerService.LogInformation("CfgCpu created...");
@@ -517,7 +518,7 @@ public class Spice86DependencyInjection : IDisposable {
         InputRecording inputRecording = new(isEnabled: configuration.ReproducibleRun is not null);
         EmulationStateDataWriter emulationStateDataWriter = new(state, executionAddressesExtractor, memoryDataExporter,
             listingExporter, cfgCpuSnapshotBuilder, changedMemoryMap, cfgBlocksJsonExporter, cfgCSharpDumper, cfgCpu.ExecutionContextManager, functionCatalogue, emulatorStateSerializationFolder, emulatorBreakpointsManager,
-            configuration, cfgCpu.CfgNodeFeeder.NodeIndex, recordedRunFacts, inputRecording, dumpProgressReporter, loggerService);
+            configuration, cfgCpu.CfgNodeFeeder.NodeIndex, discoveryQueue, recordedRunFacts, inputRecording, dumpProgressReporter, loggerService);
         EmulatorStateSerializer emulatorStateSerializer = new(emulatorStateSerializationFolder,
             emulationStateDataReader, emulationStateDataWriter);
         EmulatorStateSerializer = emulatorStateSerializer;
@@ -634,7 +635,7 @@ public class Spice86DependencyInjection : IDisposable {
             inputEventHub);
         MouseDriver mouseDriver = new(state, sharedMouseData, memory, mouse,
             vgaFunctionality, loggerService,
-            callTargetRegistry,
+            discoveryQueue,
             recordedRunFacts,
             inputEventHub);
         Joystick joystick = new(state, ioPortDispatcher,
@@ -651,7 +652,7 @@ public class Spice86DependencyInjection : IDisposable {
         var dummyInt1CHandler = new DummyInt1CHandler();
 
         BiosMouseInt74Handler mouseIrq12Handler = new(dualPic, memory,
-            callTargetRegistry);
+            discoveryQueue);
         if (configuration.InitializeDOS is not false) {
             // Register the BIOS interrupt handlers
             interruptInstaller.InstallInterruptHandler(vgaBios);
@@ -716,6 +717,13 @@ public class Spice86DependencyInjection : IDisposable {
 
             SegmentedAddress mouseDriverAddress =
                 assemblyRoutineInstaller.InstallAssemblyRoutine(mouseDriver, "provided_mouse_driver");
+            // The assembler writes the driver's initial pointer directly, without a switcher notification.
+            if (mouseDriver.CurrentCall is { } driverCall) {
+                discoveryQueue.RegisterCallTarget(driverCall.CallSite, driverCall.Target);
+            }
+            // External IRQs may never fire. Queue their roots before connecting IRQ 12 to
+            // the driver. Exploration of that edge supplies the call site registered above.
+            discoveryQueue.QueueKnownSafeHandlers(installedInterruptHandlers.HardwareAddresses);
             mouseIrq12Handler.SetMouseDriverAddress(mouseDriverAddress);
         }
 
@@ -786,20 +794,6 @@ public class Spice86DependencyInjection : IDisposable {
         // image only matters later, when resumed execution memory-matches a reloaded node.
         ReloadCfgGraphIfRequested(configuration, emulationStateDataReader, cfgCpu, state,
             cfgNodeExecutionCompiler, loggerService, cfgIdAllocator, changedMemoryMap, recordedRunFacts);
-
-        // Seed emulator-installed hardware interrupt (external event) handlers for speculative
-        // exploration and register them as CFG generation roots. The addresses were captured at
-        // install time (see InterruptInstaller), so this only needs to run after CFG reload (so any
-        // previously indexed nodes are present). External-event handlers fire with nondeterministic
-        // timing and may never be reached from the program's observed entry points during discovery,
-        // so without this they would be absent from generated code and generated execution would fail
-        // when the PIC delivers their vector.
-        if (configuration.InitializeDOS is not false) {
-            cfgCpu.ExecutionContextManager.SeedKnownSafeHandlersAndRegisterEntryPoints(
-                installedInterruptHandlers.HardwareAddresses,
-                new SwitchableCall?[] { mouseIrq12Handler.CurrentCall, mouseDriver.CurrentCall }
-                    .OfType<SwitchableCall>().ToArray());
-        }
 
         McpHttpHost? mcpHttpTransport = null;
 

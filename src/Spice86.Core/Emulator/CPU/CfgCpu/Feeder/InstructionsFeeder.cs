@@ -25,7 +25,6 @@ public class InstructionsFeeder : IClearable {
     private readonly InstructionParser _instructionParser;
     private readonly SignatureReducer _signatureReducer;
     private readonly CfgNodeExecutionCompiler _executionCompiler;
-    private readonly SpeculativeExplorer? _speculativeExplorer;
     private readonly SpeculativeReconciler? _speculativeReconciler;
 
     public InstructionsFeeder(EmulatorBreakpointsManager emulatorBreakpointsManager, IMemory memory, State cpuState,
@@ -39,7 +38,7 @@ public class InstructionsFeeder : IClearable {
         NodeIndex = new(replacerRegistry);
         if (nodeLinker is not null) {
             // Speculative exploration is enabled when a node linker is provided
-            _speculativeExplorer = new(memory, _instructionParser, NodeIndex, nodeLinker);
+            Explorer = new(memory, _instructionParser, NodeIndex, nodeLinker);
             SpeculativePromoter promoter = new(executionCompiler, CurrentInstructions, PreviousInstructions);
             SpeculativeReachabilityPruner pruner = new(replacerRegistry);
             _speculativeReconciler = new(promoter, pruner, _signatureReducer, NodeIndex);
@@ -50,26 +49,7 @@ public class InstructionsFeeder : IClearable {
     public PreviousInstructions PreviousInstructions { get; }
     public CfgNodeIndex NodeIndex { get; }
 
-    /// <summary>
-    /// Seeds known-safe interrupt handler entry points for speculative exploration with
-    /// continuation-following enabled. Each address is decoded speculatively (if not already
-    /// in the index) and its full handler body is explored including post-call/int continuations.
-    /// No-op when the speculative explorer is disabled.
-    /// </summary>
-    /// <param name="handlerAddresses">Entry addresses of emulator-installed interrupt handlers.</param>
-    public void SeedKnownSafeHandlers(IReadOnlyList<SegmentedAddress> handlerAddresses) {
-        if (_speculativeExplorer is null) {
-            return;
-        }
-        foreach (SegmentedAddress entry in handlerAddresses) {
-            _speculativeExplorer.SeedKnownSafe(entry);
-        }
-    }
-
-    /// <summary>The registry writers of switchable call pointers report their targets to: the
-    /// speculative explorer when enabled, a no-op registry otherwise.</summary>
-    public ICallTargetRegistry CallTargetRegistry =>
-        _speculativeExplorer is { } explorer ? explorer : ICallTargetRegistry.None;
+    internal SpeculativeExplorer? Explorer { get; }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public CfgInstruction GetInstructionFromMemory(SegmentedAddress address) {
@@ -153,7 +133,7 @@ public class InstructionsFeeder : IClearable {
     internal CfgInstruction ParseAndSetAsCurrent(SegmentedAddress address) {
         CfgInstruction parsed = ParseEnsuringUnique(address);
         CommitObserved(parsed);
-        _speculativeExplorer?.ExploreFrom(parsed);
+        Explorer?.ExploreFrom(parsed);
         return parsed;
     }
 

@@ -8,8 +8,6 @@ using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 using Spice86.Core.Emulator.Memory;
 using Spice86.Core.Emulator.VM.Breakpoint;
 
-using Spice86.Shared.Emulator.Memory;
-
 using SequentialIdAllocator = Spice86.Shared.Utils.SequentialIdAllocator;
 
 /// <summary>
@@ -31,6 +29,7 @@ public class CfgNodeFeeder {
         _nodeLinker = new(replacerRegistry, executionCompiler, idAllocator);
         InstructionsFeeder = new(emulatorBreakpointsManager, memory, state, replacerRegistry, executionCompiler, idAllocator,
             enableSpeculativeExploration ? _nodeLinker : null);
+        DiscoveryQueue = new(InstructionsFeeder.Explorer, NodeIndex);
     }
 
     public InstructionsFeeder InstructionsFeeder { get; }
@@ -38,12 +37,12 @@ public class CfgNodeFeeder {
     /// <summary>Persistent graph index spanning all nodes (observed + speculative).</summary>
     public CfgNodeIndex NodeIndex => InstructionsFeeder.NodeIndex;
 
-    /// <summary>
-    /// Seeds known-safe interrupt handler entry points for speculative exploration.
-    /// No-op when speculative exploration is disabled.
-    /// </summary>
-    public void SeedKnownSafeHandlers(IReadOnlyList<SegmentedAddress> handlerAddresses) =>
-        InstructionsFeeder.SeedKnownSafeHandlers(handlerAddresses);
+    internal DiscoveryQueue DiscoveryQueue { get; }
+
+    internal void Clear() {
+        DiscoveryQueue.Clear();
+        InstructionsFeeder.Clear();
+    }
 
     /// <summary>
     /// Parses or retrieves from cache the instruction at the current IP from memory.
@@ -53,6 +52,7 @@ public class CfgNodeFeeder {
         InstructionsFeeder.GetInstructionFromMemory(_state.IpSegmentedAddress);
 
     public ICfgNode GetLinkedCfgNodeToExecute(ExecutionContext executionContext) {
+        DiscoveryQueue.Drain();
         ICfgNode toExecute = DetermineToExecute(executionContext);
         ICfgNode? lastExecuted = executionContext.LastExecuted;
         if (lastExecuted is not { CanHaveMoreSuccessors: true }) {

@@ -38,12 +38,6 @@ public class BiosMouseInt74Handler : IInterruptHandler {
     /// <param name="driverAddress">The Segmented Address to use</param>
     public void SetMouseDriverAddress(SegmentedAddress driverAddress) => _driverAddressSwitcher.SetAddress(driverAddress.Segment, driverAddress.Offset);
 
-    /// <summary>
-    /// The switchable driver call: its emitted call site and the target the pointer holds now,
-    /// or null before the stub is installed.
-    /// </summary>
-    public SwitchableCall? CurrentCall => _driverAddressSwitcher.CurrentCall;
-
     /// <inheritdoc />
     public SegmentedAddress WriteAssemblyInRam(MemoryAsmWriter memoryAsmWriter) {
         // Mouse driver implementation:

@@ -11,8 +11,8 @@ public interface ICallTargetRegistry {
     static ICallTargetRegistry None { get; } = new NullCallTargetRegistry();
 
     /// <summary>
-    /// Links the call instruction at <paramref name="callSite"/> to <paramref name="target"/> on a
-    /// best-effort basis: when either is not safely linkable, runtime discovery wires the edge.
+    /// Queues a speculative edge from <paramref name="callSite"/> to <paramref name="target"/>.
+    /// If the next drain cannot link it safely, execution can still discover the edge.
     /// </summary>
     /// <param name="callSite">Address of the call instruction.</param>
     /// <param name="target">Target the call's pointer currently holds.</param>
