@@ -16,6 +16,7 @@ r_ss3 equ 2
 r_sp3 equ 4
 r_exp_ss3 equ 6
 r_exp_sp3 equ 8
+r_termination equ 10
 
 start:
     mov byte [mode], 0
@@ -64,6 +65,9 @@ resume_checks:
     mov [es:r_exp_ss3], ax
     mov ax, [cs:exp_sp3]
     mov [es:r_exp_sp3], ax
+    mov ah, 4Dh
+    int 21h
+    mov [es:r_termination], ah
     mov al, success
     jmp write_result
 

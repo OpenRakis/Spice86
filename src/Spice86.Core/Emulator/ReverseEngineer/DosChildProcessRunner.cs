@@ -89,6 +89,8 @@ internal sealed class DosChildProcessRunner {
     public (ushort ax, bool carryFlag, ushort ds, ushort es) ExecChild(
         ushort expectedReturnCs, ushort expectedReturnIp, byte vectorNumber) {
         ushort parentPsp = _readPspAddress();
+        ushort parentSs = _state.SS;
+        ushort parentSp = _state.SP;
         SegmentedAddress isrEntry = _interruptVectorTable[vectorNumber];
         Func<int, Action>? stub = _searchFunctionOverride(isrEntry);
         if (stub is null) {
@@ -103,7 +105,8 @@ internal sealed class DosChildProcessRunner {
             // The child's own terminate restored this parent: resume exactly like the
             // interpreted iret landing on the frame this call pushed.
         } catch (CallStackUnwindException exception)
-            when (exception.Target == new SegmentedAddress(expectedReturnCs, expectedReturnIp)) {
+            when (exception.Target == new SegmentedAddress(expectedReturnCs, expectedReturnIp)
+                && _readPspAddress() == parentPsp && _state.SS == parentSs && _state.SP == parentSp) {
             // A resume landing a call chain inside the child could not route: the child's
             // terminate already restored this parent, so the unwind is this call's return.
         }

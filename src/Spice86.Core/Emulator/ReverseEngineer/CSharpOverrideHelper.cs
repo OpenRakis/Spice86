@@ -1603,8 +1603,7 @@ public class CSharpOverrideHelper {
     /// termination resumed at an address discovery did not observe.</exception>
     public (ushort ax, bool carryFlag, ushort ds, ushort es) ExecChild(
         ushort expectedReturnCs, ushort expectedReturnIp, byte vectorNumber) =>
-        _generatedCalls.RunWithInFlightGeneratedCall(
-            new SegmentedAddress(expectedReturnCs, expectedReturnIp), State.StackPhysicalAddress, NoRedirectedReturns,
+        _generatedCalls.RunExec(new SegmentedAddress(expectedReturnCs, expectedReturnIp),
             () => _dosChildProcesses.ExecChild(expectedReturnCs, expectedReturnIp, vectorNumber));
 
     /// <summary>Writes a carry result into the stacked FLAGS of a
