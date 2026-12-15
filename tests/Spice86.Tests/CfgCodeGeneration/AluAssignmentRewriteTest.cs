@@ -309,7 +309,7 @@ public sealed class AluAssignmentRewriteTest {
     private static SegmentedPointerNode MemoryOperand(DataType type) =>
         new(type, new ConstantNode(DataType.UINT16, 0), null, new ConstantNode(DataType.UINT16, MemoryOffset));
 
-    private static IEnumerable<(uint Left, uint Right)> Inputs(string operation, BitWidth width) {
+    internal static IEnumerable<(uint Left, uint Right)> Inputs(string operation, BitWidth width) {
         uint[] edges = width switch {
             BitWidth.BYTE_8 => EdgeValues8,
             BitWidth.WORD_16 => EdgeValues16,
