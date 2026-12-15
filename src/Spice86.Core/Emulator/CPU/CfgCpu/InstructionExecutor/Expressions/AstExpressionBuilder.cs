@@ -379,6 +379,10 @@ public class AstExpressionBuilder : IAstVisitor<Expression> {
     }
 
     public Expression VisitMethodCallValueNode(MethodCallValueNode node) {
+        if (node is AluFlagCallNode flag) {
+            return Expression.Call(typeof(AluFlags), flag.CallNode.MethodName, null,
+                flag.CallNode.Arguments.Select(argument => argument.Accept(this)).ToArray());
+        }
         if (_expandInlineCalls && node is StackCallValueNode stackCall) {
             return StackExpansionToExpression(StackExpansionBuilder.Expand(stackCall));
         }

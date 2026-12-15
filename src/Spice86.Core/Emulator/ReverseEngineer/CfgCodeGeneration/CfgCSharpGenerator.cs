@@ -581,6 +581,7 @@ internal sealed class CfgCSharpGenerator {
         writer.Line("using Spice86.Core.Emulator.ReverseEngineer;");
         writer.Line("using Spice86.Core.Emulator.VM;");
         if (frameTypes) {
+            writer.Line("using Spice86.Core.Emulator.CPU;");
             writer.Line("using Spice86.Core.Emulator.CPU.Registers;");
             writer.Line("using Spice86.Core.Emulator.Memory;");
         }
@@ -834,6 +835,7 @@ internal sealed class CfgCSharpGenerator {
     }
 
     private static void EmitGlobalsFileHeader(CSharpSourceWriter writer) {
+        writer.Line("using Spice86.Core.Emulator.CPU;");
         writer.Line("using Spice86.Core.Emulator.CPU.Registers;");
         writer.Line("using Spice86.Core.Emulator.Memory;");
         writer.Line("using Spice86.Core.Emulator.ReverseEngineer.DataStructure;");
@@ -1028,6 +1030,7 @@ internal sealed class CfgCSharpGenerator {
     }
 
     private static void EmitTableFileHeader(CSharpSourceWriter writer) {
+        writer.Line("using Spice86.Core.Emulator.CPU;");
         writer.Line("using Spice86.Core.Emulator.CPU.Registers;");
         writer.Line("using Spice86.Core.Emulator.Memory;");
         writer.Line("using Spice86.Core.Emulator.ReverseEngineer.DataStructure;");
