@@ -771,16 +771,92 @@ public class CSharpOverrideHelperTest {
 
         // Act
         helper.InterruptCall(0x1000, 0x0010, 0x2000, _ => {
-            helper.NearCall(0x2000, 0x0050, _ => () => {
-                machine.CpuState.CS = 0x1000;
-                machine.CpuState.IP = 0x0010;
+            helper.NearCall(0x2000, 0x0050, _ => {
+                helper.Stack.Pop16();
+                return helper.InterruptRet();
             });
-            return () => { };
+            throw new InvalidOperationException("The unwind must skip the inner continuation");
         });
 
         // Assert
         machine.CpuState.CS.Should().Be(0x1000);
         machine.CpuState.IP.Should().Be(0x0010);
+        machine.CpuState.SP.Should().Be(0x100);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OuterReturnWithFramesStillOnStackDoesNotResumeCaller(bool registered) {
+        using Spice86Creator creator = new(binName: "jump2");
+        using Spice86DependencyInjection res = creator.Create();
+        Machine machine = res.Machine;
+        machine.CpuState.SS = 0x3000;
+        machine.CpuState.SP = 0x100;
+        HardwareDispatchOverride helper = new(new Dictionary<SegmentedAddress, FunctionInformation>(),
+            machine, _loggerServiceMock, new(), observedTransfersOnly: true);
+        SegmentedAddress target = new(0x1000, 0x0010);
+        if (registered) {
+            res.FunctionCatalogue.FunctionInformations[target] = new(target, "outer", _ => helper.NearRet());
+        }
+        Action call = () => helper.NearCall(0x1000, 0x0010, _ => {
+            helper.NearCall(0x1000, 0x0050, _ => () => machine.CpuState.IP = 0x0010);
+            return helper.NearRet();
+        });
+        if (registered) {
+            call.Should().Throw<UnrecoverableException>().WithMessage("*Discovery did not observe*");
+        } else {
+            call.Should().Throw<CallStackUnwindException>();
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OuterReturnTakesPriorityOverInnerDetourOnlyAfterUnwind(bool restoreStack) {
+        using Spice86Creator creator = new(binName: "jump2");
+        using Spice86DependencyInjection res = creator.Create();
+        Machine machine = res.Machine;
+        machine.CpuState.SS = 0x3000;
+        machine.CpuState.SP = 0x100;
+        HardwareDispatchOverride helper = new(new Dictionary<SegmentedAddress, FunctionInformation>(),
+            machine, _loggerServiceMock, new(), observedTransfersOnly: true);
+        Func<int, Action> inner = _ => {
+            if (!restoreStack) {
+                return () => machine.CpuState.IP = 0x0010;
+            }
+            helper.Stack.Pop16();
+            return helper.NearRet();
+        };
+        bool detourRan = false;
+        helper.ArmDetour(new(0x1000, 0x0050), inner, new(new(0x1000, 0x0010), _ => {
+            detourRan = true;
+            return helper.NearRet();
+        }));
+        helper.NearCall(0x1000, 0x0010, _ => {
+            helper.NearCall(0x1000, 0x0050, inner);
+            return helper.NearRet();
+        });
+        detourRan.Should().Be(!restoreStack);
+        machine.CpuState.SP.Should().Be(0x100);
+    }
+
+    [Fact]
+    public void ExecRejectsUnwindWhileChildIsCurrent() {
+        using Spice86Creator creator = new(binName: "jump2", installInterruptVectors: true);
+        using Spice86DependencyInjection res = creator.Create();
+        Machine machine = res.Machine;
+        SegmentedAddress stub = new(0x2000, 0x0050);
+        machine.InterruptVectorTable[0x21] = stub;
+        Dictionary<SegmentedAddress, FunctionInformation> overrides = new();
+        CSharpOverrideHelper helper = CreateHelper(machine, overrides);
+        overrides[stub] = new(stub, "exec", _ => () => {
+            machine.Dos.DosSwappableDataArea.CurrentProgramSegmentPrefix++;
+            helper.InterruptRet().Invoke();
+            throw new CallStackUnwindException(machine.CpuState.IpSegmentedAddress, "Child still current");
+        });
+        Action call = () => helper.ExecChild(0x1000, 0x0010, 0x21);
+        call.Should().Throw<CallStackUnwindException>().WithMessage("*Child still current*");
     }
 
     [Fact]
@@ -1552,6 +1628,9 @@ class HardwareDispatchOverride : CSharpOverrideHelper {
     public int HandlerCalled { get; private set; }
 
     protected override bool ObservedTransfersOnly => _observedTransfersOnly;
+
+    public void ArmDetour(SegmentedAddress expectedReturn, Func<int, Action> callee, DetourBeforeReturn detour) =>
+        DefineDetoursBeforeReturn(expectedReturn, [callee], detour);
 
     public Func<int, Action> Dispatch(byte vectorNumber, SegmentedAddress target) =>
         HardwareInterruptFunction(vectorNumber, target);

@@ -1603,7 +1603,8 @@ public class CSharpOverrideHelper {
     /// termination resumed at an address discovery did not observe.</exception>
     public (ushort ax, bool carryFlag, ushort ds, ushort es) ExecChild(
         ushort expectedReturnCs, ushort expectedReturnIp, byte vectorNumber) =>
-        _dosChildProcesses.ExecChild(expectedReturnCs, expectedReturnIp, vectorNumber);
+        _generatedCalls.RunExec(new SegmentedAddress(expectedReturnCs, expectedReturnIp),
+            () => _dosChildProcesses.ExecChild(expectedReturnCs, expectedReturnIp, vectorNumber));
 
     /// <summary>Writes a carry result into the stacked FLAGS of a
     /// <see cref="ServiceCall"/> frame.</summary>
@@ -1750,8 +1751,9 @@ public class CSharpOverrideHelper {
 
     /// <summary>
     /// Arms the detours before return discovery observed for the call site expecting to return to
-    /// <paramref name="expectedReturn"/>, for every callee of that site. A landing on another registered
-    /// override fails as untested.
+    /// <paramref name="expectedReturn"/>, for every callee of that site. A landing accepted by an
+    /// enclosing in-flight call unwinds to that call; another unobserved registered override fails
+    /// as untested.
     /// </summary>
     protected void DefineDetoursBeforeReturn(SegmentedAddress expectedReturn, Func<int, Action>?[] callees, params DetourBeforeReturn[] detours) {
         _generatedCalls.DefineDetoursBeforeReturn(expectedReturn, callees, detours);
