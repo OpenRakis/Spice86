@@ -15,8 +15,6 @@ using Spice86.Core.Emulator.Memory;
 using Spice86.Shared.Emulator.Memory;
 using Spice86.Shared.Utils;
 
-using System.Linq;
-
 public class ExecutionContextManager : InstructionReplacer, IClearable {
     private readonly ILogger _loggerService;
     private readonly Spice86LoggerState _loggerState;
@@ -156,32 +154,6 @@ public class ExecutionContextManager : InstructionReplacer, IClearable {
             ExecutionContextEntryPoints.Add(node.Address, nodes);
         }
         nodes.Add(node);
-    }
-
-    /// <summary>
-    /// Seeds the given known-safe handler entry addresses for speculative exploration and registers
-    /// each decoded handler entry node as a CFG entry point. No-op per handler when speculative
-    /// exploration is disabled (no seeded node is produced).
-    /// </summary>
-    /// <param name="handlerAddresses">Entry addresses of emulator-installed interrupt handlers.</param>
-    /// <param name="switchableCalls">Switchable calls to link after seeding. Their pointers were
-    /// written before the call instructions entered the graph, so the link made at write time was a
-    /// no-op; this link must happen even when no interrupt ever fires. They are linked in list order: linking
-    /// one call's target can create the call site of a later one (exploring the int 74h target
-    /// mints the mouse driver's own call-site node, which the driver's link then needs).</param>
-    public void SeedKnownSafeHandlersAndRegisterEntryPoints(IReadOnlyList<SegmentedAddress> handlerAddresses,
-        IReadOnlyList<SwitchableCall> switchableCalls) {
-        _cfgNodeFeeder.SeedKnownSafeHandlers(handlerAddresses);
-        foreach (CfgInstruction entryNode in handlerAddresses
-            .Select(handlerAddress => _cfgNodeFeeder.NodeIndex.GetAtAddress(handlerAddress)
-                .FirstOrDefault(node => node.ContainingBlock is not null))
-            .OfType<CfgInstruction>()) {
-            RegisterEntryPoint(entryNode);
-        }
-        ICallTargetRegistry callTargetRegistry = _cfgNodeFeeder.InstructionsFeeder.CallTargetRegistry;
-        foreach (SwitchableCall call in switchableCalls) {
-            callTargetRegistry.RegisterCallTarget(call.CallSite, call.Target);
-        }
     }
 
     public override void ReplaceInstruction(CfgInstruction oldInstruction, CfgInstruction newInstruction) {

@@ -43,6 +43,7 @@ public class EmulationStateDataWriter : EmulationStateDataIoHandler {
     private readonly ISerializableBreakpointsSource _serializableBreakpointsSource;
     private readonly Configuration _configuration;
     private readonly CfgNodeIndex _nodeIndex;
+    private readonly DiscoveryQueue _discoveryQueue;
     private readonly RecordedRunFacts _recordedRunFacts;
     private readonly InputRecording _inputRecording;
     private readonly DumpProgressReporter _progress;
@@ -65,6 +66,7 @@ public class EmulationStateDataWriter : EmulationStateDataIoHandler {
     /// <param name="serializableBreakpointsSource">Source for breakpoints to serialize</param>
     /// <param name="configuration">The emulator configuration, used to derive the program checksum baked into the generated project.</param>
     /// <param name="nodeIndex">The persistent graph index whose poison set is serialized with the CFG reload dump.</param>
+    /// <param name="discoveryQueue">Completes pending discovery before any graph data is read.</param>
     /// <param name="recordedRunFacts">The recorded run facts serialized with the CFG reload dump.</param>
     /// <param name="inputRecording">The host input events recorded during a reproducible run.</param>
     /// <param name="progress">Reports dump phases and steps to the log and to UI subscribers.</param>
@@ -83,6 +85,7 @@ public class EmulationStateDataWriter : EmulationStateDataIoHandler {
         ISerializableBreakpointsSource serializableBreakpointsSource,
         Configuration configuration,
         CfgNodeIndex nodeIndex,
+        DiscoveryQueue discoveryQueue,
         RecordedRunFacts recordedRunFacts,
         InputRecording inputRecording,
         DumpProgressReporter progress,
@@ -100,6 +103,7 @@ public class EmulationStateDataWriter : EmulationStateDataIoHandler {
         _serializableBreakpointsSource = serializableBreakpointsSource;
         _configuration = configuration;
         _nodeIndex = nodeIndex;
+        _discoveryQueue = discoveryQueue;
         _recordedRunFacts = recordedRunFacts;
         _inputRecording = inputRecording;
         _progress = progress;
@@ -110,6 +114,7 @@ public class EmulationStateDataWriter : EmulationStateDataIoHandler {
     /// </summary>
     public void Write() {
         lock (_writeLock) {
+            _discoveryQueue.Drain();
             ExecutionAddresses executionAddresses = _executionAddressesExtractor.Extract();
             _progress.BeginDump(DataDirectory);
             IReadOnlyList<(string Name, SegmentedAddress Address)> dataSymbolLabels = [];

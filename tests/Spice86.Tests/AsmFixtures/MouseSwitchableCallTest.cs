@@ -51,20 +51,26 @@ public class MouseSwitchableCallTest {
     };
 
     [Fact]
-    public void Int74DriverCallReadsSwitchablePointerAndLinksToItsTarget() {
-        // No program run and no IRQ 12: CFG seeding and the explicit post-seed registration must
+    public void SelectingInt74CallPreservesItsTrustedContinuationAndDriverTarget() {
+        // No program run and no IRQ 12: the queued handler and pointer write must
         // discover the stub and wire the switchable call to the driver entry the pointer holds.
         using Spice86Creator creator = Settings().CreateEmulatedCreator(JitMode.InterpretedOnly);
         using Spice86DependencyInjection di = creator.Create();
         Machine machine = di.Machine;
 
         SegmentedAddress callSite = machine.InterruptVectorTable[0x74];
+        machine.CpuState.IpSegmentedAddress = callSite;
+        machine.CfgCpu.CfgNodeFeeder.NodeIndex.HasAddress(callSite).Should().BeFalse();
+        CfgInstruction call = Assert.IsAssignableFrom<CfgInstruction>(machine.CfgCpu.ToExecute());
+
         AssertIndirectFarCall(machine.Memory, callSite);
         machine.Memory.UInt8[callSite.Segment, callSite.Offset + Int74PointerOffset - 1]
             .Should().Be(0xCF, "the stub terminates with IRET right before the switchable pointer");
         SegmentedAddress driverEntry = Int74PointerTarget(machine);
 
-        CfgInstruction call = NodeAt(machine, callSite);
+        call.Should().BeSameAs(NodeAt(machine, callSite));
+        call.Successors.Should().Contain(node => node.Address == callSite + 5,
+            "trusted seeding must follow the call before ordinary decoding stops at it");
         call.IsCall.Should().BeTrue();
         call.Successors.Should().Contain(node => node.Address == driverEntry,
             "the pointer write at install must have linked the call to the driver entry");
@@ -77,6 +83,7 @@ public class MouseSwitchableCallTest {
         Machine machine = di.Machine;
 
         SegmentedAddress userCallSite = DriverUserCallSite(machine);
+        machine.CfgCpu.CfgNodeFeeder.DiscoveryQueue.Drain();
         AssertIndirectFarCall(machine.Memory, userCallSite);
         SegmentedAddress defaultHandler = FarPointerTarget(machine.Memory, userCallSite);
 
@@ -93,6 +100,7 @@ public class MouseSwitchableCallTest {
 
         SegmentedAddress userCallSite = DriverUserCallSite(machine);
         SegmentedAddress defaultHandler = FarPointerTarget(machine.Memory, userCallSite);
+        machine.CfgCpu.CfgNodeFeeder.DiscoveryQueue.Drain();
         CfgInstruction call = NodeAt(machine, userCallSite);
 
         // Register a user routine and let the driver callback switch the pointer, exactly like it
@@ -105,6 +113,7 @@ public class MouseSwitchableCallTest {
         machine.InputEventHub.ProcessAllPendingInputEvents();
 
         driver.BeforeUserHandlerExecution();
+        machine.CfgCpu.CfgNodeFeeder.DiscoveryQueue.Drain();
 
         FarPointerTarget(machine.Memory, userCallSite).Should().Be(routine,
             "the callback rewrote the far pointer, not the instruction");
@@ -221,6 +230,37 @@ public class MouseSwitchableCallTest {
     }
 
     [Fact]
+    public void DumpLinksCallsRegisteredBeforeTheirSourceWithoutAnotherCpuStep() {
+        using TempFile directory = new(nameof(DumpLinksCallsRegisteredBeforeTheirSourceWithoutAnotherCpuStep));
+        AsmRunSettings settings = Settings() with { RecordedDataDirectory = directory.Path };
+        SegmentedAddress driver = new(0x1234, 0x0020);
+        SegmentedAddress routine = new(0x1234, 0x0030);
+        SegmentedAddress irqCall;
+        using (AsmFixtureRun run = AsmFixtureRunner.RunSettings(settings, JitMode.InterpretedOnly)) {
+            Machine machine = run.Machine;
+            irqCall = machine.InterruptVectorTable[0x74];
+            // CALL AX; RETF. The indirect destination is known only from registration.
+            machine.Memory.UInt16[driver.Linear] = 0xD0FF;
+            machine.Memory.UInt8[driver.Linear + 2] = 0xCB;
+            machine.Memory.UInt8[routine.Linear] = 0xC3;
+            ICallTargetRegistry registry = machine.CfgCpu.CfgNodeFeeder.DiscoveryQueue;
+            registry.RegisterCallTarget(driver, routine);
+            registry.RegisterCallTarget(driver, routine);
+            registry.RegisterCallTarget(irqCall, driver);
+            machine.CfgCpu.CfgNodeFeeder.NodeIndex.HasAddress(driver).Should().BeFalse();
+
+            run.DependencyInjection.EmulatorStateSerializer.EmulationStateDataWriter.Write();
+            NodeAt(machine, driver).Successors.Should().ContainSingle(node => node.Address == routine);
+        }
+
+        AsmRunSettings reload = settings with { ReloadCfgGraph = true };
+        using Spice86Creator creator = reload.CreateEmulatedCreator(JitMode.InterpretedOnly);
+        using Spice86DependencyInjection di = creator.Create();
+        NodeAt(di.Machine, irqCall).Successors.Should().ContainSingle(node => node.Address == driver);
+        NodeAt(di.Machine, routine).Predecessors.Should().ContainSingle(node => node.Address == driver);
+    }
+
+    [Fact]
     public void CallTargetEdgesSurviveCfgReload() {
         using TempFile recordedDataDirectory = new(nameof(CallTargetEdgesSurviveCfgReload));
         AsmRunSettings settings = Settings(machine => {
@@ -271,8 +311,10 @@ public class MouseSwitchableCallTest {
         nopNode.IsCall.Should().BeFalse("the API is not gated on the source being a call");
         directCallNode.IsCall.Should().BeTrue();
 
-        machine.CfgCpu.CallTargetRegistry.RegisterCallTarget(nopSite, target);
-        machine.CfgCpu.CallTargetRegistry.RegisterCallTarget(directCallSite, target);
+        DiscoveryQueue queue = machine.CfgCpu.CfgNodeFeeder.DiscoveryQueue;
+        queue.RegisterCallTarget(nopSite, target);
+        queue.RegisterCallTarget(directCallSite, target);
+        queue.Drain();
 
         nopNode.Successors.Should().Contain(node => node.Address == target,
             "a non-call source accepts the reported edge");

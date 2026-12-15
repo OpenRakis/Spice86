@@ -307,6 +307,7 @@ public sealed class SpeculativeCfgTest {
 
         Machine machine = di.Machine;
         ExecutionContextManager contextManager = machine.CfgCpu.ExecutionContextManager;
+        machine.CfgCpu.CfgNodeFeeder.DiscoveryQueue.Drain();
 
         foreach (byte vectorNumber in hardwareInterruptVectors) {
             SegmentedAddress handlerAddress = machine.InterruptVectorTable[vectorNumber];
@@ -373,6 +374,7 @@ public sealed class SpeculativeCfgTest {
 
         Machine machine = di.Machine;
         ExecutionContextManager contextManager = machine.CfgCpu.ExecutionContextManager;
+        machine.CfgCpu.CfgNodeFeeder.DiscoveryQueue.Drain();
 
         foreach (byte vectorNumber in hardwareInterruptVectors) {
             SegmentedAddress handlerAddress = machine.InterruptVectorTable[vectorNumber];
