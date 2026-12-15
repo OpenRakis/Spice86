@@ -49,8 +49,8 @@ public sealed class GeneratedCodeChecksTest {
     [Fact]
     public void ContainsSupportFileOnlyStringFails() {
         Action check = () => GeneratedCodeChecks.Assert("add.spec", AddProgram(),
-            [new GeneratedCodeCheck(GeneratedCodeCheckKind.Contains, "DefineFunctionWithoutInterpreterFallback")]);
+            [new GeneratedCodeCheck(GeneratedCodeCheckKind.Contains, "ObservedTransfersOnly => true")]);
         check.Should().Throw<Exception>()
-            .WithMessage("*add.spec*Contains*DefineFunctionWithoutInterpreterFallback*");
+            .WithMessage("*add.spec*Contains*ObservedTransfersOnly => true*");
     }
 }

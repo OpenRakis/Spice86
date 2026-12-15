@@ -180,7 +180,7 @@ dotnet run --project src/Spice86 -- -e game.exe -o MyOverrideSupplier -u true --
 
 ## Common Pitfalls
 
-1. **Generated vs hand-written overrides**: Hand-written use `DefineFunction` (interpreter fallback). Generated code uses `DefineFunctionWithoutInterpreterFallback` — transfers must land on another override or expected return address, never fall back to interpreter.
+1. **Generated vs hand-written overrides**: Hand-written use `DefineFunction` (interpreter fallback). Generated code is strict because its helper sets `ObservedTransfersOnly => true`, which `DefineFunction` copies into each registration — transfers must land on another override or the expected return address, never the interpreter.
 
 2. **CodeOverridesActive = true**: When active, CFG and execution flow dumps are NOT representative of original asm. The CFG jumps between overrides.
 

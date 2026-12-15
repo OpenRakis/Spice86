@@ -131,9 +131,9 @@ internal sealed class InstructionLowerer : IAstVisitor<IVisitableAstNode> {
     public IVisitableAstNode VisitCallNearNode(CallNearNode node) {
         if (TryGetConstantWord(node.TargetIp) is not ushort targetOffset) {
             CallContinuation runtimeContinuation = Context.ResolveCallContinuation(node.Instruction);
-            CallLandingListNode? landings = Transfer.ObservedCallLandingsList(node.Instruction, runtimeContinuation);
+            DetourBeforeReturnListNode? detours = Transfer.ObservedDetoursBeforeReturnList(node.Instruction, runtimeContinuation);
             return BuildNearRuntimeDispatch(node.Instruction, node.TargetIp, "call",
-                edge => CallBranchBody(node.Instruction, runtimeContinuation, CallDistance.Near, node.CallBitWidth, edge, landings));
+                edge => CallBranchBody(node.Instruction, runtimeContinuation, CallDistance.Near, node.CallBitWidth, edge, detours));
         }
 
         SegmentedAddress targetAddress = new SegmentedAddress(node.Instruction.Address.Segment, targetOffset);
@@ -191,8 +191,8 @@ internal sealed class InstructionLowerer : IAstVisitor<IVisitableAstNode> {
                 new MethodGroupNode(Context.GetMethodName(handler.Partition),
                     Context.GetEntryLoadOffset(handler.Partition, handler.Entry.Node),
                     Context.GetEntries(handler.Partition).Count == 1)];
-            Transfer.RecordCallLandings(expectedReturn, null,
-                Transfer.LandingsList(handler.Partition, continuation));
+            Transfer.RecordDetoursBeforeReturn(expectedReturn, null,
+                Transfer.DetoursBeforeReturnList(handler.Partition, continuation));
             return Sequence(
                 new ProgramInterruptCallHelperNode(handlerArguments.ToArray(), handler.Effect, HardwareInterruptEffect),
                 Transfer.EmitPostCallContinuation(node.Instruction, continuation));
@@ -206,8 +206,8 @@ internal sealed class InstructionLowerer : IAstVisitor<IVisitableAstNode> {
             new OffsetLiteralNode(expectedReturn.Offset),
             vector,
             Transfer.RedirectedAddressList(continuation)];
-        Transfer.RecordCallLandings(expectedReturn, null,
-            Transfer.ObservedCallLandingsList(node.Instruction, continuation));
+        Transfer.RecordDetoursBeforeReturn(expectedReturn, null,
+            Transfer.ObservedDetoursBeforeReturnList(node.Instruction, continuation));
         return Sequence(
             Transfer.EmitCallWithRedirectedDispatch(node.Instruction, continuation,
                 new InterruptCallHelperNode(kind, service, null, callArguments.ToArray()),
@@ -492,7 +492,7 @@ internal sealed class InstructionLowerer : IAstVisitor<IVisitableAstNode> {
         if (!TryGetObservedDispatchEdges(instruction, "far call", out IReadOnlyList<ResolvedCfgEdge> edges, out IVisitableAstNode failure)) {
             return failure;
         }
-        CallLandingListNode? landings = Transfer.ObservedCallLandingsList(instruction, continuation);
+        DetourBeforeReturnListNode? detours = Transfer.ObservedDetoursBeforeReturnList(instruction, continuation);
         VariableDeclarationNode segmentDeclaration = new(DataType.UINT16, "targetSegment", segment);
         VariableDeclarationNode offsetDeclaration = new(DataType.UINT16, "targetOffset", offset);
         if (edges.Count == 1) {
@@ -502,9 +502,9 @@ internal sealed class InstructionLowerer : IAstVisitor<IVisitableAstNode> {
                     TransferEmitter.AddressEquals(segmentDeclaration.Reference, offsetDeclaration.Reference, only.Target.Address),
                     Sequence(Transfer.EmitCallWithRedirectedDispatch(instruction, continuation,
                         Transfer.CallHelper(distance, width, continuation.ExpectedReturnAddress,
-                            Transfer.FunctionReference(only), only.Target.Address.Segment, true, continuation, landings),
+                            Transfer.FunctionReference(only), only.Target.Address.Segment, true, continuation, detours),
                         Transfer.CallHelperReturnedElsewhere(distance, width, continuation.ExpectedReturnAddress,
-                            Transfer.FunctionReference(only), only.Target.Address.Segment, continuation, landings))),
+                            Transfer.FunctionReference(only), only.Target.Address.Segment, continuation, detours))),
                     Sequence(UntestedMessages.FarTarget("call", segmentDeclaration.Reference,
                         offsetDeclaration.Reference, instruction.Address))),
                 Transfer.EmitPostCallContinuation(instruction, continuation));
@@ -526,9 +526,9 @@ internal sealed class InstructionLowerer : IAstVisitor<IVisitableAstNode> {
             sections.Add(Section(key,
                 Sequence(Transfer.EmitCallWithRedirectedDispatch(instruction, continuation,
                     Transfer.CallHelper(distance, width, continuation.ExpectedReturnAddress,
-                        Transfer.FunctionReference(edge), edge.Target.Address.Segment, false, continuation, landings),
+                        Transfer.FunctionReference(edge), edge.Target.Address.Segment, false, continuation, detours),
                     Transfer.CallHelperReturnedElsewhere(distance, width, continuation.ExpectedReturnAddress,
-                        Transfer.FunctionReference(edge), edge.Target.Address.Segment, continuation, landings)))));
+                        Transfer.FunctionReference(edge), edge.Target.Address.Segment, continuation, detours)))));
         }
         SwitchNode dispatch = new(switchValue, sections,
             Sequence(UntestedMessages.FarTarget("call", segmentDeclaration.Reference, offsetDeclaration.Reference,
@@ -556,11 +556,11 @@ internal sealed class InstructionLowerer : IAstVisitor<IVisitableAstNode> {
     }
 
     private IVisitableAstNode CallBranchBody(CfgInstruction instruction, CallContinuation continuation,
-        CallDistance distance, BitWidth width, ResolvedCfgEdge edge, CallLandingListNode? landings) {
+        CallDistance distance, BitWidth width, ResolvedCfgEdge edge, DetourBeforeReturnListNode? detours) {
         return Sequence(
             Transfer.EmitCallWithRedirectedDispatch(instruction, continuation,
-                Transfer.CallHelper(distance, width, continuation.ExpectedReturnAddress, Transfer.FunctionReference(edge), null, false, continuation, landings),
-                Transfer.CallHelperReturnedElsewhere(distance, width, continuation.ExpectedReturnAddress, Transfer.FunctionReference(edge), null, continuation, landings)),
+                Transfer.CallHelper(distance, width, continuation.ExpectedReturnAddress, Transfer.FunctionReference(edge), null, false, continuation, detours),
+                Transfer.CallHelperReturnedElsewhere(distance, width, continuation.ExpectedReturnAddress, Transfer.FunctionReference(edge), null, continuation, detours)),
             Transfer.EmitPostCallContinuation(instruction, continuation));
     }
 

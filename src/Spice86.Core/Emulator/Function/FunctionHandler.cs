@@ -81,8 +81,8 @@ public class FunctionHandler {
     /// <param name="name">Name to give to the function.</param>
     public void Call(CallType callType, SegmentedAddress entryAddress, SegmentedAddress? expectedReturnAddress, CfgInstruction? call, string? name) {
         FunctionInformation currentFunction = _functionCatalogue.GetOrCreateFunctionInformation(entryAddress, name);
-        if (UseCodeOverride && currentFunction.FunctionOverride is { } functionOverride) {
-            OverrideUntilControlReturnsToInterpreter(currentFunction, functionOverride, expectedReturnAddress);
+        if (UseCodeOverride && currentFunction.FunctionOverride is not null) {
+            OverrideUntilControlReturnsToInterpreter(currentFunction, expectedReturnAddress);
             // No need to register the function call, no associated ret was executed.
             return;
         }
@@ -254,64 +254,59 @@ public class FunctionHandler {
     /// activation unconditionally: the interpreter continues at the CS:IP its action left, including the
     /// override's own address. A strict override, which generated code registers through
     /// <see cref="FunctionInformation.ForbidsInterpreterFallback"/>, owns the complete control flow of its
-    /// code, so <see cref="RunOverrideChain"/> keeps dispatching until control reaches another override or
-    /// the call's expected return address. A stopped machine ends the dispatch, and a non-matching unwind,
-    /// or an unwind with no expected return address, propagates.
+    /// code, so <see cref="RunOverrideChain"/> keeps dispatching until control reaches the call's expected
+    /// return address. A stopped machine ends the dispatch, and a non-matching unwind, or an unwind with no
+    /// expected return address, propagates.
     /// </summary>
     /// <param name="initialFunction">The override the call itself entered.</param>
-    /// <param name="initialOverride">The code of the override the call itself entered.</param>
     /// <param name="expectedReturnAddress">Return address of the call, or null when the call defines none.</param>
     /// <exception cref="CallStackUnwindException">A strict override transferred control to an address with
     /// no override that is not the call's expected return address, so continuing would fall back to the
     /// interpreter.</exception>
     private void OverrideUntilControlReturnsToInterpreter(FunctionInformation initialFunction,
-        Func<int, Action> initialOverride, SegmentedAddress? expectedReturnAddress) {
+        SegmentedAddress? expectedReturnAddress) {
         InterpreterChainCaller caller = new(expectedReturnAddress);
-        if (caller.RunOverride(initialFunction, initialOverride)) {
+        if (caller.TryRunAtAddress(initialFunction.Address, initialFunction) == OverrideChainStepResult.CallEnded) {
             return;
         }
         RunOverrideChain(caller, initialFunction);
     }
 
     /// <summary>
-    /// Runs the overrides that control transfers land on until control reaches the call's expected return
-    /// address. Landing on an address that has no override and is not the expected return throws, because
-    /// continuing would let the interpreter run code that the override chain owns.
+    /// Runs overrides and detours until the call ends or the machine stops.
     /// </summary>
     /// <param name="caller">The code waiting for the chain.</param>
     /// <param name="lastRunOverride">The override whose activation started the chain, or null when the
     /// caller's own C# code did.</param>
-    /// <exception cref="CallStackUnwindException">Control landed on an address with no override that is not
-    /// the expected return address.</exception>
+    /// <exception cref="CallStackUnwindException">The call cannot return or run code at the current address.</exception>
     internal void RunOverrideChain(IOverrideChainCaller caller, FunctionInformation? lastRunOverride) {
         while (true) {
             if (!_state.IsRunning) {
                 caller.OnMachineStopped();
                 return;
             }
-            SegmentedAddress landedAddress = _state.IpSegmentedAddress;
-            bool atExpectedReturn = caller.ExpectedReturnAddress is { } expectedReturn && landedAddress == expectedReturn;
-            if (atExpectedReturn && caller.ContinuesAtExpectedReturn) {
-                return;
-            }
-            if (caller.AcceptsRedirectedReturn(landedAddress, _state.StackPhysicalAddress)) {
-                return;
-            }
-            if (FindOverride(landedAddress) is { FunctionOverride: { } nextOverride } next) {
-                if (caller.RunOverride(next, nextOverride)) {
-                    return;
-                }
-                lastRunOverride = next;
-                continue;
-            }
+            SegmentedAddress currentAddress = _state.IpSegmentedAddress;
+            bool atExpectedReturn = caller.ExpectedReturnAddress is { } expectedReturn && currentAddress == expectedReturn;
             if (atExpectedReturn) {
                 return;
+            }
+            if (caller.AcceptsRedirectedReturn(currentAddress, _state.StackPhysicalAddress)) {
+                return;
+            }
+            FunctionInformation? registered = FindOverride(currentAddress);
+            OverrideChainStepResult result = caller.TryRunAtAddress(currentAddress, registered);
+            if (result == OverrideChainStepResult.CallEnded) {
+                return;
+            }
+            if (result == OverrideChainStepResult.Ran) {
+                lastRunOverride = registered ?? lastRunOverride;
+                continue;
             }
             string origin = lastRunOverride is null
                 ? $"The call expecting to return to {caller.ExpectedReturnAddress}"
                 : $"Override of {lastRunOverride}";
-            throw new CallStackUnwindException(landedAddress,
-                $"{origin} transferred control to {landedAddress} but there is no C# override at {landedAddress} " +
+            throw new CallStackUnwindException(currentAddress,
+                $"{origin} transferred control to {currentAddress} but there is no C# override at {currentAddress} " +
                 "and it is not the call's expected return address. Refusing to fall back to the interpreter.");
         }
     }
@@ -418,13 +413,17 @@ public class FunctionHandler {
         public SegmentedAddress? ExpectedReturnAddress => _expectedReturnAddress;
 
         /// <inheritdoc />
-        public bool ContinuesAtExpectedReturn => false;
+        public bool AcceptsRedirectedReturn(SegmentedAddress currentAddress, uint stackPhysicalAddress) => false;
 
         /// <inheritdoc />
-        public bool AcceptsRedirectedReturn(SegmentedAddress landedAddress, uint stackPhysicalAddress) => false;
+        public OverrideChainStepResult TryRunAtAddress(SegmentedAddress currentAddress, FunctionInformation? registeredOverride) {
+            if (registeredOverride is not { FunctionOverride: { } functionOverride }) {
+                return OverrideChainStepResult.NothingToRun;
+            }
+            return RunOverride(registeredOverride, functionOverride) ? OverrideChainStepResult.CallEnded : OverrideChainStepResult.Ran;
+        }
 
-        /// <inheritdoc />
-        public bool RunOverride(FunctionInformation function, Func<int, Action> functionOverride) {
+        private bool RunOverride(FunctionInformation function, Func<int, Action> functionOverride) {
             try {
                 Action? returnAction = functionOverride.Invoke(0);
                 returnAction?.Invoke();
