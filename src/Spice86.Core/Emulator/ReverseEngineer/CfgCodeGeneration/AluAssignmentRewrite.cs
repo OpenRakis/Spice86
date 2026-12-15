@@ -23,7 +23,7 @@ using System.Numerics;
 /// plain code: an assignment, an assignment through a type conversion, or the initializer of a declaration becomes
 /// plain arithmetic when at most one flag the call writes is live after it and that flag has a readable form; a
 /// shift by a count that is not a constant becomes the masked shift when no flag it may write is live after it; an
-/// unused call disappears when no flag it writes is live after it and its operands read no memory and call nothing.
+/// unused call can become a single flag assignment or disappear if no observable operand read is lost.
 /// The statements after the call keep their place and order; the flags live right after the call are computed
 /// backward through them.
 ///
@@ -31,7 +31,7 @@ using System.Numerics;
 /// (<see cref="IrPlainTemporaryPropagation.Simplify"/>, then <see cref="IrConstantFolder.Fold"/>): the operand and
 /// result declarations, the assignments of the live flags and the destination write (<c>dest = result</c>, after
 /// the flag assignments when none of them reads the result, before them when one does). The rewrite commits only
-/// when nothing of an expansion temp is left and the result is the destination write alone, one flag assignment
+/// when nothing of an expansion temp is left and the result is one flag write, the destination write alone, one flag assignment
 /// then the destination write, or - when the destination is a register of the result's type - the destination
 /// write then one flag assignment that reads only that register and constants.</para>
 /// </summary>
@@ -122,26 +122,31 @@ internal static class AluAssignmentRewrite {
         StatusFlags written = expansion.FlagAssignments.Aggregate(StatusFlags.None,
             (all, flag) => all | flag.Flag);
         StatusFlags liveWritten = written & liveAfterCall;
-        if (BitOperations.PopCount((uint)liveWritten) > MaxLiveFlags
-            || (liveWritten & ~ReadableFlags(call.Operation)) != StatusFlags.None) {
+        if (BitOperations.PopCount((uint)liveWritten) > MaxLiveFlags) {
             return null;
         }
-        List<BinaryOperationNode> flags = expansion.FlagAssignments
-            .Where(assignment => (assignment.Flag & liveAfterCall) != StatusFlags.None)
-            .Select(assignment => assignment.ToAssignment())
-            .ToList();
+        BinaryOperationNode? flag = null;
+        if (liveWritten != StatusFlags.None) {
+            AluFlagAssignment live = expansion.FlagAssignments.Single(assignment => assignment.Flag == liveWritten);
+            if (ReadableFlag(call, expansion, live, destinationWrite is not null) is not { } readable) {
+                return null;
+            }
+            flag = readable.ToAssignment();
+        }
         List<IVisitableAstNode> nodes = [.. expansion.Operands, expansion.Result];
         IVisitableAstNode? write = destinationWrite?.Invoke(expansion.Result.Reference);
-        if (write is not null && flags.Any(flag => ReadsVariable(flag.Right, expansion.Result.VariableName))) {
+        if (write is not null && flag is not null && ReadsVariable(flag.Right, expansion.Result.VariableName)) {
             if (write is not BinaryOperationNode {
                     BinaryOperation: BinaryOperation.ASSIGN, Left: RegisterNode destination }
                 || destination.DataType != expansion.Result.DataType) {
                 return null;
             }
             nodes.Add(write);
-            nodes.AddRange(flags);
+            nodes.Add(flag);
         } else {
-            nodes.AddRange(flags);
+            if (flag is not null) {
+                nodes.Add(flag);
+            }
             if (write is not null) {
                 nodes.Add(write);
             }
@@ -164,7 +169,9 @@ internal static class AluAssignmentRewrite {
             return false;
         }
         if (!hasDestination) {
-            return statements.Count == 0;
+            return statements.Count == 0 || statements is [
+                BinaryOperationNode { BinaryOperation: BinaryOperation.ASSIGN, Left: CpuFlagNode } flag]
+                && ReadsNoFlag(flag.Right);
         }
         return statements switch {
             [BinaryOperationNode { BinaryOperation: BinaryOperation.ASSIGN, Left: not CpuFlagNode }] => true,
@@ -192,7 +199,7 @@ internal static class AluAssignmentRewrite {
         VariableReferenceNode => false,
         RegisterNode register => register == destination,
         ConstantNode => true,
-        TypeConversionNode or UnaryOperationNode or BinaryOperationNode =>
+        TypeConversionNode or UnaryOperationNode or BinaryOperationNode or AluFlagCallNode =>
             IrAstChildren.ChildrenOf(node).OfType<ValueNode>().All(child => ReadsOnly(child, destination)),
         _ => false
     };
@@ -209,14 +216,39 @@ internal static class AluAssignmentRewrite {
         return [assignment with { Right = value }];
     }
 
-    private static StatusFlags ReadableFlags(AluOperation operation) => operation switch {
-        AluOperation.Add => StatusFlags.Zero | StatusFlags.Sign,
-        AluOperation.Sub => StatusFlags.Carry | StatusFlags.Zero | StatusFlags.Sign,
-        AluOperation.And or AluOperation.Or or AluOperation.Xor => StatusFlags.Carry | StatusFlags.Auxiliary
-            | StatusFlags.Zero | StatusFlags.Sign | StatusFlags.Overflow,
-        AluOperation.Inc or AluOperation.Dec => StatusFlags.Zero | StatusFlags.Sign | StatusFlags.Overflow,
-        AluOperation.Shl or AluOperation.Shr or AluOperation.Sar => StatusFlags.Carry | StatusFlags.Zero | StatusFlags.Sign,
-        AluOperation.Rol or AluOperation.Ror => StatusFlags.Carry,
-        _ => StatusFlags.None
-    };
+    // Select the spelling while the original operand and result temps are still available.
+    // The semantic expansion stays intact for analysis. Simplification checks the new reads.
+    private static AluFlagAssignment? ReadableFlag(AluCallValueNode call, AluExpansion expansion,
+        AluFlagAssignment live, bool hasDestination) {
+        int width = (int)call.Width;
+        StatusFlags flag = live.Flag;
+        switch (call.Operation) {
+            case AluOperation.Shl or AluOperation.Shr or AluOperation.Sar:
+                return hasDestination && flag is StatusFlags.Carry or StatusFlags.Zero or StatusFlags.Sign ? live : null;
+            case AluOperation.Rol or AluOperation.Ror:
+                return hasDestination && flag == StatusFlags.Carry ? live : null;
+            case AluOperation.Add or AluOperation.Sub or AluOperation.And or AluOperation.Or
+                or AluOperation.Xor or AluOperation.Inc or AluOperation.Dec:
+                break;
+            default:
+                return null;
+        }
+        if (flag == StatusFlags.Parity) {
+            return new(flag, new AluFlagCallNode($"Parity{width}", expansion.Result.Reference));
+        }
+        string? name = (call.Operation, flag) switch {
+            (AluOperation.Add, StatusFlags.Carry) => "AddCarry",
+            (AluOperation.Add, StatusFlags.Overflow) => "AddOverflow",
+            (AluOperation.Sub, StatusFlags.Overflow) => "SubOverflow",
+            (AluOperation.Add or AluOperation.Inc, StatusFlags.Auxiliary) => "AddAuxiliary",
+            (AluOperation.Sub or AluOperation.Dec, StatusFlags.Auxiliary) => "SubAuxiliary",
+            _ => null
+        };
+        if (name is null) {
+            return live;
+        }
+        IReadOnlyList<VariableDeclarationNode> operands = expansion.Operands;
+        ValueNode right = operands.Count == 1 ? new ConstantNode(call.DataType, 1) : operands[1].Reference;
+        return new(flag, new AluFlagCallNode($"{name}{width}", operands[0].Reference, right));
+    }
 }
