@@ -358,12 +358,12 @@ public class CfgGraphReloadTest {
     }
 
     [Fact]
-    public void HardwareInterruptDeliveriesSurviveDumpAndReload() {
+    public void HardwareInterruptDispatchTargetsSurviveDumpAndReload() {
         // externalint delivers hardware interrupts (the PIT raises IRQ0) during its run, so the
-        // exported dump must carry the (vector, handler) pairs; after reload the live set holds
-        // them again, and a subsequent export serializes the same list.
+        // exported dump must carry the (vector, handler) dispatch pairs; after reload the live
+        // set holds them again, and a subsequent export serializes the same list.
         const string binName = "externalint";
-        using TempFile recordedDataDirectory = new(nameof(HardwareInterruptDeliveriesSurviveDumpAndReload));
+        using TempFile recordedDataDirectory = new(nameof(HardwareInterruptDispatchTargetsSurviveDumpAndReload));
 
         CfgReloadDump original;
         using (Spice86Creator creator = CreateCreator(binName, recordedDataDirectory.Path, reloadCfgGraph: false))
@@ -373,31 +373,31 @@ public class CfgGraphReloadTest {
                 di.GeneratorInputsCollector.Capture(di.Machine.CfgCpu.ExecutionContextManager).ChangedMemory, new RecordedRunFacts());
         }
 
-        Assert.NotNull(original.HardwareInterruptDeliveries);
-        Assert.NotEmpty(original.HardwareInterruptDeliveries);
+        Assert.NotNull(original.HardwareInterruptDispatchTargets);
+        Assert.NotEmpty(original.HardwareInterruptDispatchTargets);
 
         using (Spice86Creator creator = CreateCreator(binName, recordedDataDirectory.Path, reloadCfgGraph: true))
         using (Spice86DependencyInjection di = creator.Create()) {
-            // The live manager holds the restored pairs before any new interrupt is delivered.
+            // The live manager holds the restored dispatch pairs before any new interrupt is delivered.
             ExecutionContextManager manager = di.Machine.CfgCpu.ExecutionContextManager;
-            string[] expected = original.HardwareInterruptDeliveries;
-            string[] restored = manager.HardwareInterruptDeliveries
-                .Select(delivery => $"{delivery.Vector:X2}={delivery.Target}")
+            string[] expected = original.HardwareInterruptDispatchTargets;
+            string[] restored = manager.HardwareInterruptDispatchTargets
+                .Select(dispatchTarget => $"{dispatchTarget.Vector:X2}={dispatchTarget.Target}")
                 .OrderBy(s => s, StringComparer.Ordinal)
                 .ToArray();
             Assert.Equal(expected, restored);
 
             CfgReloadDump reExported = new CfgReloadExporter().Export(manager, null,
                 di.GeneratorInputsCollector.Capture(manager).ChangedMemory, new RecordedRunFacts());
-            Assert.Equal(expected, reExported.HardwareInterruptDeliveries);
+            Assert.Equal(expected, reExported.HardwareInterruptDispatchTargets);
         }
     }
 
     [Fact]
-    public void OldDumpWithoutDeliveriesReloadsEmpty() {
-        // A dump written before the field existed deserializes it as null: reload must restore an
-        // empty delivery set instead of failing.
-        CfgReloadDump dump = CaptureDump("segpr") with { HardwareInterruptDeliveries = null };
+    public void DumpWithoutDispatchTargetsReloadsEmpty() {
+        // A dump whose empty dispatch target set was omitted deserializes the field as null:
+        // reload restores an empty set instead of failing.
+        CfgReloadDump dump = CaptureDump("segpr") with { HardwareInterruptDispatchTargets = null };
 
         ILogger loggerService = Substitute.For<ILogger>();
         using Spice86Creator creator = CreateCreator("segpr");
@@ -406,7 +406,7 @@ public class CfgGraphReloadTest {
         CfgGraphReloader reloader = new(di.Machine.CfgCpu, di.Machine.CpuState, compiler, di.CfgIdAllocator, new RecordedRunFacts());
         reloader.Reload(dump);
 
-        Assert.Empty(di.Machine.CfgCpu.ExecutionContextManager.HardwareInterruptDeliveries);
+        Assert.Empty(di.Machine.CfgCpu.ExecutionContextManager.HardwareInterruptDispatchTargets);
     }
 
     [Theory]

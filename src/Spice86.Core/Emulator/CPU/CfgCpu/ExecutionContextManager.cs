@@ -60,11 +60,9 @@ public class ExecutionContextManager : InstructionReplacer, IClearable {
     /// </summary>
     public Dictionary<SegmentedAddress, ISet<CfgInstruction>> ExecutionContextEntryPoints { get; } = new();
 
-    /// <summary>The distinct (vector, handler) pairs of the hardware interrupts delivered during the run, in the
-    /// interpreter and in generated code, filled from <see cref="HardwareInterruptGate.InterruptDelivered" /> and saved
-    /// with the CFG dump: a program can re-hook a vector, so a vector's delivery targets are not recoverable from the
-    /// final IVT alone.</summary>
-    public HashSet<(byte Vector, SegmentedAddress Target)> HardwareInterruptDeliveries { get; } = new();
+    /// <summary>Hardware interrupt targets recorded from deliveries and discovered IVT installations.
+    /// To observe actual deliveries, use <see cref="HardwareInterruptGate.InterruptDelivered" />.</summary>
+    public HashSet<(byte Vector, SegmentedAddress Target)> HardwareInterruptDispatchTargets { get; } = new();
 
     public ExecutionContext CurrentExecutionContext { get; private set; }
 
@@ -197,7 +195,7 @@ public class ExecutionContextManager : InstructionReplacer, IClearable {
         _executionContextReturns.Clear();
         _functionCatalogue.Clear();
         ExecutionContextEntryPoints.Clear();
-        HardwareInterruptDeliveries.Clear();
+        HardwareInterruptDispatchTargets.Clear();
         CurrentDepth = 0;
         CurrentExecutionContext = NewExecutionContext(SegmentedAddress.ZERO);
         ExecutingNode = null;

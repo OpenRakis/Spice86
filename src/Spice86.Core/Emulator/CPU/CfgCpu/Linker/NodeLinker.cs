@@ -367,7 +367,7 @@ public class NodeLinker : InstructionReplacer {
     /// or splits its existing block when the new edge targets an interior node.
     /// No-op when <paramref name="next"/> is already the entry of its block.
     /// </summary>
-    private void AssignBlockForNext(ICfgNode next) {
+    internal void AssignBlockForNext(ICfgNode next) {
         if (next.ContainingBlock is null) {
             OpenBlock(next);
             return;

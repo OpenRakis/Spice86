@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 
 using Spice86.Core.Emulator.CPU;
+using Spice86.Core.Emulator.CPU.InterruptDelivery;
 using Spice86.Core.Emulator.Devices.Input.Mouse;
 using Spice86.Core.Emulator.Devices.Sound;
 using Spice86.Core.Emulator.Devices.Sound.Blaster;
@@ -822,6 +823,67 @@ internal static class AsmFixtureCatalog {
         }
         return SpeculativeFixture("speculative_branch", SpeculativeMemory(0x01, 0xDD, 0xAA), arm)
             .WithEngineAssertions(AsmScenarioEngineAssertions.SpeculativeBranchObserved);
+    }
+
+    /// <summary>Settings of the interrupt-install scenarios: BIOS image handlers at D000, the
+    /// unobserved arm marked by variant and its PIT-selecting byte, and every hardware interrupt
+    /// delivery recorded into <paramref name="deliveries"/> as it happens.</summary>
+    private static AsmRunSettings InterruptInstallSettings(string binName, SpeculativeArm arm, List<HardwareInterruptDelivery> deliveries) => new() {
+        BinName = binName, MaxCycles = 0x400000, InstallInterruptVectors = true, AsmHandlersSegment = 0xD000,
+        VariantName = arm == SpeculativeArm.Unobserved ? "unobserved" : "",
+        ConfigureMachine = machine => {
+            machine.CfgCpu.InterruptGate.InterruptDelivered += deliveries.Add;
+            if (arm == SpeculativeArm.Unobserved) {
+                machine.Memory.UInt8[0, 0x9000] = 0x01;
+            }
+        }
+    };
+
+    /// <summary>Runs speculative_set_vector: the program installs an IRQ0 handler with
+    /// int 21h AH=25h and an int 9h handler at a RAM iret, then never programs the PIT on the
+    /// observed arm; on the unobserved arm the PIT fires and the IRQ0 handler writes its
+    /// markers through the dynamically registered entry point.</summary>
+    public static AsmFixture SpeculativeSetVector(SpeculativeArm arm) {
+        List<HardwareInterruptDelivery> deliveries = [];
+        AsmRunSettings settings = InterruptInstallSettings("speculative_set_vector", arm, deliveries);
+        byte[] region = ResultRegion(0x4A, (0x40, 2, 0x0000));
+        if (arm == SpeculativeArm.Unobserved) {
+            region = ResultRegion(0x4A, (0x40, 2, 0x5AA5), (0x42, 1, 0x77));
+        }
+        return ResultRegionFixture(settings, region)
+            .WithEngineAssertions((_, machine) => AsmScenarioEngineAssertions.SpeculativeSetVectorRoots(machine, deliveries));
+    }
+
+    /// <summary>Runs speculative_set_vector with speculation disabled: no install is discovered.</summary>
+    public static AsmFixture SpeculativeSetVectorWithoutSpeculation() {
+        AsmFixture fixture = SpeculativeSetVector(SpeculativeArm.Observed);
+        AsmRunSettings settings = fixture.Settings with { EnableSpeculativeCfgExploration = false };
+        return new AsmFixture(settings, fixture.ExpectedMemory, fixture.AssertResult)
+            .WithEngineAssertions(AsmScenarioEngineAssertions.SpeculativeSetVectorNoSpec);
+    }
+
+    /// <summary>Runs speculative_ivt_write: the program installs two IRQ0 handlers straight into
+    /// the IVT (the second store writes the same segment value), half-writes vector 9, then
+    /// installs IRQ0 twice more in a loop, but never programs the PIT on the observed arm; on the
+    /// unobserved arm the PIT fires and the loop's second handler writes its markers through the
+    /// dynamically registered entry point.</summary>
+    public static AsmFixture SpeculativeIvtWrite(SpeculativeArm arm) {
+        List<HardwareInterruptDelivery> deliveries = [];
+        AsmRunSettings settings = InterruptInstallSettings("speculative_ivt_write", arm, deliveries);
+        byte[] region = ResultRegion(0x4A, (0x40, 2, 0x0000));
+        if (arm == SpeculativeArm.Unobserved) {
+            region = ResultRegion(0x4A, (0x40, 2, 0x5AA5), (0x42, 1, 0x77), (0x44, 2, 0x0B17));
+        }
+        return ResultRegionFixture(settings, region)
+            .WithEngineAssertions((_, machine) => AsmScenarioEngineAssertions.SpeculativeIvtWriteRoots(machine, deliveries));
+    }
+
+    /// <summary>Runs speculative_ivt_write with speculation disabled: no install is discovered.</summary>
+    public static AsmFixture SpeculativeIvtWriteWithoutSpeculation() {
+        AsmFixture fixture = SpeculativeIvtWrite(SpeculativeArm.Observed);
+        AsmRunSettings settings = fixture.Settings with { EnableSpeculativeCfgExploration = false };
+        return new AsmFixture(settings, fixture.ExpectedMemory, fixture.AssertResult)
+            .WithEngineAssertions(AsmScenarioEngineAssertions.SpeculativeIvtWriteNoSpec);
     }
 
     /// <summary>Runs speculative arms at the same offset in two segments and checks both results.</summary>

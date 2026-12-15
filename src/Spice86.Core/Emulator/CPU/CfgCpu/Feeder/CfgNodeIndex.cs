@@ -5,6 +5,8 @@ using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 using Spice86.Shared.Emulator.Memory;
 using Spice86.Shared.Utils;
 
+using System.Collections.Immutable;
+
 /// <summary>
 /// Persistent graph index grouping nodes by address, spanning all nodes (observed and speculative).
 /// Unlike the hot memory caches <see cref="CurrentInstructions"/> / <see cref="PreviousInstructions"/>,
@@ -97,6 +99,42 @@ public class CfgNodeIndex : InstructionReplacer {
             speculativeMatch ??= node;
         }
         return speculativeMatch;
+    }
+
+    /// <summary>
+    /// Returns the node at <paramref name="address"/> whose signature bytes still match memory,
+    /// or <c>null</c> when none does. Every non-null byte of the node's live
+    /// <see cref="Signature.SignatureValue"/> must equal the byte <paramref name="readCodeByte"/>
+    /// reads at that position; nullified (reduced) positions are wildcards. A diverging stale
+    /// variant never matches, so no parse is needed to reuse a node whose bytes are unchanged.
+    /// An observed node is preferred over a speculative one when both match.
+    /// </summary>
+    internal CfgInstruction? GetAtAddressMatchingBytes(SegmentedAddress address, Func<ushort, uint, byte> readCodeByte) {
+        if (!_index.TryGetValue(address, out List<CfgInstruction>? atAddress)) {
+            return null;
+        }
+        CfgInstruction? speculativeMatch = null;
+        foreach (CfgInstruction node in atAddress) {
+            if (!MatchesMemory(node, readCodeByte)) {
+                continue;
+            }
+            if (!node.IsSpeculative) {
+                return node;
+            }
+            speculativeMatch ??= node;
+        }
+        return speculativeMatch;
+    }
+
+    private static bool MatchesMemory(CfgInstruction node, Func<ushort, uint, byte> readCodeByte) {
+        ImmutableList<byte?> signatureBytes = node.Signature.SignatureValue;
+        for (int i = 0; i < signatureBytes.Count; i++) {
+            if (signatureBytes[i] is { } expected
+                && readCodeByte(node.Address.Segment, (ushort)(node.Address.Offset + i)) != expected) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /// <summary>

@@ -1,9 +1,9 @@
 ; compile it with fasm
 ; An IRQ0 handler is installed in the IVT but the timer never fires before the program halts
-; (no PIT setup), so discovery never sees the handler bytes. The generated code must keep the
-; conservative check effect: the BX constant held across the loop must not fold past the loop-head
-; event check (the check may deliver a handler that clobbers BX). The oracle still sees 42h in the
-; result region either way; the difference is golden-only. DS = SS = 2000h.
+; (no PIT setup), so no observed delivery exists; the handler is still discovered speculatively
+; from the IVT write. Because the discovered handler writes only DX, the generated code can fold
+; the BX constant held across the loop past the loop-head event check. The oracle still sees 42h
+; in the result region either way; the difference is golden-only. DS = SS = 2000h.
 use16
 start:
     mov ax, 2000h

@@ -47,7 +47,7 @@ internal sealed class GeneratorInputsCollector {
     public GeneratorInputs Capture(ExecutionContextManager executionContextManager) => new(
         HardwareInterruptSetup.Capture(_installedInterruptHandlers, _interruptVectorTable,
             _callbackHandler, _recordedRunFacts,
-            executionContextManager.HardwareInterruptDeliveries),
+            executionContextManager.HardwareInterruptDispatchTargets),
         ProgramImages.Create(_programEntryPointSegment, _loadedImageRegistry.Images),
         _changedMemoryMap.Snapshot(),
         _memory.ReadRam(),

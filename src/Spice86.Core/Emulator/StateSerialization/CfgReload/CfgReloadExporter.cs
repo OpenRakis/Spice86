@@ -70,9 +70,9 @@ internal sealed class CfgReloadExporter {
                 .ToArray()
             : null;
 
-        string[]? hardwareInterruptDeliveries = contextManager.HardwareInterruptDeliveries is { Count: > 0 } deliveries
-            ? deliveries
-                .Select(delivery => $"{delivery.Vector:X2}={delivery.Target}")
+        string[]? hardwareInterruptDispatchTargets = contextManager.HardwareInterruptDispatchTargets is { Count: > 0 } dispatchTargets
+            ? dispatchTargets
+                .Select(dispatchTarget => $"{dispatchTarget.Vector:X2}={dispatchTarget.Target}")
                 .OrderBy(s => s, StringComparer.Ordinal)
                 .ToArray()
             : null;
@@ -95,7 +95,7 @@ internal sealed class CfgReloadExporter {
                 .ToArray(),
             Blocks = blockInfos.OrderBy(b => b.Id).ToArray(),
             PoisonedAddresses = poisonedAddresses,
-            HardwareInterruptDeliveries = hardwareInterruptDeliveries,
+            HardwareInterruptDispatchTargets = hardwareInterruptDispatchTargets,
             TerminateResumeTargets = terminateResumeTargets,
             ProgramSetCurrentPsp = recordedRunFacts.ProgramSetCurrentPsp,
             MouseUserSubroutineRegistered = recordedRunFacts.MouseUserSubroutineRegistered,

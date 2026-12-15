@@ -234,7 +234,7 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
     }
 
     private void RecordHardwareInterruptDelivery(HardwareInterruptDelivery delivery) =>
-        _executionContextManager.HardwareInterruptDeliveries.Add((delivery.Request.VectorNumber, delivery.Handler));
+        _executionContextManager.HardwareInterruptDispatchTargets.Add((delivery.Request.VectorNumber, delivery.Handler));
 
     /// <summary>
     /// Delivers the pending PIC interrupt when interrupts are enabled and not shadowed. A delivered interrupt ends HLT.

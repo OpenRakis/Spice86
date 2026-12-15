@@ -3,6 +3,7 @@ namespace Spice86.Tests.AsmFixtures;
 using FluentAssertions;
 
 using Spice86.Core.Emulator.CPU;
+using Spice86.Core.Emulator.CPU.InterruptDelivery;
 using Spice86.Core.Emulator.CPU.CfgCpu.ControlFlowGraph;
 using Spice86.Core.Emulator.CPU.CfgCpu.Feeder;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
@@ -802,6 +803,66 @@ internal static class AsmScenarioEngineAssertions {
         CfgCpuGraph graph = GraphOf(machine);
         AssertNoDeadBlocks(graph, "speculative_branch");
         AssertNoBlockAt(graph, "speculative_branch", new SegmentedAddress(0xF000, 0x0013));
+    }
+
+    /// <summary>speculative_set_vector: the IRQ0 handler installed through int 21h AH=25h and the
+    /// RAM iret installed on int 9h are generation roots, discovered from the watched IVT cells
+    /// alone: no hardware interrupt was delivered on the discovery arm.</summary>
+    public static void SpeculativeSetVectorRoots(Machine machine, IReadOnlyList<HardwareInterruptDelivery> deliveries) {
+        CfgCpuGraph graph = GraphOf(machine);
+        ushort irq0Handler = machine.Memory.UInt16[0, 0x9004];
+        AssertEntryPointAt(graph, "speculative_set_vector", new SegmentedAddress(0xF000, irq0Handler));
+        AssertEntryPointAt(graph, "speculative_set_vector", new SegmentedAddress(0x3000, 0x0100));
+        deliveries.Should().NotContain(delivery => delivery.Request.VectorNumber == 0x09,
+            "speculative_set_vector: no IRQ1 is ever delivered, the RAM iret root is discovery-only");
+    }
+
+    /// <summary>speculative_set_vector without speculation: no install is discovered.</summary>
+    public static void SpeculativeSetVectorNoSpec(AsmRunScope scope, Machine machine) {
+        CfgCpuGraph graph = GraphOf(machine);
+        AssertNoDeadBlocks(graph, "speculative_set_vector");
+        ushort irq0Handler = machine.Memory.UInt16[0, 0x9004];
+        AssertNoBlockAt(graph, "speculative_set_vector", new SegmentedAddress(0xF000, irq0Handler));
+        AssertNoBlockAt(graph, "speculative_set_vector", new SegmentedAddress(0x3000, 0x0100));
+    }
+
+    /// <summary>speculative_ivt_write: every fully installed direct handler is a generation root,
+    /// including the overwritten first installs; the half-written offset-only target is never
+    /// decoded. No hardware interrupt was delivered on the discovery arm.</summary>
+    public static void SpeculativeIvtWriteRoots(Machine machine, IReadOnlyList<HardwareInterruptDelivery> deliveries) {
+        CfgCpuGraph graph = GraphOf(machine);
+        ushort handlerA = machine.Memory.UInt16[0, 0x9004];
+        ushort handlerB = machine.Memory.UInt16[0, 0x9006];
+        ushort negHandler = machine.Memory.UInt16[0, 0x9008];
+        ushort int9Legit = machine.Memory.UInt16[0, 0x900A];
+        ushort s4HandlerA = machine.Memory.UInt16[0, 0x900C];
+        ushort s4HandlerB = machine.Memory.UInt16[0, 0x900E];
+        foreach (ushort offset in new[] { handlerA, handlerB, int9Legit, s4HandlerA, s4HandlerB }) {
+            AssertEntryPointAt(graph, "speculative_ivt_write", new SegmentedAddress(0xF000, offset));
+        }
+        machine.CfgCpu.CfgNodeFeeder.NodeIndex.HasAddress(new SegmentedAddress(0xF000, negHandler))
+            .Should().BeFalse(
+                "speculative_ivt_write: the offset-only rewrite never completes the far cell, so its target is never decoded");
+        AssertNoBlockAt(graph, "speculative_ivt_write", new SegmentedAddress(0xF000, negHandler));
+        if (machine.Memory.UInt8[0, 0x9000] == 0) {
+            foreach (ushort offset in new[] { handlerA, handlerB, int9Legit, s4HandlerA, s4HandlerB }) {
+                deliveries.Should()
+                    .NotContain(delivery => delivery.Handler.Equals(new SegmentedAddress(0xF000, offset)),
+                        "speculative_ivt_write: the discovery arm selects no PIT, so no delivery ever reaches a guest handler");
+            }
+        } else {
+            deliveries.Should()
+                .Contain(delivery => delivery.Handler.Equals(new SegmentedAddress(0xF000, s4HandlerB)),
+                    "speculative_ivt_write: on the unobserved arm the PIT delivery reaches the last installed handler");
+        }
+    }
+
+    /// <summary>speculative_ivt_write without speculation: no install is discovered.</summary>
+    public static void SpeculativeIvtWriteNoSpec(AsmRunScope scope, Machine machine) {
+        CfgCpuGraph graph = GraphOf(machine);
+        AssertNoDeadBlocks(graph, "speculative_ivt_write");
+        ushort handlerB = machine.Memory.UInt16[0, 0x9006];
+        AssertNoBlockAt(graph, "speculative_ivt_write", new SegmentedAddress(0xF000, handlerB));
     }
 
     /// <summary>speculative_run_same_offset observed arm: dead blocks at the same offset in two segments.</summary>

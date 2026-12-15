@@ -133,8 +133,8 @@ public sealed class HardwareInterruptGateReplayIntegrationTests {
 
         // The only interrupt taken is the replayed one, at the loop head
         deliveries.Deliveries.Should().Equal((TimerIrq, TimerVector, LoopHead));
-        run.Machine.CfgCpu.ExecutionContextManager.HardwareInterruptDeliveries
-            .Select(pair => pair.Vector).Should().Equal(TimerVector);
+        run.Machine.CfgCpu.ExecutionContextManager.HardwareInterruptDispatchTargets
+            .Select(pair => pair.Vector).Should().Contain(TimerVector);
         hold.Should().NotBeNull();
         hold?.HeldDeliveries.Should().BeEmpty();
 
