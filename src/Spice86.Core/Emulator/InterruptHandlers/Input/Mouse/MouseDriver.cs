@@ -424,7 +424,8 @@ public class MouseDriver : IMouseDriver {
     /// </summary>
     /// <remarks>
     ///     When the cursor visibility differs from the one before the call, the GUI is told to show or hide the
-    ///     cursor. The flag the GUI keeps about whether a user routine was ever registered is left as it is.
+    ///     cursor. Reversed range endpoints are exchanged to keep the range ordered, and a non-zero restored
+    ///     callback is recorded as a registered user subroutine.
     /// </remarks>
     /// <param name="state">State captured by <see cref="CaptureState" />.</param>
     public void RestoreState(MouseDriverState state) {
@@ -432,12 +433,12 @@ public class MouseDriver : IMouseDriver {
         RestoreCounters(_buttonsPressCounts, state.ButtonPresses);
         RestoreCounters(_buttonsReleaseCounts, state.ButtonReleases);
         _mouseCursorHidden = state.CursorHiddenCounter;
-        _userCallback = state.UserCallback;
+        RegisterCallback(state.UserCallback);
         _screenHeight = state.ScreenHeight;
-        CurrentMinX = state.MinX;
-        CurrentMaxX = state.MaxX;
-        CurrentMinY = state.MinY;
-        CurrentMaxY = state.MaxY;
+        CurrentMinX = Math.Min(state.MinX, state.MaxX);
+        CurrentMaxX = Math.Max(state.MinX, state.MaxX);
+        CurrentMinY = Math.Min(state.MinY, state.MaxY);
+        CurrentMaxY = Math.Max(state.MinY, state.MaxY);
         _userHandlerIsBeingCalled = state.IsUserRoutineRunning;
         _savedRegisters = state.SavedRegisters;
         _passCalledUserRoutine.Clear();
