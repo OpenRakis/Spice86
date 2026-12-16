@@ -209,9 +209,9 @@ public sealed class Configuration : CommandSettings {
     /// The memory segment where the program will be loaded. The DOS PSP (Program Segment Prefix) and MCB (Memory Control Block) will be created before it.
     /// </summary>
     [CommandOption("-p|--ProgramEntryPointSegment <PROGRAMENTRYPOINTSEGMENT>")]
-    [DefaultValue("0x170")]
-    public string? ProgramEntryPointSegmentString { get => null; set => ProgramEntryPointSegment = CommandLineParser.ParseHexDecBinUInt16(value ?? throw new ArgumentNullException(nameof(value))); }
-    public ushort ProgramEntryPointSegment;
+    [DefaultValue((ushort)0x170)]
+    [TypeConverter(typeof(HexDecBinUInt16Converter))]
+    public ushort ProgramEntryPointSegment { get; set; }
 
     /// <summary>
     /// The memory address where the ASM handlers for interrupts and so on are to be written. Default is F000 which is the bios segment. Not all games will be happy with this changed to something else.
