@@ -112,21 +112,9 @@ internal static class AsmFixtureCatalog {
     /// <summary>Selects the unobserved arm of a speculative fixture, selector byte 0000:0500 = 1.</summary>
     public static readonly Action<Machine> SelectUnobservedArm = machine => machine.Memory.UInt8[0, 0x0500] = 0x01;
 
-    /// <summary>Checks the recorded dump at linear address zero, except for the relocated
-    /// results of div and rotate at 0x20000.</summary>
+    /// <summary>Runs the bin and checks RAM from linear 0 against its recorded memory dump.</summary>
     public static AsmFixture Dump(string binName) {
-        byte[] expectedMemory = ReadMemoryDump(binName);
-        AsmRunSettings settings = new() { BinName = binName };
-        if (binName == "rotate") {
-            return ResultFixture(settings, result => AssertResultRegion(result, binName, expectedMemory));
-        }
-        if (binName == "div") {
-            // Only the divide-error vector remains at address zero.
-            byte[] vector = expectedMemory[..4];
-            Array.Clear(expectedMemory, 0, vector.Length);
-            return new AsmFixture(settings, vector, result => AssertResultRegion(result, binName, expectedMemory));
-        }
-        return MemoryFixture(settings, expectedMemory);
+        return MemoryFixture(new AsmRunSettings { BinName = binName }, ReadMemoryDump(binName));
     }
 
     /// <summary>Runs bitwise: the recorded dump patched with the four dosbox values.</summary>

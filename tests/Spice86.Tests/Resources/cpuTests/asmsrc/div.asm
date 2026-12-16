@@ -381,7 +381,7 @@ iret
 
 rb 65520-$
 ; The handler uses both DS and SS to access the saved frame.
-mov ax,2000h
+mov ax,0050h
 mov ss,ax
 mov sp,208
 jmp start

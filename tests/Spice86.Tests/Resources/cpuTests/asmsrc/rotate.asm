@@ -2,7 +2,7 @@ use16
 start:
 
 ; Keep operands, results and pushed flags outside the IVT.
-mov ax,2000h
+mov ax,0050h
 mov ds,ax
 mov ss,ax
 mov sp,160
