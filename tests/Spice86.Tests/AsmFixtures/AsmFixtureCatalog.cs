@@ -12,6 +12,7 @@ using Spice86.Core.Emulator.Devices.Input.Mouse;
 using Spice86.Core.Emulator.Devices.Sound;
 using Spice86.Core.Emulator.Devices.Sound.Blaster;
 using Spice86.Core.Emulator.InterruptHandlers.VGA;
+using Spice86.Core.Emulator.Memory;
 using Spice86.Core.Emulator.VM;
 using Spice86.Core.Emulator.VM.Breakpoint;
 using Spice86.Core.Emulator.VM.Input.Recording;
@@ -112,50 +113,30 @@ internal static class AsmFixtureCatalog {
     /// <summary>Selects the unobserved arm of a speculative fixture, selector byte 0000:0500 = 1.</summary>
     public static readonly Action<Machine> SelectUnobservedArm = machine => machine.Memory.UInt8[0, 0x0500] = 0x01;
 
-    /// <summary>Runs the bin and checks RAM from linear 0 against its recorded memory dump.</summary>
-    public static AsmFixture Dump(string binName) {
-        return MemoryFixture(new AsmRunSettings { BinName = binName }, ReadMemoryDump(binName));
+    /// <summary>Runs a scratch-memory fixture and checks its interrupt vectors, result region and unchanged BIOS data area.</summary>
+    internal static AsmFixture ScratchFixture(string binName, MemoryExpectations expected, bool expectDivideVector = false) {
+        const uint biosStart = MemoryMap.InterruptVectorLength;
+        uint biosLength = expected.Address - biosStart;
+        MemoryExpectations vectors = new(MemoryMap.InterruptVectorLength);
+        if (expectDivideVector) {
+            vectors.Pointer(0, new SegmentedAddress(0xF000, 0x1000), "INT 0 divide error handler");
+        }
+        byte[] bios = [];
+        AsmRunSettings settings = new() {
+            BinName = binName,
+            ConfigureMachine = machine => bios = machine.Memory.ReadRam(biosLength, biosStart)
+        };
+        return ResultFixture(settings, result => {
+            expected.AssertMemory(binName, result.Memory);
+            vectors.AssertMemory(binName, result.Memory);
+            MemoryExpectations.AssertBytes(binName, biosStart, bios, result.Memory.ReadRam(biosLength, biosStart), "unchanged BIOS data area");
+        });
     }
 
-    /// <summary>Runs bitwise: the recorded dump patched with the four dosbox values.</summary>
-    public static AsmFixture Bitwise() {
-        byte[] expectedMemory = ReadMemoryDump("bitwise");
-        // dosbox values
-        expectedMemory[0x9F] = 0x12;
-        expectedMemory[0x9D] = 0x12;
-        expectedMemory[0x9B] = 0x12;
-        expectedMemory[0x99] = 0x12;
-        return MemoryFixture(new AsmRunSettings { BinName = "bitwise" }, expectedMemory);
-    }
-
-    /// <summary>Runs control: the recorded dump patched with the dosbox value at 0x1.</summary>
-    public static AsmFixture Control() {
-        byte[] expectedMemory = ReadMemoryDump("control");
-        // dosbox value
-        expectedMemory[0x1] = 0x78;
-        return MemoryFixture(new AsmRunSettings { BinName = "control" }, expectedMemory);
-    }
-
-    /// <summary>Runs mul: the recorded dump patched with the 15 dosbox values.</summary>
-    public static AsmFixture Mul() {
-        byte[] expectedMemory = ReadMemoryDump("mul");
-        // dosbox values
-        expectedMemory[0xA2] = 0x86;
-        expectedMemory[0x9E] = 0x46;
-        expectedMemory[0x9C] = 0x87;
-        expectedMemory[0x9A] = 0x83;
-        expectedMemory[0x98] = 0x82;
-        expectedMemory[0x96] = 0x86;
-        expectedMemory[0x92] = 0x46;
-        expectedMemory[0x73] = 0x2;
-        expectedMemory[0xAA] = 0x42;
-        expectedMemory[0xAE] = 0x2;
-        expectedMemory[0xB0] = 0x3;
-        expectedMemory[0xB2] = 0x2;
-        expectedMemory[0xB4] = 0x3;
-        expectedMemory[0xB6] = 0x42;
-        expectedMemory[0xBA] = 0x2;
-        return MemoryFixture(new AsmRunSettings { BinName = "mul" }, expectedMemory);
+    /// <summary>Runs a CPU fixture whose memory image is described by typed expectations.</summary>
+    internal static AsmFixture CpuFixture(string binName, MemoryExpectations expected) {
+        return ResultFixture(new AsmRunSettings { BinName = binName },
+            result => expected.AssertMemory(binName, result.Memory));
     }
 
     /// <summary>Runs div2: the quotient, remainder and divisor words the program stored.</summary>
@@ -1056,11 +1037,11 @@ internal static class AsmFixtureCatalog {
                 });
             case "partition_far_call_chain":
                 return ResultFixture(new AsmRunSettings { BinName = binName, MaxCycles = 2000 }, result => {
-                    AssertResultRegion(result, binName, ResultRegion(0x20,
+                    ResultRegion(0x20,
                         (0x00, 2, 0xF001), (0x02, 2, 0x3000),
                         (0x04, 2, 0xF000), (0x06, 2, 0x3000),
                         (0x08, 2, 0xF010), (0x0A, 2, 0x2000),
-                        (0x0C, 2, 0xF000), (0x0E, 2, 0x1000)));
+                        (0x0C, 2, 0xF000), (0x0E, 2, 0x1000)).AssertMemory(binName, result.Memory);
                     result.Memory.UInt16[0x2000, 0x60A].Should().Be(0x1111, $"{binName}: each of the four original far call targets adds its own digit");
                     result.Memory.UInt16[0x2000, 0x608].Should().Be(0x0000, $"{binName}: the loop runs the eight table entries");
                 });
@@ -1483,19 +1464,19 @@ internal static class AsmFixtureCatalog {
                         machine.CpuState.Flags.CpuModel = CpuModel.INTEL_80286
                 }, WideOperationsRegion());
             case "dataflow_legality_traps":
+                // The VGA plane read replaces the high byte of each shift carry result.
                 return ResultRegionFixture(new AsmRunSettings { BinName = binName }, ResultRegion(0x96,
                     (0x00, 2, 0x0001), (0x02, 2, 0x00EF), (0x04, 2, 0x0004), (0x08, 1, 0x01),
-                    (0x0A, 1, 0x97), (0x0C, 2, 0x0001), (0x0E, 2, 0x0002), (0x10, 2, 0x0001),
+                    (0x0A, 1, 0x97), (0x0C, 1, 0x01), (0x0D, 1, 0x11), (0x0E, 2, 0x0002), (0x10, 2, 0x0001),
                     (0x12, 2, 0xBEEF), (0x14, 2, 0x0000), (0x16, 1, 0x11), (0x18, 2, 0x0012),
                     (0x06, 2, 0x0041), (0x1A, 2, 0xBBBB), (0x1E, 2, 0x00A1), (0x22, 2, 0x0000),
                     (0x26, 2, 0x3344), (0x28, 2, 0x0042), (0x2A, 2, 0x0E6F), (0x2C, 2, 0x00A5),
                     (0x2E, 2, 0x1234), (0x38, 2, 0x1234), (0x3A, 2, 0x0007),
                     (0x3C, 4, 0x12340009), (0x30, 4, 0xAABB0077),
                     (0x09, 1, 0x55), (0x0B, 1, 0x66), (0x17, 1, 0x77), (0x1C, 1, 0xAA),
-                    (0x0D, 1, 0x11),
                     (0x20, 2, 0x0000), (0x24, 2, 0x0000),
                     (0x40, 2, 0x0002), (0x42, 2, 0x01CD), (0x44, 2, 0x0008), (0x48, 1, 0x00),
-                    (0x4A, 1, 0x02), (0x4C, 2, 0x0001), (0x4E, 2, 0x0000), (0x50, 2, 0x0001),
+                    (0x4A, 1, 0x02), (0x4C, 1, 0x01), (0x4D, 1, 0x11), (0x4E, 2, 0x0000), (0x50, 2, 0x0001),
                     (0x52, 2, 0xBEEF), (0x54, 2, 0x0001), (0x56, 1, 0x99), (0x58, 2, 0x0012),
                     (0x46, 2, 0x0055), (0x5A, 2, 0xBBBB), (0x5E, 2, 0x00C3), (0x62, 2, 0x0001),
                     (0x66, 2, 0x3344), (0x68, 2, 0x0042), (0x6A, 2, 0x0E6F), (0x6C, 2, 0x00A5),
@@ -1503,7 +1484,6 @@ internal static class AsmFixtureCatalog {
                     (0x74, 2, 0x0000), (0x76, 2, 0x0076),
                     (0x7C, 4, 0x12340009), (0x70, 4, 0xAABB0077),
                     (0x49, 1, 0x55), (0x4B, 1, 0x66), (0x57, 1, 0x77), (0x5C, 1, 0xAA),
-                    (0x4D, 1, 0x11),
                     (0x60, 2, 0x0000), (0x64, 2, 0x0000),
                     (0x80, 2, 0x1234), (0x82, 2, 0x7856), (0x84, 2, 0x009E),
                     (0x86, 2, 0x0107), (0x88, 2, 0x0407), (0x8A, 2, 0x0000),
@@ -1546,12 +1526,13 @@ internal static class AsmFixtureCatalog {
                     (0x47, 1, 0x03), (0x48, 1, 0x0D), (0x49, 1, 0x5C),
                     (0x4A, 1, 0x01), (0x4B, 2, 0x1234)));
             case "data_strings":
+                // Reading blob[1] replaces AH of the saved INT 21h result.
                 return ResultRegionFixture(new AsmRunSettings {
                         BinName = Path.GetFullPath("Resources/cpuTests/data_strings.com"),
                         InstallInterruptVectors = true
                     }, ResultRegion(0x4A,
                     (0x40, 2, 0x0900), (0x42, 2, 0x0004), (0x44, 1, 0x00), (0x45, 2, 0x0002),
-                    (0x47, 1, 0x01), (0x48, 2, 0x0901), (0x49, 1, 0x02)));
+                    (0x47, 1, 0x01), (0x48, 1, 0x01), (0x49, 1, 0x02)));
             case "data_segments":
                 return ResultRegionFixture(new AsmRunSettings { BinName = binName }, ResultRegion(0x4B,
                     (0x40, 2, 0xF100), (0x42, 2, 0xF200), (0x44, 1, 0x00), (0x45, 1, 0x42),
@@ -1869,13 +1850,11 @@ internal static class AsmFixtureCatalog {
         return MemoryFixture(settings, expectedMemory);
     }
 
-    /// <summary>Runs jump1 with speculative exploration off: the recorded memory dump of jump1.</summary>
-    public static AsmFixture Jump1WithoutSpeculation() {
-        AsmFixture fixture = Dump("jump1");
-        AsmRunSettings settings = fixture.Settings with { EnableSpeculativeCfgExploration = false };
-        return new AsmFixture(settings, fixture.ExpectedMemory, fixture.AssertResult)
+    /// <summary>Runs jump1 with speculative exploration off and checks its typed memory expectations.</summary>
+    public static AsmFixture Jump1WithoutSpeculation() =>
+        CpuFixture("jump1", CpuResults.Jump1())
+            .WithSettings(settings => settings with { EnableSpeculativeCfgExploration = false })
             .WithEngineAssertions(AsmScenarioEngineAssertions.Jump1NoSpec);
-    }
 
     /// <summary>Runs the observed arm of speculative_branch with speculative exploration off: 01 DD AA.</summary>
     public static AsmFixture SpeculativeBranchWithoutSpeculation() {
@@ -1980,34 +1959,21 @@ internal static class AsmFixtureCatalog {
         return new AsmFixture(settings, [], assertResult);
     }
 
-    private const uint ResultRegionAddress = 0x20000;
-
     /// <summary>
-    /// A fixture whose oracle compares the result region at physical 0x20000 with <paramref name="expectedRegion"/>,
-    /// listing every differing byte, and checks that the stack at 2000:1000 is balanced at the end.
+    /// A fixture whose oracle compares the result region with <paramref name="expectedRegion"/>,
+    /// and checks that the stack at 2000:1000 is balanced at the end.
     /// </summary>
-    private static AsmFixture ResultRegionFixture(AsmRunSettings settings, byte[] expectedRegion) {
+    private static AsmFixture ResultRegionFixture(AsmRunSettings settings, MemoryExpectations expectedRegion) {
         return ResultFixture(settings, result => {
-            AssertResultRegion(result, settings.BinName, expectedRegion);
+            expectedRegion.AssertMemory(settings.BinName, result.Memory);
             result.Memory.UInt16[0x2000, 0x602].Should().Be(0x2000, $"{settings.BinName}: start sets SS to 0x2000");
             result.Memory.UInt16[0x2000, 0x600].Should().Be(0x1000, $"{settings.BinName}: the stack is balanced at the end");
         });
     }
 
-    /// <summary>Asserts that the result region at physical 0x20000 equals <paramref name="expectedRegion"/>,
-    /// listing every differing byte.</summary>
-    private static void AssertResultRegion(AsmFixtureResult result, string binName, byte[] expectedRegion) {
-        byte[] actual = result.Memory.ReadRam((uint)expectedRegion.Length, ResultRegionAddress);
-        List<string> differences = Enumerable.Range(0, expectedRegion.Length)
-            .Where(i => actual[i] != expectedRegion[i])
-            .Select(i => $"[{i:X3}] expected 0x{expectedRegion[i]:X2} actual 0x{actual[i]:X2}")
-            .ToList();
-        differences.Should().BeEmpty($"{binName}: every byte of the result region at 0x{ResultRegionAddress:X5} is the expected one");
-    }
-
     /// <summary>The four-pass result region of dataflow_compiler_idioms: pass p reads the input
     /// pair (x, 5678h) and writes the same section outputs at offset 0x40 * p.</summary>
-    private static byte[] CompilerIdiomsRegion() {
+    private static MemoryExpectations CompilerIdiomsRegion() {
         uint[] inputs = [0x0000, 0xFFFF, 0x8001, 0x1234];
         List<(int Offset, int Size, uint Value)> values = [];
         foreach ((int pass, uint x) in inputs.Select((x, i) => (i, x))) {
@@ -2037,7 +2003,7 @@ internal static class AsmFixtureCatalog {
 
     /// <summary>The eight-pass result region of dataflow_arithmetic_idioms: pass p reads input word
     /// x at index p and writes the section outputs at offset 0x80 * p.</summary>
-    private static byte[] ArithmeticIdiomsRegion() {
+    private static MemoryExpectations ArithmeticIdiomsRegion() {
         uint[] inputs = [0x0000, 0x0001, 0xFFFF, 0x8000, 0x7FFF, 0x8001, 0x1234, 0xFFF9];
         List<(int Offset, int Size, uint Value)> values = [];
         foreach ((int pass, uint x) in inputs.Select((x, i) => (i, x))) {
@@ -2073,7 +2039,7 @@ internal static class AsmFixtureCatalog {
     /// <summary>The four-pass result region of dataflow_joined_memory: pass p reads the input pair
     /// (x, y) at index p and writes the section outputs at offset 0x80 * p; the absolute stores at
     /// 44h..4Bh are rewritten every pass with the same bytes.</summary>
-    private static byte[] JoinedMemoryRegion() {
+    private static MemoryExpectations JoinedMemoryRegion() {
         (uint X, uint Y)[] inputs = [(0x0000, 0x0000), (0xFFFF, 0x0001), (0x1234, 0x5678),
             (0x8000, 0xFFFF)];
         List<(int Offset, int Size, uint Value)> values = [
@@ -2085,8 +2051,9 @@ internal static class AsmFixtureCatalog {
             uint carryB = 0xA55A + x > 0xFFFF ? 1u : 0u;
             uint low1 = (0xCDEF + x) & 0xFFFF;
             uint high1 = (0x89AB + y + carry1) & 0xFFFF;
+            // J3 wraps its second word to DS:0000, replacing the first pass's low word.
             values.AddRange([
-                (at + 0x00, 2, low1), (at + 0x02, 2, high1),
+                (at + 0x00, 2, pass == 0 ? 0x4444u : low1), (at + 0x02, 2, high1),
                 (at + 0x04, 2, (0x4567 + x) & 0xFFFF), (at + 0x06, 2, (0x0123 + y + carry2) & 0xFFFF),
                 (at + 0x08, 2, 0xCDEF), (at + 0x0A, 2, 0x89AB),
                 (at + 0x0C, 2, low1), (at + 0x0E, 2, high1),
@@ -2095,16 +2062,15 @@ internal static class AsmFixtureCatalog {
                 (at + 0x18, 2, (0xA55A + x) & 0xFFFF), (at + 0x1A, 2, (0xCAFE + y + carryB) & 0xFFFF),
                 (at + 0x1C, 2, 0xCDEF), (at + 0x1E, 2, 0x89AB), (at + 0x22, 2, 0x1234)]);
         }
-        // J1 stores the loaded dword at the bounded index (di = bx & 0Fh = 0 -> 60h); J2's and
-        // J3's second word stores each wrap to offset 0, J3's 4444h landing last.
-        values.AddRange([(0x60, 2, 0xCDEF), (0x62, 2, 0x89AB), (0x00, 2, 0x4444)]);
+        // J1 stores the loaded dword at the bounded index (di = bx & 0Fh = 0 -> 60h).
+        values.AddRange([(0x60, 2, 0xCDEF), (0x62, 2, 0x89AB)]);
         return ResultRegion(0x200, [.. values]);
     }
 
     /// <summary>The seven-pass result region of dataflow_wide_conditions: pass p reads the input
     /// pair (x, y) at index p and the z byte at zvals[p] and writes the section bytes and words at
     /// offset 0x40 * p.</summary>
-    private static byte[] WideConditionsRegion() {
+    private static MemoryExpectations WideConditionsRegion() {
         (uint X, uint Y)[] inputs = [(0, 0), (1, 0), (0, 1), (0xFFFFFFFF, 0),
             (0x80000000, 0x7FFFFFFF), (0x00010000, 0x0000FFFF), (0x12345678, 0x12345678)];
         byte[] zs = [0x60, 0x61, 0x7A, 0x7B, 0xFF, 0x00, 0x70];
@@ -2146,7 +2112,7 @@ internal static class AsmFixtureCatalog {
     /// <summary>The four-pass result region of dataflow_wide_operations: pass p reads the input
     /// pair (x, y) at index p and writes the section outputs at offset 0x80 * p. The int 64h
     /// observer writes the pair's halves at 30h/32h.</summary>
-    private static byte[] WideOperationsRegion() {
+    private static MemoryExpectations WideOperationsRegion() {
         (uint X, uint Y)[] inputs = [(0, 1), (0xFFFF, 0x10001), (0x80000000, 0xFFFFFFFF),
             (0x12345678, 0xABCDEF01)];
         List<(int Offset, int Size, uint Value)> values = [];
@@ -2184,18 +2150,25 @@ internal static class AsmFixtureCatalog {
     /// An expected result region of <paramref name="length"/> bytes: zero, except for the little-endian values given
     /// as (offset, size in bytes, value).
     /// </summary>
-    private static byte[] ResultRegion(int length, params (int Offset, int Size, uint Value)[] values) {
-        byte[] region = new byte[length];
+    private static MemoryExpectations ResultRegion(int length, params (int Offset, int Size, uint Value)[] values) {
+        MemoryExpectations region = new(length, segment: 0x2000);
         foreach ((int offset, int size, uint value) in values) {
-            for (int i = 0; i < size; i++) {
-                region[offset + i] = (byte)(value >> (8 * i));
+            const string operation = "result region";
+            switch (size) {
+                case 1:
+                    region.Byte(offset, (byte)value, operation);
+                    break;
+                case 2:
+                    region.Word(offset, (ushort)value, operation);
+                    break;
+                case 4:
+                    region.Dword(offset, value, operation);
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(values), size, "Unsupported result width");
             }
         }
         return region;
-    }
-
-    private static byte[] ReadMemoryDump(string binName) {
-        return File.ReadAllBytes($"Resources/cpuTests/res/MemoryDumps/{binName}.bin");
     }
 
     private static AsmFixture SpeculativeFixture(string binName, byte[] expectedMemory, SpeculativeArm arm) {
@@ -2264,7 +2237,7 @@ internal static class AsmFixtureCatalog {
         return ResultRegionFixture(settings, JoinedMemoryRegion());
     }
 
-    private static byte[] DoublePrecisionRegion() {
+    private static MemoryExpectations DoublePrecisionRegion() {
         return ResultRegion(0x100,
             (0x00, 2, 0x0000), (0x02, 2, 0x0001), (0x04, 2, 0xFFFE), (0x06, 2, 0x0000), (0x08, 2, 0x0001),
             (0x0A, 2, 0xFFFF), (0x0C, 2, 0xFFFE), (0x0E, 2, 0x0001), (0x10, 2, 0x7FFF), (0x12, 2, 0x0000),
@@ -2292,18 +2265,15 @@ internal static class AsmFixtureCatalog {
             (0xF0, 2, 0x1233), (0xF2, 2, 0x5679), (0xF4, 2, 0x00FE), (0xF6, 2, 0x0101));
     }
 
-    private static byte[] DataJumpTablesRegion(bool j2TablePatched) {
-        byte[] region = ResultRegion(0x7E,
+    private static MemoryExpectations DataJumpTablesRegion(bool j2TablePatched) {
+        MemoryExpectations region = ResultRegion(0x7E,
             (0x40, 2, 0x1111), (0x42, 2, 0x2222), (0x44, 2, 0x3333), (0x46, 2, 0x4444),
             (0x48, 2, 0x9999), (0x4A, 2, 0xAAAA), (0x4C, 2, 0xBBBB), (0x4E, 2, 0x0001),
             (0x50, 2, 0x0002), (0x52, 2, 0xF0F0), (0x54, 2, 0xF1F1),
             (0x56, 2, 0x0001), (0x58, 2, 0x0001), (0x5A, 2, 0x0001), (0x5C, 2, 0x0001),
             (0x62, 2, 0x0001), (0x64, 2, 0x0001), (0x66, 2, 0x0001), (0x6A, 2, 0x1111),
             (0x74, 2, 0x1155), (0x78, 2, 0x0001), (0x7A, 2, 0x0001), (0x7C, 2, 0x0001));
-        region[0x60] = 0x01;
-        if (!j2TablePatched) {
-            region[0x60] = 0x02;
-        }
+        region.Byte(0x60, j2TablePatched ? (byte)1 : (byte)2, "second jump table target");
         return region;
     }
 
