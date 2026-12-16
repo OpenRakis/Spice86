@@ -172,8 +172,79 @@ public sealed class AluAssignmentRewriteTest {
         0x000000FF, 0x00000100, 0x00007FFF, 0x00008000, 0x0000FFFF, 0x00010000, 0x7FFFFFFE, 0x7FFFFFFF,
         0x80000000, 0x80000001, 0xFFFFFFFE, 0xFFFFFFFF];
     private static readonly StatusFlags[] LiveSets = [StatusFlags.None, StatusFlags.Zero,
+        StatusFlags.Carry, StatusFlags.Parity, StatusFlags.Overflow, StatusFlags.Sign,
         StatusFlags.Carry | StatusFlags.Zero, StatusFlags.Parity | StatusFlags.Sign | StatusFlags.Overflow,
         StatusFlags.Auxiliary, StatusFlags.All];
+
+    [Fact]
+    public void AddWithOnlyCarryLive_IsRewrittenWithTheNamedCarry() {
+        RegisterNode ax = new(DataType.UINT16, (int)RegisterIndex.AxIndex);
+        RegisterNode bx = new(DataType.UINT16, (int)RegisterIndex.BxIndex);
+        AluCallValueNode add = new(ax.DataType, AluOperation.Add, ax.DataType.BitWidth, ax, bx);
+
+        IReadOnlyList<IVisitableAstNode>? nodes = AluAssignmentRewrite.TryRewriteStatement(
+            StatementOf(true, ax.DataType, add), CfgTestHelpers.CreateInstruction(new SegmentedAddress(0x1000, 0)),
+            StatusFlags.Carry);
+
+        nodes.Should().SatisfyRespectively(first => {
+            BinaryOperationNode flag = first.Should().BeOfType<BinaryOperationNode>().Subject;
+            flag.Left.Should().Be(new CpuFlagNode((ushort)StatusFlags.Carry));
+            MethodCallNode call = flag.Right.Should().BeOfType<AluFlagCallNode>().Subject.CallNode;
+            call.MethodName.Should().Be(nameof(AluFlags.AddCarry16));
+            call.Arguments.Should().Equal(ax, bx);
+        }, second => second.Should().BeOfType<BinaryOperationNode>().Subject.Left.Should().Be(ax));
+    }
+
+    [Fact]
+    public void CmpWithOnlyZeroLive_IsRewrittenToTheFlagAssignment() {
+        RegisterNode ax = new(DataType.UINT16, (int)RegisterIndex.AxIndex);
+        RegisterNode bx = new(DataType.UINT16, (int)RegisterIndex.BxIndex);
+        AluCallValueNode cmp = new(ax.DataType, AluOperation.Sub, ax.DataType.BitWidth, ax, bx);
+
+        IReadOnlyList<IVisitableAstNode>? nodes = AluAssignmentRewrite.TryRewriteStatement(cmp,
+            CfgTestHelpers.CreateInstruction(new SegmentedAddress(0x1000, 0)), StatusFlags.Zero);
+
+        BinaryOperationNode flag = nodes.Should().ContainSingle().Which.Should().BeOfType<BinaryOperationNode>().Subject;
+        flag.Left.Should().Be(new CpuFlagNode((ushort)StatusFlags.Zero));
+        flag.Right.Should().Be(new BinaryOperationNode(DataType.BOOL, ax, BinaryOperation.EQUAL, bx));
+    }
+
+    [Fact]
+    public void XorWithOnlyParityLive_ReadsTheNewLowByte() {
+        TestInstructionHelper helper = new();
+        // xor al,ah / jp +2
+        CfgInstruction xor = Parse(helper, 0, 0x30, 0xE0);
+        CfgInstruction jp = Parse(helper, 2, 0x7A, 0x02);
+        CfgInstruction fallthrough = Parse(helper, 4, 0x90);
+        CfgInstruction taken = Parse(helper, 6, 0x90);
+        Chain(xor, jp);
+        CfgBlock block = Block(1, xor, jp);
+        Branch(jp, fallthrough, taken);
+
+        IrMethod method = LoweredAlu(block, Block(2, fallthrough), Block(3, taken));
+
+        RegisterNode al = new(DataType.UINT8, (int)RegisterIndex.AxIndex);
+        BinaryOperationNode[] writes = Nodes(method).OfType<BinaryOperationNode>()
+            .Where(node => node.BinaryOperation == BinaryOperation.ASSIGN).ToArray();
+        writes.Should().SatisfyRespectively(write => write.Left.Should().Be(al), flag => {
+            flag.Left.Should().Be(new CpuFlagNode((ushort)StatusFlags.Parity));
+            AluFlagCallNode parity = flag.Right.Should().BeOfType<AluFlagCallNode>().Subject;
+            parity.CallNode.MethodName.Should().Be(nameof(AluFlags.Parity8));
+            parity.CallNode.Arguments.Should().Equal(al);
+        });
+    }
+
+    [Fact]
+    public void CarryAndSumCannotBothReadAMemoryOperand() {
+        RegisterNode ax = new(DataType.UINT16, (int)RegisterIndex.AxIndex);
+        AluCallValueNode add = new(ax.DataType, AluOperation.Add, ax.DataType.BitWidth, ax, MemoryOperand(ax.DataType));
+
+        IReadOnlyList<IVisitableAstNode>? nodes = AluAssignmentRewrite.TryRewriteStatement(
+            StatementOf(true, ax.DataType, add), CfgTestHelpers.CreateInstruction(new SegmentedAddress(0x1000, 0)),
+            StatusFlags.Carry);
+
+        nodes.Should().BeNull();
+    }
 
     public static TheoryData<string, BitWidth> RewrittenOperations() {
         TheoryData<string, BitWidth> data = new();
@@ -309,7 +380,7 @@ public sealed class AluAssignmentRewriteTest {
     private static SegmentedPointerNode MemoryOperand(DataType type) =>
         new(type, new ConstantNode(DataType.UINT16, 0), null, new ConstantNode(DataType.UINT16, MemoryOffset));
 
-    private static IEnumerable<(uint Left, uint Right)> Inputs(string operation, BitWidth width) {
+    internal static IEnumerable<(uint Left, uint Right)> Inputs(string operation, BitWidth width) {
         uint[] edges = width switch {
             BitWidth.BYTE_8 => EdgeValues8,
             BitWidth.WORD_16 => EdgeValues16,

@@ -481,6 +481,7 @@ internal sealed class CSharpExpressionPrinter : ICodeGenerationAstVisitor<CSharp
         nameof(Alu8) => typeof(Alu8),
         nameof(Alu16) => typeof(Alu16),
         nameof(Alu32) => typeof(Alu32),
+        nameof(AluFlags) => typeof(AluFlags),
         nameof(Stack) => typeof(Stack),
         _ => DeviceOperationRegistry.ReceiverType(propertyPath)
     };

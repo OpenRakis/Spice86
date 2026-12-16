@@ -177,7 +177,7 @@ internal sealed class IrEffectsVisitor : ICodeGenerationAstVisitor<IrEffects> {
             StackExpansionBuilder.Expand(stack)),
         PortReadCallNode => ReadWriteIo,
         DeviceOperationValueNode => ReadWriteIo,
-        BitScanCallNode => IrEffects.None,
+        BitScanCallNode or AluFlagCallNode => IrEffects.None,
         ProcedureCallReturnedElsewhereHelperNode call => call.Summary ?? IrEffects.Unknown,
         SignatureMatchesHelperNode => ReadMemory,
         FpuControlWordNode => ReadFpuControlWord,

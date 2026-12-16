@@ -21,8 +21,8 @@ public class Alu8 : Alu<byte, sbyte, ushort, short> {
         int carry = useCarry && _state.CarryFlag ? 1 : 0;
         byte res = (byte)(value1 + value2 + carry);
         UpdateFlags(res);
-        uint carryBits = CarryBitsAdd(value1, value2, res);
-        uint overflowBits = OverflowBitsAdd(value1, value2, res);
+        uint carryBits = AluFlags.CarryBitsAdd(value1, value2, res);
+        uint overflowBits = AluFlags.OverflowBitsAdd(value1, value2, res);
         _state.CarryFlag = (carryBits >> 7 & 1) == 1;
         _state.AuxiliaryFlag = (carryBits >> 3 & 1) == 1;
         _state.OverflowFlag = (overflowBits >> 7 & 1) == 1;
@@ -261,8 +261,8 @@ public class Alu8 : Alu<byte, sbyte, ushort, short> {
         int carry = useCarry && _state.CarryFlag ? 1 : 0;
         byte res = (byte)(value1 - value2 - carry);
         UpdateFlags(res);
-        uint borrowBits = BorrowBitsSub(value1, value2, res);
-        uint overflowBits = OverflowBitsSub(value1, value2, res);
+        uint borrowBits = AluFlags.BorrowBitsSub(value1, value2, res);
+        uint overflowBits = AluFlags.OverflowBitsSub(value1, value2, res);
         _state.CarryFlag = (borrowBits >> 7 & 1) == 1;
         _state.AuxiliaryFlag = (borrowBits >> 3 & 1) == 1;
         _state.OverflowFlag = (overflowBits >> 7 & 1) == 1;

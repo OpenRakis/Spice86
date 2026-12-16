@@ -2,6 +2,7 @@ namespace Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration;
 
 using Microsoft.Extensions.Logging.Abstractions;
 
+using Spice86.Core.Emulator.CPU;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Instruction;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Operations;
@@ -464,8 +465,8 @@ internal sealed class CfgCSharpGenerator {
     }
 
     /// <summary>Usings and the file-scoped namespace every generated file starts with.</summary>
-    private static void EmitFilePreamble(CSharpSourceWriter writer, bool frameTypes) {
-        EmitHeader(writer, frameTypes);
+    private static void EmitFilePreamble(CSharpSourceWriter writer, bool frameTypes, bool usesAluFlags = false) {
+        EmitHeader(writer, frameTypes, usesAluFlags);
         writer.Line($"namespace {GeneratedOverrideNames.GeneratedNamespace};");
         writer.Line();
     }
@@ -526,7 +527,8 @@ internal sealed class CfgCSharpGenerator {
     private static string BuildPartFileText(
         List<PrintedMethod> part, string fileName,
         List<AddressMapEntryManifest> addressMap) {
-        string prefix = SegmentFilePrefix(part.Any(chunk => chunk.HasFrame));
+        string prefix = SegmentFilePrefix(part.Any(chunk => chunk.HasFrame),
+            part.Any(chunk => chunk.Text.Contains(nameof(AluFlags) + ".", StringComparison.Ordinal)));
         int startIndex = CountLines(prefix);
         StringBuilder text = new(prefix);
         foreach (var chunk in part) {
@@ -543,7 +545,7 @@ internal sealed class CfgCSharpGenerator {
     }
 
     private List<List<PrintedMethod>> SplitChunks(List<PrintedMethod> chunks) {
-        int overhead = CountLines(SegmentFilePrefix(true)) + 1;
+        int overhead = CountLines(SegmentFilePrefix(frameTypes: true, usesAluFlags: true)) + 1;
         List<List<PrintedMethod>> parts = [[]];
         int lines = overhead;
         foreach (var chunk in chunks) {
@@ -558,9 +560,9 @@ internal sealed class CfgCSharpGenerator {
         return parts;
     }
 
-    private static string SegmentFilePrefix(bool frameTypes) {
+    private static string SegmentFilePrefix(bool frameTypes, bool usesAluFlags) {
         CSharpSourceWriter writer = new();
-        EmitFilePreamble(writer, frameTypes);
+        EmitFilePreamble(writer, frameTypes, usesAluFlags);
         writer.OpenBlock($"public partial class {GeneratedOverrideNames.OverrideClassName}");
         return writer.ToString();
     }
@@ -574,8 +576,11 @@ internal sealed class CfgCSharpGenerator {
 
     private static int CountLines(string text) => text.Count(character => character == '\n');
 
-    private static void EmitHeader(CSharpSourceWriter writer, bool frameTypes) {
+    private static void EmitHeader(CSharpSourceWriter writer, bool frameTypes, bool usesAluFlags) {
         writer.Line("using Spice86.Core.CLI;");
+        if (usesAluFlags) {
+            writer.Line("using Spice86.Core.Emulator.CPU;");
+        }
         writer.Line("using Spice86.Core.Emulator.CPU.Exceptions;");
         writer.Line("using Spice86.Core.Emulator.Function;");
         writer.Line("using Spice86.Core.Emulator.ReverseEngineer;");

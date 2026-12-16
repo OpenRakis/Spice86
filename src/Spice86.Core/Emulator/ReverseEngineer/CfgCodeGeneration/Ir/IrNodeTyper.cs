@@ -150,7 +150,7 @@ internal static class IrNodeTyper {
                 AluCallValueNode typedAlu = new(call.DataType, alu.Operation, alu.Width, arguments);
                 return new AluOperationNode(typedAlu, AluFlags(alu.Operation, alu.Width, typedAlu.CallNode));
             case StackCallValueNode { Operation: StackOperation.Pop or StackOperation.Peek }:
-            case PortReadCallNode or BitScanCallNode or FpuControlWordNode or CallbackMovedCsIpHelperNode
+            case PortReadCallNode or BitScanCallNode or AluFlagCallNode or FpuControlWordNode or CallbackMovedCsIpHelperNode
                 or HaltedValueNode or SignatureMatchesHelperNode
                 or ProcedureCallReturnedElsewhereHelperNode or InterruptCallReturnedElsewhereHelperNode:
                 return call.WithArguments(arguments);
