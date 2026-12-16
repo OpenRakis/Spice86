@@ -304,10 +304,11 @@ public class CommandLineParserTests {
             string[] args = ["-e", executablePath, "--", "-c"];
 
             // Act
-            Configuration? configuration = Parse(args);
+            Configuration configuration = Parse(args)
+                ?? throw new InvalidOperationException("Configuration should not be null.");
 
             // Assert
-            configuration.Should().NotBeNull();
+            configuration.CDrive.Should().Be(Path.GetDirectoryName(executablePath));
         } finally {
             File.Delete(executablePath);
         }
