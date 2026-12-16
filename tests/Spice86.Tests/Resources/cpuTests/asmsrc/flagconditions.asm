@@ -1,7 +1,7 @@
 ; compile it with fasm
 ; Conditional jumps and ALU operations whose flags are or are not needed afterwards.
 ; The cases run once per input pair (AX = a, CX = b, four pairs in the "inputs" table).
-; Results are at DS = 0: pass p writes byte k at offset 0x40 * p + k.
+; Results are at DS = 0050h: pass p writes byte k at offset 0x40 * p + k.
 ;   Jump cases write 1 when the jump is taken and 2 when it falls through.
 ;   Value cases write the value they compute.
 ; DS:0x0100..0x0107 hold copies of the inputs: b, a, a, b.
@@ -10,7 +10,7 @@ start:
     mov ax, 1000h
     mov ss, ax
     mov sp, 0100h
-    xor ax, ax
+    mov ax, 0050h
     mov ds, ax
     mov es, ax
     cld

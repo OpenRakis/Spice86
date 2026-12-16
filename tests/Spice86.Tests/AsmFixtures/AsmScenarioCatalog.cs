@@ -765,7 +765,8 @@ internal static class AsmScenarioCatalog {
             AsmScenario.FromFixture("cc_irq_shadow.redirect", AsmFixtureCatalog.IrqShadowRedirect),
             AsmScenario.FromFixture("divfaultloop", () => AsmFixtureCatalog.DivFaultLoop()
                 .WithEngineAssertions(AsmScenarioEngineAssertions.DivFaultLoop)),
-            AsmScenario.FromFixture("flagconditions", AsmFixtureCatalog.FlagConditions),
+            AsmScenario.FromFixture("flagconditions", () => AsmFixtureCatalog.Dump("flagconditions")
+                .WithSettings(settings => settings with { EnableSpeculativeCfgExploration = false })),
             AsmScenario.FromFixture("linearsamesegmenteddifferent", AsmFixtureCatalog.LinearSameSegmentedDifferent),
             // The oracle checks the value the program writes: mov [si], ax stores AX at DS:SI.
             // (The generated Hlt() helper exits via HaltRequestedException, so CpuState.IsRunning is not

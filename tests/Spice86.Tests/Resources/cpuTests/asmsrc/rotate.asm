@@ -1,13 +1,17 @@
 use16
 start:
 
+; Keep operands, results and pushed flags outside the IVT.
+mov ax,0050h
+mov ds,ax
+mov ss,ax
+mov sp,160
+
 ; rcl word operations
 mov ax,03b5eh
 mov bx,0c8a7h
 mov word[0],02072h
 mov word[2],03e79h
-
-mov sp,160
 
 rcl  ax,1        ; (1)
 pushf
