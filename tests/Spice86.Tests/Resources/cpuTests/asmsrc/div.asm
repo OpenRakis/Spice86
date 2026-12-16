@@ -1,10 +1,11 @@
 use16
 start:
-mov sp,208
 
 ; Exception 0 handler
 mov word[0],01000h
 mov word[2],0f000h
+mov ds,ax
+nop ; Keep the fault IPs recorded in the reference dump unchanged.
 
 mov bp,208
 
@@ -379,6 +380,10 @@ pop ax
 iret
 
 rb 65520-$
+; The handler uses both DS and SS to access the saved frame.
+mov ax,2000h
+mov ss,ax
+mov sp,208
 jmp start
 rb 65535-$
 db 0ffh

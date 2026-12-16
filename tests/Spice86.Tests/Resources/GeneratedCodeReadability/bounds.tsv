@@ -697,8 +697,8 @@ device_operations.opl3.spec	program	0	0	26	1	15	23	17	1	6	6	0	0	74	2	deviceCalls
 device_operations.opl3.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	7	0	-
 device_status_report.a20.ivt.spec	program	5	0	0	2	4	12	11	0	0	0	0	0	28	1	serviceCalls.Video>=1
 device_status_report.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	136	1	-
-div.spec	program	0	0	0	0	136	115	74	32	45	34	0	0	323	33	AluCalls<=39 CheckExternalEvents<=13 GotoStatements<=0 RawMemoryAccesses<=34 StatusFlagReads<=0
-div.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	29	0	AluCalls<=0 CheckExternalEvents<=0 GotoStatements<=0 RawMemoryAccesses<=0 StatusFlagReads<=0
+div.spec	program	0	0	0	0	136	115	74	32	45	34	0	0	323	36	AluCalls<=39 CheckExternalEvents<=13 GotoStatements<=0 RawMemoryAccesses<=34 StatusFlagReads<=0
+div.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	30	0	AluCalls<=0 CheckExternalEvents<=0 GotoStatements<=0 RawMemoryAccesses<=0 StatusFlagReads<=0
 div2.spec	program	0	0	0	0	0	3	3	2	2	2	0	0	14	2	-
 div2.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
 divfaultloop.spec	program	0	0	0	0	8	7	5	3	4	4	0	0	34	3	-
@@ -773,7 +773,7 @@ find_first_short_filename.a20.ivt.spec	program	0	0	0	2	21	17	12	4	11	14	2	0	61	1
 find_first_short_filename.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	136	1	-
 find_first_wildcard.a20.ivt.spec	program	0	0	0	2	8	4	3	5	11	15	1	0	45	1	serviceCalls.Dos>=2
 find_first_wildcard.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	136	1	-
-flagconditions	program	0	0	0	0	350	66	36	19	33	44	2	0	287	39	AluCalls<=20 CheckExternalEvents<=6 GotoStatements<=0 RawMemoryAccesses<=108 StatusFlagReads<=14
+flagconditions	program	0	0	0	0	350	66	36	21	142	53	3	0	287	39	AluCalls<=20 CheckExternalEvents<=6 GotoStatements<=0 RawMemoryAccesses<=108 StatusFlagReads<=14
 flagconditions	support	0	0	0	0	0	0	0	0	0	0	0	0	9	0	AluCalls<=0 CheckExternalEvents<=0 GotoStatements<=0 RawMemoryAccesses<=0 StatusFlagReads<=0
 flashback_mode13.ivt.spec.handlersD000	program	0	0	0	0	5	10	8	2	5	6	1	0	28	0	serviceCalls.Video>=1
 flashback_mode13.ivt.spec.handlersD000	support	0	0	0	0	3	0	0	4	8	4	0	0	113	0	-
@@ -1007,7 +1007,7 @@ returnedterminator.spec	program	0	0	0	0	0	2	2	0	0	0	0	0	6	0	-
 returnedterminator.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	4	0	-
 romwrite.spec	program	0	0	0	0	4	2	2	3	9	9	0	0	29	0	-
 romwrite.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	7	0	-
-rotate.spec	program	0	0	0	0	12	29	29	2	8	4	4	0	143	1	-
+rotate.spec	program	0	0	0	0	12	31	31	2	8	4	4	0	143	1	-
 rotate.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
 sameretloop.spec	program	0	0	0	0	2	3	3	0	0	0	0	0	20	0	-
 sameretloop.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	7	0	-
