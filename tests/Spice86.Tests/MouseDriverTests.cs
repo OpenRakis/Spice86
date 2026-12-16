@@ -171,7 +171,7 @@ public sealed class MouseDriverTests {
 
     [Fact]
     public void SavedDriverStateRoundTripsWhenTheBufferCrossesTheSegmentBoundary() {
-        // Arrange: a 194-byte buffer at ES:FFF0h must wrap the 16-bit offset at the 64 KiB boundary.
+        // Arrange: a buffer at ES:FFF0h crosses the 64 KiB segment boundary.
         SetRanges(10, 638, 5, 195);
         _state.ES = 0x1000;
         _state.DX = 0xFFF0;
