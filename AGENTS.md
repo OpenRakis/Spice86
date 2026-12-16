@@ -91,6 +91,18 @@ SPICE86_GENERATED_CODE_PROBES=$PWD/tmp/generated-code-probes.tsv dotnet test --p
 
 > **Real program runs (agents only)**: a run of the real program (`dotnet run --project src/Spice86 -- ...` or `dotnet .../Spice86.dll ...`, for example a benchmark, a profile or a manual check) opens three servers by default: the HTTP API on port 20000, MCP on port 8081 and GDB on port 10000, so a second run on the same machine (another agent, another worktree) fails to open them. Pass `--HttpApiPort 0 --McpHttpPort 0 --GdbPort 0` (0 disables each server) and keep only the ones the run needs. A benchmark compares two builds with the same flags (measurements taken before this rule ran with the three servers on). Tests are not concerned: `Spice86Creator` already sets the HTTP API and MCP ports to 0, and its GDB port stays 0.
 
+### Automated PR reviews
+
+After opening a non-draft PR, wait for CodeRabbit and Copilot reviews when enabled. Check each finding against the PR and its base branch. Treat suggestions as recommendations, not requirements.
+
+- Fix and test regressions introduced by the PR. Accept simple changes that reduce complexity without expanding the scope.
+- Decline nitpicks that add unnecessary code or complexity. Use evidence to explain false positives.
+- Leave unrelated pre-existing issues out of the PR. If the PR makes an issue worse, fix the regression here and open a separate PR for any broader fix.
+- Discuss major design changes with the maintainer before implementing them.
+- Reply to each review thread with the decision and reason. For fixes, cite the commit and relevant tests.
+- After pushing fixes, wait for CI and any new automated reviews. Do not repeat review cycles for minor preferences.
+- Report unresolved findings and any unavailable checks or reviews before declaring the PR ready. Never merge without an explicit request.
+
 ### Debugging Workflow
 - **GDB Integration**: Server runs on port 10000 by default (`--GdbPort 10000`)
   - Use `--Debug` to pause at startup for breakpoint setup
