@@ -62,7 +62,7 @@ public sealed class GeneratedCodeMachineTest {
         }
 
         GeneratedCodeMachineTestRunner runner = new();
-        GeneratedCSharpProgram generatedProgram = runner.TestGeneratedCode(AsmFixtureCatalog.Dump("add"));
+        GeneratedCSharpProgram generatedProgram = runner.TestGeneratedCode(AsmFixtureCatalog.CpuFixture("add", ArithmeticResults.Add()));
 
         File.Exists(outputFile).Should().BeTrue("the generated C# source should be written to the test build output folder");
         File.ReadAllText(outputFile).Should().Be(generatedProgram.SourceText);
