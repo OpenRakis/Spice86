@@ -123,7 +123,7 @@ public class GdbCommandBreakpointHandler : IDisposable {
         }
 
         _installed[key] = breakpoint;
-        _emulatorBreakpointsManager.ToggleBreakPoint(breakpoint, on: true);
+        _emulatorBreakpointsManager.AddDebuggerBreakpoint(breakpoint);
         if (_loggerService.IsEnabled(LogLevel.Debug)) {
             _loggerService.LogDebug("Breakpoint added!\n{@BreakPoint}", breakpoint);
         }
@@ -230,7 +230,7 @@ public class GdbCommandBreakpointHandler : IDisposable {
     private void Retire(AddressBreakPoint breakpoint) {
         // The CPU may still be walking this list. Stop matching now and unlink between execution steps.
         breakpoint.IsEnabled = false;
-        _inputEventHub.PostToEmulationThread(() => _emulatorBreakpointsManager.ToggleBreakPoint(breakpoint, on: false));
+        _inputEventHub.PostToEmulationThread(() => _emulatorBreakpointsManager.RemoveUserBreakpoint(breakpoint));
     }
 
     /// <summary>

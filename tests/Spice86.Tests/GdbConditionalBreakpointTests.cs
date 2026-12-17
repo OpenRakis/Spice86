@@ -228,10 +228,11 @@ public class GdbConditionalBreakpointTests : IDisposable {
             isRemovedOnTrigger: false) {
             IsUserBreakpoint = true
         };
-        BreakpointsManager.ToggleBreakPoint(userBreakpoint, true);
+        BreakpointsManager.AddDebuggerBreakpoint(userBreakpoint);
 
         handler.AddBreakpoint("0,f63e,1");
         handler.RemoveBreakpoint("0,f63e,1").Should().Be(gdbIo.GenerateResponse("OK"));
+        _hub.ProcessAllPendingInputEvents();
         BreakpointsManager.CheckExecutionBreakPointsAt(0xF63E);
 
         userHitCount.Should().Be(1);

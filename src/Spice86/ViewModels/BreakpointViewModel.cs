@@ -43,7 +43,7 @@ public partial class BreakpointViewModel : ViewModelBase {
         for (long i = Address; i <= EndAddress; i++) {
             AddressBreakPoint breakpoint = CreateBreakpointWithAddressAndCondition(i, additionalTriggerCondition);
             breakpoint.IsEnabled = true;
-            _emulatorBreakpointsManager.ToggleBreakPoint(breakpoint, on: breakpoint.IsEnabled);
+            _emulatorBreakpointsManager.AddDebuggerBreakpoint(breakpoint);
             _breakpoints.Add(breakpoint);
         }
         _isEnabled = true;
@@ -71,7 +71,7 @@ public partial class BreakpointViewModel : ViewModelBase {
         _conditionExpression = null;
         UnconditionalBreakPoint bp = new(type, (_, _) => onReached(), removeOnTrigger: false) { IsUserBreakpoint = true };
         bp.IsEnabled = true;
-        _emulatorBreakpointsManager.ToggleBreakPoint(bp, on: true);
+        _emulatorBreakpointsManager.AddDebuggerBreakpoint(bp);
         _breakpoints.Add(bp);
         _isEnabled = true;
     }
