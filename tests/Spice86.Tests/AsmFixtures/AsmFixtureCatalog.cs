@@ -188,6 +188,17 @@ internal static class AsmFixtureCatalog {
         return MemoryFixture(new AsmRunSettings { BinName = "selfmodifyvalue" }, expectedMemory);
     }
 
+    /// <summary>Checks AX and the masked carry and sign flags for counts 2, 3 and 2.</summary>
+    public static AsmFixture SelfModifyShift() {
+        // The stack holds AX and CF | SF for each shift, last execution first.
+        byte[] expectedMemory = [
+            0x04, 0x80, 0x80, 0x00,
+            0x08, 0x00, 0x01, 0x00,
+            0x04, 0x80, 0x80, 0x00
+        ];
+        return MemoryFixture(new AsmRunSettings { BinName = "selfmodifyshift" }, expectedMemory);
+    }
+
     /// <summary>Runs selfmodifyinstructions: the counters the program left in memory.</summary>
     public static AsmFixture SelfModifyInstructions() {
         byte[] expectedMemory = new byte[6];
