@@ -46,6 +46,26 @@ public sealed class HttpApiServerTests {
     }
 
     [Fact]
+    public async Task GetStatus_WhenPauseAlreadyOwned_ReportsPausedAndDoesNotResume() {
+        SeedMemory();
+        _fixture.PauseHandler.ClearReceivedCalls();
+        _fixture.PauseHandler.IsPaused.Returns(false);
+        // A pause requested by someone else is still pending or acknowledged: this caller does not own it.
+        _fixture.PauseHandler.RequestPauseAndWait(Arg.Any<string?>()).Returns(false);
+        try {
+            HttpResponseMessage response = await _fixture.HttpClient.GetAsync("/api/status", TestContext.Current.CancellationToken);
+
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            HttpApiStatusResponse payload = await response.Content.ReadFromJsonAsync<HttpApiStatusResponse>(TestContext.Current.CancellationToken)
+                ?? throw new InvalidOperationException("Expected non-null payload");
+            payload.IsPaused.Should().BeTrue("the pause is in effect even though this request did not initiate it");
+            _fixture.PauseHandler.DidNotReceive().Resume();
+        } finally {
+            _fixture.PauseHandler.RequestPauseAndWait(Arg.Any<string?>()).Returns(_ => !_fixture.PauseHandler.IsPaused);
+        }
+    }
+
+    [Fact]
     public async Task GetByte_ReturnsByteAtAddress() {
         SeedMemory();
         HttpResponseMessage response = await _fixture.HttpClient.GetAsync("/api/memory/64/byte", TestContext.Current.CancellationToken);
@@ -67,7 +87,7 @@ public sealed class HttpApiServerTests {
         HttpResponseMessage response = await _fixture.HttpClient.GetAsync("/api/memory/64/byte", TestContext.Current.CancellationToken);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        _fixture.PauseHandler.Received(1).RequestPause(Arg.Any<string>());
+        _fixture.PauseHandler.Received(1).RequestPauseAndWait(Arg.Any<string?>());
         _fixture.PauseHandler.Received(1).Resume();
     }
 
@@ -80,7 +100,7 @@ public sealed class HttpApiServerTests {
         HttpResponseMessage response = await _fixture.HttpClient.GetAsync("/api/memory/64/byte", TestContext.Current.CancellationToken);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        _fixture.PauseHandler.DidNotReceive().RequestPause(Arg.Any<string>());
+        _fixture.PauseHandler.Received(1).RequestPauseAndWait(Arg.Any<string?>());
         _fixture.PauseHandler.DidNotReceive().Resume();
     }
 
@@ -117,7 +137,7 @@ public sealed class HttpApiServerTests {
         HttpResponseMessage response = await _fixture.HttpClient.PutAsJsonAsync("/api/memory/64/byte", request, TestContext.Current.CancellationToken);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        _fixture.PauseHandler.Received(1).RequestPause(Arg.Any<string>());
+        _fixture.PauseHandler.Received(1).RequestPauseAndWait(Arg.Any<string?>());
         _fixture.PauseHandler.Received(1).Resume();
     }
 
@@ -142,7 +162,7 @@ public sealed class HttpApiServerTests {
         HttpResponseMessage response = await _fixture.HttpClient.PostAsync("/api/status/pause", content: null, TestContext.Current.CancellationToken);
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        _fixture.PauseHandler.Received(1).RequestPause(Arg.Any<string>());
+        _fixture.PauseHandler.Received(1).RequestPauseAndWait(Arg.Any<string?>());
     }
 
     [Fact]

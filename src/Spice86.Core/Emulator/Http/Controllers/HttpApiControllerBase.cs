@@ -27,25 +27,36 @@ public abstract class HttpApiControllerBase : ControllerBase {
     }
 
     /// <summary>
+    /// Pauses the emulator and waits for the acknowledgement, mapping a failure to HTTP 503.
+    /// Returns whether this call initiated the pause and therefore must resume it.
+    /// </summary>
+    protected bool PauseAndWait(string operation) {
+        try {
+            return PauseHandler.RequestPauseAndWait(operation);
+        } catch (InvalidOperationException ex) {
+            throw new HttpApiException(HttpStatusCode.ServiceUnavailable,
+                $"{operation}: {ex.Message}");
+        }
+    }
+
+    /// <summary>
     /// Temporarily pauses the emulator (if not already paused), executes <paramref name="action"/>,
     /// and resumes afterward. Handles cancellation and unexpected exceptions uniformly.
+    /// The action receives a value indicating whether the emulator was already paused.
     /// </summary>
-    protected ActionResult<T> WhilePaused<T>(string operation, CancellationToken cancellationToken, Func<T> action) {
+    protected ActionResult<T> WhilePaused<T>(string operation, CancellationToken cancellationToken, Func<bool, T> action) {
         cancellationToken.ThrowIfCancellationRequested();
-        bool wasPaused = PauseHandler.IsPaused;
-        if (!wasPaused) {
-            PauseHandler.RequestPause(operation);
-        }
+        bool shouldResume = PauseAndWait(operation);
 
         try {
             cancellationToken.ThrowIfCancellationRequested();
-            return Ok(action());
+            return Ok(action(!shouldResume));
         } catch (Exception ex) when (ex is not HttpApiException and not OperationCanceledException) {
             _logger.LogError(ex, "{Operation} failed", operation);
             throw new HttpApiException(HttpStatusCode.InternalServerError,
                 $"{operation}: {ex.GetType().Name}: {ex.Message}");
         } finally {
-            if (!wasPaused) {
+            if (shouldResume) {
                 PauseHandler.Resume();
             }
         }

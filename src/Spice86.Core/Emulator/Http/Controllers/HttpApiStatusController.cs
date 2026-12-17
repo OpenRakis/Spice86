@@ -36,9 +36,7 @@ public sealed class HttpApiStatusController : HttpApiControllerBase {
     /// <returns>200 OK with <see cref="HttpApiStatusResponse"/>.</returns>
     [HttpGet]
     public ActionResult<HttpApiStatusResponse> GetStatus(CancellationToken cancellationToken) {
-        bool isPaused = PauseHandler.IsPaused;
-        return WhilePaused("GET /api/status", cancellationToken,
-            () => CreateStatusResponse(isPaused));
+        return WhilePaused("GET /api/status", cancellationToken, CreateStatusResponse);
     }
 
     /// <summary>Pauses the emulator.</summary>
@@ -46,7 +44,7 @@ public sealed class HttpApiStatusController : HttpApiControllerBase {
     [HttpPost("pause")]
     public ActionResult<HttpApiStatusResponse> Pause(CancellationToken cancellationToken) {
         cancellationToken.ThrowIfCancellationRequested();
-        PauseHandler.RequestPause("HTTP POST pause");
+        PauseAndWait("POST /api/status/pause");
         return Ok(CreateStatusResponse(isPaused: true));
     }
 

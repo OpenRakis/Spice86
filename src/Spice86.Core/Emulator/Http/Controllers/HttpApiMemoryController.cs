@@ -40,7 +40,7 @@ public sealed class HttpApiMemoryController : HttpApiControllerBase {
     public ActionResult<HttpApiMemoryByteResponse> GetByte(long address, CancellationToken cancellationToken) {
         uint validAddress = ValidateAddress(address);
         return WhilePaused($"GET /api/memory/0x{validAddress:X}/byte", cancellationToken,
-            () => new HttpApiMemoryByteResponse(validAddress, HttpApiState.Memory[validAddress]));
+            _ => new HttpApiMemoryByteResponse(validAddress, HttpApiState.Memory[validAddress]));
     }
 
     /// <summary>Writes a single byte to emulator memory at the given physical address.</summary>
@@ -55,7 +55,7 @@ public sealed class HttpApiMemoryController : HttpApiControllerBase {
         }
 
         uint validAddress = ValidateAddress(address);
-        return WhilePaused($"PUT /api/memory/0x{validAddress:X}/byte", cancellationToken, () => {
+        return WhilePaused($"PUT /api/memory/0x{validAddress:X}/byte", cancellationToken, _ => {
             HttpApiState.Memory[validAddress] = request.Value;
             return new HttpApiMemoryByteResponse(validAddress, request.Value);
         });
@@ -77,7 +77,7 @@ public sealed class HttpApiMemoryController : HttpApiControllerBase {
         }
 
         uint validAddress = ValidateAddress(address);
-        return WhilePaused($"GET /api/memory/0x{validAddress:X}/range/{length}", cancellationToken, () => {
+        return WhilePaused($"GET /api/memory/0x{validAddress:X}/range/{length}", cancellationToken, _ => {
             long readableLength = (long)HttpApiState.Memory.Length - validAddress;
             int boundedLength = (int)Math.Min(length, readableLength);
             byte[] values = new byte[boundedLength];
