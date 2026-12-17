@@ -85,8 +85,10 @@ public sealed class ProgramExecutor : IDisposable {
             return;
         }
         _stopRequested = true;
-        _executionPolicy.Dispose();
+        // Mark the exit before the disposal wakes paused waiters, so the execution thread
+        // cannot start executing again while the GDB server thread is being joined.
         _emulationLoop.Exit();
+        _executionPolicy.Dispose();
     }
 
     /// <inheritdoc cref="IDisposable" />

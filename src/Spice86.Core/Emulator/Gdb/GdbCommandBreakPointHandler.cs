@@ -9,6 +9,8 @@ using Spice86.Shared.Emulator.VM.Breakpoint;
 using Spice86.Shared.Interfaces;
 using Spice86.Shared.Utils;
 
+using System.Net.Sockets;
+
 /// <summary>
 /// Handles GDB commands related to breakpoints and stepping through instructions.
 /// </summary>
@@ -47,12 +49,23 @@ public class GdbCommandBreakpointHandler {
         BreakpointConditionCompiler? conditionCompiler = new BreakpointConditionCompiler(state, memory);
 
         _commandParser = new GdbBreakpointCommandParser(loggerService, conditionCompiler);
+
+        // An immediate completion of a pause that was already acknowledged has no matching
+        // Paused notification: the flag is re-armed when the pause ends instead.
+        _pauseHandler.Resumed += () => _breakpointStopNotified = false;
     }
 
     /// <summary>
     /// Handles a pause coming event from the emulator UI, so GDB client can inspect the state of the emulator again.
     /// </summary>
     private void OnPauseFromEmulator() {
+        // Owned by the ordered notification drain: the per-request completion already sent
+        // the stop reply for this pause. A fast continue command between that reply and this
+        // notification must neither duplicate it nor reset the command-end flag.
+        if (_breakpointStopNotified) {
+            _breakpointStopNotified = false;
+            return;
+        }
         if (!_resumeEmulatorOnCommandEnd) {
             return;
         }
@@ -60,7 +73,27 @@ public class GdbCommandBreakpointHandler {
             _loggerService.LogDebug("Notification of emulator pause from the UI to the GDB client.");
         }
         _resumeEmulatorOnCommandEnd = false;
-        SendS05StringToGdb();
+        SendStopNotification(acknowledged: true);
+    }
+
+    private bool _breakpointStopNotified;
+
+    private void CompleteBreakpoint(bool acknowledged) {
+        _breakpointStopNotified = acknowledged;
+        SendStopNotification(acknowledged);
+    }
+
+    private void SendStopNotification(bool acknowledged) {
+        if (!_gdbIo.IsClientConnected()) {
+            return;
+        }
+        try {
+            _gdbIo.SendResponse(_gdbIo.GenerateResponse(acknowledged ? "S05" : "E01"));
+        } catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException { InnerException: SocketException }) {
+            if (_loggerService.IsEnabled(LogLevel.Error)) {
+                _loggerService.LogError(e, "Failed to send GDB stop notification");
+            }
+        }
     }
 
     /// <summary>
@@ -110,19 +143,10 @@ public class GdbCommandBreakpointHandler {
             }
             return;
         }
-        _pauseHandler.RequestPause($"Gdb breakpoint {breakPoint.BreakPointType} hit");
+        // The stop reply is tied to this request: S05 once the pause is acknowledged, E01 if
+        // it is cancelled before that. The generic Paused notification must not send it again.
         _resumeEmulatorOnCommandEnd = false;
-        try {
-            SendS05StringToGdb();
-        } catch (IOException e) {
-            if (_loggerService.IsEnabled(LogLevel.Error)) {
-                _loggerService.LogError(e, "IOException while sending breakpoint info");
-            }
-        }
-    }
-
-    private void SendS05StringToGdb() {
-        _gdbIo.SendResponse(_gdbIo.GenerateResponse("S05"));
+        _pauseHandler.RequestPause($"Gdb breakpoint {breakPoint.BreakPointType} hit", CompleteBreakpoint);
     }
 
     /// <summary>

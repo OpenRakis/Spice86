@@ -111,6 +111,8 @@ internal sealed class ExecutionPolicy : IDisposable {
             return;
         }
         _disposed = true;
+        // Wake any GDB command thread blocked waiting for a pause acknowledgement before joining it.
+        _pauseHandler.Stop();
         _gdbServer?.Dispose();
     }
 }

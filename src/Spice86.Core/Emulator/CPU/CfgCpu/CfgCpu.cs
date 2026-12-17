@@ -139,11 +139,13 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
         if (_emulatorBreakpointsManager.HasActiveBreakpoints) {
             _emulatorBreakpointsManager.CheckExecutionBreakPointsAt(
                 MemoryUtils.ToPhysicalAddress(node.Address.Segment, node.Address.Offset));
+            // Wait before validating CS:IP: a debugger can redirect execution while the CPU
+            // is paused, and the validation must then observe the redirected state.
+            _pauseHandler.WaitIfPaused();
             if (_state.CS != node.Address.Segment || _state.IP != node.Address.Offset) {
                 CurrentExecutionContext.NodeToExecuteNextAccordingToGraph = null;
                 return false;
             }
-            _pauseHandler.WaitIfPaused();
         }
 
         if (node is CfgInstruction) {

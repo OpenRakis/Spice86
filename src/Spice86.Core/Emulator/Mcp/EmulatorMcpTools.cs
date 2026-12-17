@@ -61,7 +61,6 @@ internal sealed class EmulatorMcpTools {
         Converters = { new JsonStringEnumConverter() }
     };
     private static readonly string ScreenshotDirectory = Path.Join(Path.GetTempPath(), "spice86-mcp-screenshots");
-    private static readonly TimeSpan StepCompletionTimeout = TimeSpan.FromSeconds(2);
     private readonly EmulatorMcpServices _services;
 
     public EmulatorMcpTools(EmulatorMcpServices services) => _services = services;
@@ -106,12 +105,8 @@ internal sealed class EmulatorMcpTools {
         bool shouldResumeOnCommandEnd = false;
         try {
             EnsureToolEnabled(toolName);
-            if (autoPause && !_services.PauseHandler.IsPaused) {
-                _services.PauseHandler.RequestPause($"to process MCP tool '{toolName}'");
-                if (!WaitUntilPaused(StepCompletionTimeout)) {
-                    throw new InvalidOperationException($"Timed out waiting to pause before running tool '{toolName}'");
-                }
-                shouldResumeOnCommandEnd = true;
+            if (autoPause) {
+                shouldResumeOnCommandEnd = _services.PauseHandler.RequestPauseAndWait($"to process MCP tool '{toolName}'");
             }
 
             return Success(action());
@@ -1202,13 +1197,7 @@ internal sealed class EmulatorMcpTools {
         bool shouldResume = false;
         try {
             EnsureToolEnabled("screenshot");
-            if (!_services.PauseHandler.IsPaused) {
-                _services.PauseHandler.RequestPause("to process MCP tool 'screenshot'");
-                if (!WaitUntilPaused(StepCompletionTimeout)) {
-                    return Error("Timed out waiting to pause before taking screenshot");
-                }
-                shouldResume = true;
-            }
+            shouldResume = _services.PauseHandler.RequestPauseAndWait("to process MCP tool 'screenshot'");
 
             lock (_services.ToolsLock) {
                 VideoFrameInfo info = _services.VgaRenderer.FrameInfo;
@@ -1290,11 +1279,8 @@ internal sealed class EmulatorMcpTools {
     public CallToolResult PauseEmulator() {
         return ExecuteTool(() => {
             lock (_services.ToolsLock) {
-                if (_services.PauseHandler.IsPaused) {
-                    return new EmulatorControlResponse { Success = true, Message = "Already paused" };
-                }
-                _services.PauseHandler.RequestPause("MCP server request");
-                return new EmulatorControlResponse { Success = true, Message = "Paused" };
+                bool initiated = _services.PauseHandler.RequestPauseAndWait("MCP server request");
+                return new EmulatorControlResponse { Success = true, Message = initiated ? "Paused" : "Already paused" };
             }
         });
     }
@@ -1304,7 +1290,7 @@ internal sealed class EmulatorMcpTools {
     public CallToolResult ResumeEmulator() {
         return ExecuteTool(() => {
             lock (_services.ToolsLock) {
-                if (!_services.PauseHandler.IsPaused) {
+                if (!_services.PauseHandler.IsPauseRequested) {
                     return new EmulatorControlResponse { Success = true, Message = "Already running" };
                 }
                 _services.PauseHandler.Resume();
@@ -1318,7 +1304,7 @@ internal sealed class EmulatorMcpTools {
     public CallToolResult Go() {
         return ExecuteTool(() => {
             lock (_services.ToolsLock) {
-                if (!_services.PauseHandler.IsPaused) {
+                if (!_services.PauseHandler.IsPauseRequested) {
                     return new EmulatorControlResponse { Success = true, Message = "Already running" };
                 }
                 _services.PauseHandler.Resume();
@@ -1333,10 +1319,7 @@ internal sealed class EmulatorMcpTools {
         return ExecuteTool(() => {
             lock (_services.ToolsLock) {
                 if (!_services.PauseHandler.IsPaused) {
-                    _services.PauseHandler.RequestPause("Step requested while running");
-                    if (!WaitUntilPaused(StepCompletionTimeout)) {
-                        throw new InvalidOperationException("Timed out waiting to pause before stepping.");
-                    }
+                    _services.PauseHandler.RequestPauseAndWait("Step requested while running");
                 }
                 DebuggerStepHelper.SetupStepIntoBreakpoint(
                     _services.BreakpointsManager, _services.State,
@@ -1479,28 +1462,13 @@ internal sealed class EmulatorMcpTools {
         throw new InvalidOperationException($"{context}: {errorCode}");
     }
 
-    private bool WaitUntilPaused(TimeSpan timeout) {
-        Stopwatch stopwatch = Stopwatch.StartNew();
-        while (stopwatch.Elapsed < timeout) {
-            if (_services.PauseHandler.IsPaused) {
-                return true;
-            }
-            System.Threading.Thread.Sleep(1);
-        }
-
-        return _services.PauseHandler.IsPaused;
-    }
-
     [McpManualControl]
     [McpServerTool(Name = "step_over", UseStructuredContent = true), Description("Step over one instruction. For CALL or INT, runs until the return address; otherwise single-steps. Requires nextAddress (physical = CS*16+IP + instruction length) and isCallOrInterrupt.")]
     public CallToolResult StepOver(uint nextAddress, bool isCallOrInterrupt) {
         return ExecuteTool(() => {
             lock (_services.ToolsLock) {
                 if (!_services.PauseHandler.IsPaused) {
-                    _services.PauseHandler.RequestPause("Step over requested while running");
-                    if (!WaitUntilPaused(StepCompletionTimeout)) {
-                        throw new InvalidOperationException("Timed out waiting to pause before stepping over.");
-                    }
+                    _services.PauseHandler.RequestPauseAndWait("Step over requested while running");
                 }
                 if (isCallOrInterrupt) {
                     DebuggerStepHelper.SetupStepOverBreakpoint(_services.BreakpointsManager, nextAddress,

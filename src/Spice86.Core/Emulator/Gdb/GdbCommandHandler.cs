@@ -83,8 +83,14 @@ public class GdbCommandHandler {
         }
         char first = command[0];
         string commandContent = command[1..];
-        if (!_pauseHandler.IsPaused) {
-            _pauseHandler.RequestPause("to process Gdb command");
+        // Detach and kill must stay available even when the CPU cannot cooperate with a pause.
+        if (first is not ('D' or 'k')) {
+            try {
+                _pauseHandler.RequestPauseAndWait("to process Gdb command");
+            } catch (InvalidOperationException) {
+                _gdbIo.SendResponse(_gdbIo.GenerateResponse("E01"));
+                return;
+            }
         }
         try {
             string? response = first switch {
