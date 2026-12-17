@@ -190,13 +190,15 @@ internal static class AsmFixtureCatalog {
 
     /// <summary>Checks AX and the masked carry and sign flags for counts 2, 3 and 2.</summary>
     public static AsmFixture SelfModifyShift() {
-        // The stack holds AX and CF | SF for each shift, last execution first.
-        byte[] expectedMemory = [
-            0x04, 0x80, 0x80, 0x00,
-            0x08, 0x00, 0x01, 0x00,
-            0x04, 0x80, 0x80, 0x00
-        ];
-        return MemoryFixture(new AsmRunSettings { BinName = "selfmodifyshift" }, expectedMemory);
+        // The stack grows down. Each shift pushes masked FLAGS, then AX.
+        MemoryExpectations result = new(length: 12);
+        result.Word(8, 0x8004, "First SHL AX,2: AX");
+        result.SavedFlags(10, Flags.Sign, "First SHL AX,2: CF and SF");
+        result.Word(4, 0x0008, "Patched SHL AX,3: AX");
+        result.SavedFlags(6, Flags.Carry, "Patched SHL AX,3: CF and SF");
+        result.Word(0, 0x8004, "Restored SHL AX,2: AX");
+        result.SavedFlags(2, Flags.Sign, "Restored SHL AX,2: CF and SF");
+        return CpuFixture("selfmodifyshift", result);
     }
 
     /// <summary>Runs selfmodifyinstructions: the counters the program left in memory.</summary>
