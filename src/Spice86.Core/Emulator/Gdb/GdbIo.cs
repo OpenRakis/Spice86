@@ -169,22 +169,26 @@ public sealed class GdbIo : IDisposable {
             // Happens when the emulator thread reaches a breakpoint but the client is gone
             return;
         }
-        if (data != null) {
+        if (data != null && _stream is { } stream) {
             if (_loggerService.IsEnabled(LogLevel.Trace)) {
                 _loggerService.LogTrace("Sending response {ResponseData}", data);
             }
-            try {
-                _stream?.Write(Encoding.UTF8.GetBytes(data));
-            } catch (IOException) {
-                // The write timed out or the connection broke: shut the socket down so a
-                // blocked reader wakes and the server can accept a new client.
-                ShutdownClient();
-                throw;
-            } catch (SocketException e) {
-                ShutdownClient();
-                if (!_disposed) {
-                    throw new IOException("A network error occurred while writing data", e);
-                }
+            WriteResponse(stream, data);
+        }
+    }
+
+    internal void WriteResponse(Stream stream, string data) {
+        try {
+            stream.Write(Encoding.UTF8.GetBytes(data));
+        } catch (IOException) {
+            // The write timed out or the connection broke: shut the socket down so a
+            // blocked reader wakes and the server can accept a new client.
+            ShutdownClient();
+            throw;
+        } catch (SocketException e) {
+            ShutdownClient();
+            if (!_disposed) {
+                throw new IOException("A network error occurred while writing data", e);
             }
         }
     }

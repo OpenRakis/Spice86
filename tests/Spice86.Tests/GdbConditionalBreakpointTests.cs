@@ -280,19 +280,18 @@ public class GdbConditionalBreakpointTests : IDisposable {
     }
 
     [Fact]
-    public async Task SendResponse_WhenClientStopsReading_ShutsDownClientAndUnblocksRead() {
+    public async Task WriteResponse_WhenWriteFails_ShutsDownClientAndUnblocksRead() {
         GdbLogCapture logCapture = new();
         using GdbIo gdbIo = new(0, logCapture);
-        using TcpClient client = new() { ReceiveBufferSize = 4096 };
+        using TcpClient client = new();
         await ConnectGdbClient(gdbIo, client, logCapture);
 
         Task<string> read = Task.Run(gdbIo.ReadCommand, TestContext.Current.CancellationToken);
 
-        // The client never reads: the write blocks, times out, and the bounded recovery
-        // shuts the client down instead of waiting forever.
-        Assert.ThrowsAny<IOException>(() => gdbIo.SendResponse(new string('x', 8 * 1024 * 1024)));
+        using FailingStream stream = new();
+        Assert.Throws<IOException>(() => gdbIo.WriteResponse(stream, "S05"));
 
-        gdbIo.IsClientConnected().Should().BeFalse("the client socket was shut down after the timed-out write");
+        gdbIo.IsClientConnected().Should().BeFalse("the client socket was shut down after the failed write");
         // The blocked reader must wake: EOF means an empty command, while some platforms
         // surface the shutdown as an IOException. Anything else, including a timeout, fails.
         Exception? error = await Record.ExceptionAsync(async () => {
@@ -303,6 +302,10 @@ public class GdbConditionalBreakpointTests : IDisposable {
         } else {
             error.Should().BeAssignableTo<IOException>();
         }
+    }
+
+    private sealed class FailingStream : MemoryStream {
+        public override void Write(ReadOnlySpan<byte> buffer) => throw new IOException("Simulated write failure");
     }
 
     [Fact]
