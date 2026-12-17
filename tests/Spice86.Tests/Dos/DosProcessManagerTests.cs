@@ -28,6 +28,7 @@ using Spice86.Core.Emulator.VM.Clock;
 using Spice86.Core.Emulator.VM.Breakpoint;
 using Spice86.Core.Emulator.VM;
 using Spice86.Shared.Emulator.Memory;
+using Spice86.Shared.Emulator.Storage.CdRom;
 using Spice86.Shared.Interfaces;
 using Spice86.Shared.Utils;
 using Spice86.Tests.Utility;
@@ -426,14 +427,15 @@ public class DosProcessManagerTests {
         const ushort relocationInitialValue = 0x0042;
 
         using TempFile tempFile = new("DosProcessManagerTests");
-        string overlayFilePath =
+        string overlayHostPath =
             CreateFileFromResource(tempFile, "overlay.exe", "overlay_exe_image_with_relocation.bin");
+        string overlayDosPath = AddFileToZDrive(context, overlayHostPath);
 
         const ushort loadSegment = 0x4000;
         const ushort relocationFactor = 0x1234;
 
         DosExecResult execResult = context.ProcessManager.LoadOverlay(
-            overlayFilePath,
+            overlayDosPath,
             loadSegment,
             relocationFactor);
 
@@ -581,25 +583,70 @@ public class DosProcessManagerTests {
     }
 
     [Fact]
+    public void LoadOverlay_LoadsFromAMountedCdImageWithoutAHostFile() {
+        // Arrange
+        DosProcessManagerTestContext context = CreateContext();
+        context.ProcessManager.CreateRootCommandComPsp();
+
+        using TempFile tempFile = new("DosProcessManagerTests");
+        string isoPath = CreateOverlayCdImage(tempFile);
+        context.DriveManager.MountImageAsCdRom('D', isoPath);
+
+        // Act
+        const ushort loadSegment = 0x4000;
+        const ushort relocationFactor = 0x1234;
+        DosExecResult result = context.ProcessManager.LoadOverlay("D:OVERLAY.EXE", loadSegment, relocationFactor);
+
+        // Assert
+        result.Success.Should().BeTrue();
+        context.Memory.UInt16[MemoryUtils.ToPhysicalAddress(loadSegment, 0)].Should()
+            .Be((ushort)(0x0042 + relocationFactor),
+                "the overlay bytes read from the CD image must be relocated like a host-file overlay");
+        LoadedImage image = context.Registry.Images.Should().ContainSingle().Subject;
+        image.Kind.Should().Be(LoadedImageKind.DosOverlay);
+        image.Name.Should().Be(@"D:\OVERLAY.EXE");
+        image.FirstSegment.Should().Be(loadSegment);
+
+        // The mounted image keeps the ISO file open until the drive is unmounted.
+        context.DriveManager.Unmount('D');
+    }
+
+    private static string CreateOverlayCdImage(TempFile tempFile) {
+        string sourceDirectory = tempFile.CreateDirectory("overlay_cd_source");
+        byte[] overlayBytes = File.ReadAllBytes(
+            Path.Join(AppContext.BaseDirectory, "Resources", ResourceDirectory, "overlay_exe_image_with_relocation.bin"));
+        File.WriteAllBytes(Path.Join(sourceDirectory, "OVERLAY.EXE"), overlayBytes);
+        using VirtualIsoImage virtualIsoImage = new VirtualIsoImage(sourceDirectory, "SPICE86");
+        byte[] isoBytes = new byte[virtualIsoImage.TotalSectors * 2048];
+        for (int lba = 0; lba < virtualIsoImage.TotalSectors; lba++) {
+            int bytesRead = virtualIsoImage.Read(lba, isoBytes.AsSpan(lba * 2048, 2048), CdSectorMode.CookedData2048);
+            bytesRead.Should().Be(2048, $"a full cooked sector must exist at LBA {lba}");
+        }
+
+        return tempFile.CreateFile("overlay_disc.iso", isoBytes);
+    }
+
+    [Fact]
     public void LoadOverlay_RegistersOverlayImage() {
         // Arrange
         DosProcessManagerTestContext context = CreateContext();
         context.ProcessManager.CreateRootCommandComPsp();
 
         using TempFile tempFile = new("DosProcessManagerTests");
-        string overlayFilePath =
+        string overlayHostPath =
             CreateFileFromResource(tempFile, "overlay.exe", "overlay_exe_image_with_relocation.bin");
+        string overlayDosPath = AddFileToZDrive(context, overlayHostPath);
 
         // Act
         const ushort loadSegment = 0x4000;
-        DosExecResult result = context.ProcessManager.LoadOverlay(overlayFilePath, loadSegment, 0x1234);
+        DosExecResult result = context.ProcessManager.LoadOverlay(overlayDosPath, loadSegment, 0x1234);
 
         // Assert
         result.Success.Should().BeTrue();
-        DosExeFile exeFile = new(new ByteArrayReaderWriter(File.ReadAllBytes(overlayFilePath)));
+        DosExeFile exeFile = new(new ByteArrayReaderWriter(File.ReadAllBytes(overlayHostPath)));
         LoadedImage image = context.Registry.Images.Should().ContainSingle().Subject;
         image.Kind.Should().Be(LoadedImageKind.DosOverlay);
-        image.Name.Should().Be(overlayFilePath);
+        image.Name.Should().Be(overlayDosPath);
         image.FirstSegment.Should().Be(loadSegment);
         image.StartAddress.Should().Be(MemoryUtils.ToPhysicalAddress(loadSegment, 0));
         image.SizeInBytes.Should().Be(exeFile.ProgramSize);
@@ -649,8 +696,9 @@ public class DosProcessManagerTests {
         context.ProcessManager.CreateRootCommandComPsp();
 
         using TempFile tempFile = new("DosProcessManagerTests");
-        string overlayFilePath =
+        string overlayHostPath =
             CreateFileFromResource(tempFile, "overlay.exe", "overlay_exe_image_with_relocation.bin");
+        string overlayDosPath = AddFileToZDrive(context, overlayHostPath);
 
         const ushort loadSegment = 0x4000;
         const ushort relocationFactor = 0x1234;
@@ -659,7 +707,7 @@ public class DosProcessManagerTests {
             relocatedWordAtEvent = context.Memory.UInt16[MemoryUtils.ToPhysicalAddress(loadSegment, 0)];
 
         // Act
-        DosExecResult result = context.ProcessManager.LoadOverlay(overlayFilePath, loadSegment, relocationFactor);
+        DosExecResult result = context.ProcessManager.LoadOverlay(overlayDosPath, loadSegment, relocationFactor);
 
         // Assert
         result.Success.Should().BeTrue();
@@ -739,7 +787,7 @@ public class DosProcessManagerTests {
             new DosDateTime(emulatedClock, loggerService),
             loggerService);
 
-        return new DosProcessManagerTestContext(memory, processManager, state, memoryManager, registry, zDrive);
+        return new DosProcessManagerTestContext(memory, processManager, state, memoryManager, registry, zDrive, driveManager);
     }
 
     private static DosProgramSegmentPrefix GetRootPsp(DosProcessManagerTestContext context) {
@@ -838,13 +886,15 @@ public class DosProcessManagerTests {
 
     private sealed class DosProcessManagerTestContext {
         public DosProcessManagerTestContext(Memory memory, DosProcessManager processManager,
-            State state, DosMemoryManager memoryManager, LoadedImageRegistry registry, MemoryDrive zDrive) {
+            State state, DosMemoryManager memoryManager, LoadedImageRegistry registry, MemoryDrive zDrive,
+            DosDriveManager driveManager) {
             Memory = memory;
             ProcessManager = processManager;
             State = state;
             MemoryManager = memoryManager;
             Registry = registry;
             ZDrive = zDrive;
+            DriveManager = driveManager;
         }
 
         public Memory Memory { get; }
@@ -853,6 +903,7 @@ public class DosProcessManagerTests {
         public DosMemoryManager MemoryManager { get; }
         public LoadedImageRegistry Registry { get; }
         public MemoryDrive ZDrive { get; }
+        public DosDriveManager DriveManager { get; }
 
         /// <summary>
         /// Gets the current PSP segment directly from the DOS SDA.
