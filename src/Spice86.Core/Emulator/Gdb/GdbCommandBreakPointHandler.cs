@@ -12,7 +12,7 @@ using Spice86.Shared.Utils;
 /// <summary>
 /// Handles GDB commands related to breakpoints and stepping through instructions.
 /// </summary>
-public class GdbCommandBreakpointHandler {
+public class GdbCommandBreakpointHandler : IDisposable {
     private readonly ILogger _loggerService;
     private readonly GdbIo _gdbIo;
     private volatile bool _resumeEmulatorOnCommandEnd = true;
@@ -21,6 +21,7 @@ public class GdbCommandBreakpointHandler {
     private readonly CPU.State _state;
     private readonly IMemory _memory;
     private readonly GdbBreakpointCommandParser _commandParser;
+    private readonly Dictionary<(int Type, long Address, int Kind), AddressBreakPoint> _installed = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="GdbCommandBreakpointHandler"/> class.
@@ -69,12 +70,23 @@ public class GdbCommandBreakpointHandler {
     /// <param name="commandContent">The breakpoint command string.</param>
     /// <returns>A response string to send back to GDB.</returns>
     public string AddBreakpoint(string commandContent) {
-        BreakPoint? breakPoint = ParseBreakPoint(commandContent);
-        if (breakPoint is not null) {
-            _emulatorBreakpointsManager.ToggleBreakPoint(breakPoint, true);
-            if (_loggerService.IsEnabled(LogLevel.Debug)) {
-                _loggerService.LogDebug("Breakpoint added!\n{@BreakPoint}", breakPoint);
+        GdbBreakpointCommand? command = _commandParser.Parse(commandContent);
+        if (command is null || _commandParser.CreateBreakPoint(command, OnBreakPointReached) is not AddressBreakPoint breakpoint) {
+            return _gdbIo.GenerateResponse("");
+        }
+
+        (int Type, long Address, int Kind) key = (command.Type, breakpoint.Address, command.Kind);
+        if (_installed.TryGetValue(key, out AddressBreakPoint? previous)) {
+            if (previous.ConditionExpression == breakpoint.ConditionExpression) {
+                return _gdbIo.GenerateResponse("OK");
             }
+            _emulatorBreakpointsManager.ToggleBreakPoint(previous, on: false);
+        }
+
+        _installed[key] = breakpoint;
+        _emulatorBreakpointsManager.ToggleBreakPoint(breakpoint, on: true);
+        if (_loggerService.IsEnabled(LogLevel.Debug)) {
+            _loggerService.LogDebug("Breakpoint added!\n{@BreakPoint}", breakpoint);
         }
         return _gdbIo.GenerateResponse("OK");
     }
@@ -152,15 +164,41 @@ public class GdbCommandBreakpointHandler {
     /// <param name="commandContent">The breakpoint command string.</param>
     /// <returns>Either an empty string if the breakpoint string could not be parsed, or "OK"</returns>
     public string RemoveBreakpoint(string commandContent) {
-        BreakPoint? breakPoint = ParseBreakPoint(commandContent);
-        if (breakPoint == null) {
+        GdbBreakpointCommand? command = _commandParser.Parse(commandContent);
+        if (command is null || _commandParser.Validate(command) is not { } validated) {
             return _gdbIo.GenerateResponse("");
         }
-        _emulatorBreakpointsManager.ToggleBreakPoint(breakPoint, false);
-        if (_loggerService.IsEnabled(LogLevel.Debug)) {
-            _loggerService.LogDebug("Breakpoint removed@!\n{@BreakPoint}", breakPoint);
+
+        if (_installed.Remove((command.Type, validated.Address, command.Kind), out AddressBreakPoint? breakpoint)) {
+            _emulatorBreakpointsManager.ToggleBreakPoint(breakpoint, on: false);
+            if (_loggerService.IsEnabled(LogLevel.Debug)) {
+                _loggerService.LogDebug("Breakpoint removed@!\n{@BreakPoint}", breakpoint);
+            }
         }
         return _gdbIo.GenerateResponse("OK");
+    }
+
+    /// <summary>
+    /// Removes the breakpoints installed by this handler and unsubscribes from pause notifications.
+    /// </summary>
+    public void Dispose() {
+        _pauseHandler.Paused -= OnPauseFromEmulator;
+        if (_installed.Count == 0) {
+            return;
+        }
+
+        bool resume = !_pauseHandler.IsPaused;
+        if (resume) {
+            _pauseHandler.RequestPause("To remove GDB breakpoints after a disconnect");
+        }
+        try {
+            _emulatorBreakpointsManager.RemoveBreakpoints(_installed.Values);
+            _installed.Clear();
+        } finally {
+            if (resume) {
+                _pauseHandler.Resume();
+            }
+        }
     }
 
     /// <summary>

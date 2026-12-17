@@ -87,7 +87,7 @@ public sealed class GdbServer : IDisposable {
     /// <param name="gdbIo">The GdbIo instance used to communicate with the GDB client.</param>
     private void AcceptOneConnection(GdbIo gdbIo) {
         gdbIo.WaitForConnection();
-        GdbCommandHandler gdbCommandHandler = new GdbCommandHandler(
+        using GdbCommandHandler gdbCommandHandler = new GdbCommandHandler(
             _memory,
             _functionHandlerProvider,
             _state,

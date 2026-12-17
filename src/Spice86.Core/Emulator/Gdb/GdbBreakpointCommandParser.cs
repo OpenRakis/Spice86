@@ -53,25 +53,33 @@ public class GdbBreakpointCommandParser {
     /// <param name="onBreakPointReached">Callback when breakpoint is reached.</param>
     /// <returns>A BreakPoint object, or null if conversion fails.</returns>
     public BreakPoint? CreateBreakPoint(GdbBreakpointCommand gdbCommand, Action<BreakPoint, long> onBreakPointReached) {
-        BreakPointType? breakPointType = MapGdbTypeToBreakPointType(gdbCommand.Type);
-        if (breakPointType is null) {
-            return null;
-        }
-
-        long? address = ParseAndValidateAddress(gdbCommand.Address);
-        if (address is null) {
+        if (Validate(gdbCommand) is not { } validated) {
             return null;
         }
 
         (Func<long, bool>? condition, string? conditionExpression) = CompileConditionIfPresent(gdbCommand.ConditionExpression);
 
         return new AddressBreakPoint(
-            breakPointType.Value,
-            address.Value,
+            validated.BreakPointType,
+            validated.Address,
             onBreakPointReached,
             isRemovedOnTrigger: false,
             condition,
             conditionExpression);
+    }
+
+    internal (BreakPointType BreakPointType, long Address)? Validate(GdbBreakpointCommand command) {
+        BreakPointType? breakPointType = MapGdbTypeToBreakPointType(command.Type);
+        if (breakPointType is null) {
+            return null;
+        }
+
+        long? address = ParseAndValidateAddress(command.Address);
+        if (address is null) {
+            return null;
+        }
+
+        return (breakPointType.Value, address.Value);
     }
 
     private (string baseCommand, string? conditionExpression) SeparateConditionFromCommand(string command) {
@@ -115,14 +123,14 @@ public class GdbBreakpointCommandParser {
             return null;
         }
 
-        int? type = ParseIntField(parts[0], "type");
+        int? type = ParseIntField(parts[0], "type", NumberStyles.Integer);
         if (type is null) {
             return null;
         }
 
         string address = parts[1];
 
-        int? kind = ParseIntField(parts[2], "kind");
+        int? kind = ParseIntField(parts[2], "kind", NumberStyles.HexNumber);
         if (kind is null) {
             return null;
         }
@@ -130,8 +138,8 @@ public class GdbBreakpointCommandParser {
         return new GdbBreakpointCommand(type.Value, address, kind.Value, conditionExpression);
     }
 
-    private int? ParseIntField(string value, string fieldName) {
-        if (int.TryParse(value, out int result)) {
+    private int? ParseIntField(string value, string fieldName, NumberStyles style) {
+        if (int.TryParse(value, style, CultureInfo.InvariantCulture, out int result)) {
             return result;
         }
 

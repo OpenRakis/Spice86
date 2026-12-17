@@ -15,7 +15,7 @@ using System.Linq;
 /// <summary>
 /// The class responsible for answering to custom GDB commands.
 /// </summary>
-public class GdbCommandHandler {
+public class GdbCommandHandler : IDisposable {
     private readonly ILogger _loggerService;
     private readonly GdbCommandBreakpointHandler _gdbCommandBreakpointHandler;
     private readonly GdbCommandMemoryHandler _gdbCommandMemoryHandler;
@@ -67,6 +67,13 @@ public class GdbCommandHandler {
     /// Are we connected to the GDB client or not.
     /// </summary>
     public bool IsConnected { get; private set; } = true;
+
+    /// <summary>
+    /// Removes breakpoints owned by this GDB connection.
+    /// </summary>
+    public void Dispose() {
+        _gdbCommandBreakpointHandler.Dispose();
+    }
 
     internal void PauseEmulator() {
         _gdbCommandBreakpointHandler.ResumeEmulatorOnCommandEnd = false;
@@ -130,6 +137,7 @@ public class GdbCommandHandler {
     private string Detach() {
         IsConnected = false;
         _gdbCommandBreakpointHandler.ResumeEmulatorOnCommandEnd = true;
+        _gdbCommandBreakpointHandler.Dispose();
         return _gdbIo.GenerateResponse("");
     }
 
