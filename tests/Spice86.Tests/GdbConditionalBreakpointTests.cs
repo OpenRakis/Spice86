@@ -2,6 +2,10 @@ namespace Spice86.Tests;
 
 using FluentAssertions;
 
+using Microsoft.Extensions.Logging;
+
+using NSubstitute;
+
 using Spice86.Core.Emulator.CPU;
 using Spice86.Core.Emulator.Gdb;
 using Spice86.Core.Emulator.Memory;
@@ -26,6 +30,7 @@ public class GdbConditionalBreakpointTests : IDisposable {
     
     public GdbConditionalBreakpointTests() {
         _fixture = new BreakpointTestFixture();
+        _fixture.LoggerService.IsEnabled(LogLevel.Debug).Returns(true);
     }
     
     public void Dispose() {
@@ -173,6 +178,180 @@ public class GdbConditionalBreakpointTests : IDisposable {
         breakpoint.Should().NotBeNull();
         AddressBreakPoint addressBreakpoint = (AddressBreakPoint)breakpoint!;
         addressBreakpoint.ConditionExpression.Should().BeNull();
+    }
+
+    private int HitCount() {
+        // The callback logs before returning early because the port-0 test client is disconnected.
+        return _fixture.LoggerService.ReceivedCalls().Count(call =>
+            call.GetMethodInfo().Name == nameof(ILogger.Log)
+            && call.GetArguments()[0] is LogLevel.Debug
+            && call.GetArguments()[2]?.ToString()?.StartsWith("Breakpoint reached!", StringComparison.Ordinal) == true);
+    }
+
+    [Fact]
+    public async Task RemoveBreakpointRemovesTheInstalledBreakpointAcrossHexFormatting() {
+        GdbLogCapture capture = new();
+        using GdbIo gdbIo = new(0, capture);
+        using TcpClient client = new();
+        await ConnectGdbClient(gdbIo, client, capture);
+        GdbCommandBreakpointHandler handler = CreateGdbHandler(gdbIo);
+        handler.AddBreakpoint("0,f63e,1").Should().Be(gdbIo.GenerateResponse("OK"));
+        BreakpointsManager.CheckExecutionBreakPointsAt(0xF63E);
+        string stop = gdbIo.GenerateResponse("S05");
+        ReadExactly(client, stop.Length).Should().Be(stop);
+        handler.RemoveBreakpoint("0,0F63E,01").Should().Be(gdbIo.GenerateResponse("OK"));
+        handler.ContinueCommand();
+        _fixture.PauseHandler.Resume();
+        BreakpointsManager.CheckExecutionBreakPointsAt(0xF63E);
+        string marker = AppendMarker(gdbIo);
+        ReadExactly(client, marker.Length).Should().Be(marker);
+        _fixture.PauseHandler.IsPaused.Should().BeFalse();
+    }
+
+    [Fact]
+    public void RemoveBreakpointPreservesAnotherOwnersBreakpointAtTheSameAddress() {
+        using GdbIo gdbIo = new(0, _fixture.LoggerService);
+        GdbCommandBreakpointHandler handler = CreateGdbHandler(gdbIo);
+        int userHitCount = 0;
+        AddressBreakPoint userBreakpoint = new(
+            BreakPointType.CPU_EXECUTION_ADDRESS,
+            0xF63E,
+            (_, _) => userHitCount++,
+            isRemovedOnTrigger: false) {
+            IsUserBreakpoint = true
+        };
+        BreakpointsManager.ToggleBreakPoint(userBreakpoint, on: true);
+
+        handler.AddBreakpoint("0,f63e,1");
+        handler.RemoveBreakpoint("0,f63e,1").Should().Be(gdbIo.GenerateResponse("OK"));
+        BreakpointsManager.CheckExecutionBreakPointsAt(0xF63E);
+
+        userHitCount.Should().Be(1);
+        HitCount().Should().Be(0);
+    }
+
+    [Fact]
+    public void RemoveBreakpointPreservesAnotherHandlersBreakpointAtTheSameKey() {
+        using GdbIo firstIo = new(0, _fixture.LoggerService);
+        using GdbIo secondIo = new(0, _fixture.LoggerService);
+        GdbCommandBreakpointHandler firstHandler = CreateGdbHandler(firstIo);
+        GdbCommandBreakpointHandler secondHandler = CreateGdbHandler(secondIo);
+
+        firstHandler.AddBreakpoint("0,f63e,1;X:ax==1");
+        secondHandler.AddBreakpoint("0,f63e,1;X:ax==2");
+        firstHandler.RemoveBreakpoint("0,f63e,1").Should().Be(firstIo.GenerateResponse("OK"));
+
+        State.AX = 1;
+        BreakpointsManager.CheckExecutionBreakPointsAt(0xF63E);
+        HitCount().Should().Be(0);
+
+        State.AX = 2;
+        BreakpointsManager.CheckExecutionBreakPointsAt(0xF63E);
+        HitCount().Should().Be(1);
+    }
+
+    [Fact]
+    public void RemoveBreakpointRemovesMemoryReadWriteAndAccessBreakpointsIndependently() {
+        using GdbIo gdbIo = new(0, _fixture.LoggerService);
+        GdbCommandBreakpointHandler handler = CreateGdbHandler(gdbIo);
+        handler.AddBreakpoint("2,2000,1");
+        handler.AddBreakpoint("3,2000,1");
+        handler.AddBreakpoint("4,2000,1");
+
+        Memory.UInt8[0x2000] = 1;
+        HitCount().Should().Be(2);
+        _ = Memory.UInt8[0x2000];
+        HitCount().Should().Be(4);
+
+        handler.RemoveBreakpoint("2,2000,1").Should().Be(gdbIo.GenerateResponse("OK"));
+        Memory.UInt8[0x2000] = 2;
+        HitCount().Should().Be(5);
+
+        handler.RemoveBreakpoint("3,2000,1").Should().Be(gdbIo.GenerateResponse("OK"));
+        _ = Memory.UInt8[0x2000];
+        HitCount().Should().Be(6);
+
+        handler.RemoveBreakpoint("4,2000,1").Should().Be(gdbIo.GenerateResponse("OK"));
+        Memory.UInt8[0x2000] = 3;
+        _ = Memory.UInt8[0x2000];
+        HitCount().Should().Be(6);
+    }
+
+    [Fact]
+    public void DuplicateAddInstallsOneBreakpointAndRepeatedRemoveStaysSuccessful() {
+        using GdbIo gdbIo = new(0, _fixture.LoggerService);
+        GdbCommandBreakpointHandler handler = CreateGdbHandler(gdbIo);
+
+        handler.AddBreakpoint("0,f63e,1").Should().Be(gdbIo.GenerateResponse("OK"));
+        handler.AddBreakpoint("0,f63e,1").Should().Be(gdbIo.GenerateResponse("OK"));
+        BreakpointsManager.CheckExecutionBreakPointsAt(0xF63E);
+        HitCount().Should().Be(1);
+
+        handler.RemoveBreakpoint("0,f63e,1").Should().Be(gdbIo.GenerateResponse("OK"));
+        handler.RemoveBreakpoint("0,f63e,1").Should().Be(gdbIo.GenerateResponse("OK"));
+        BreakpointsManager.CheckExecutionBreakPointsAt(0xF63E);
+        HitCount().Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("1,f63e,1")]
+    [InlineData("0,f63e,a")]
+    public void BreakpointTypeAndKindMakeKeysIndependent(string secondPacket) {
+        using GdbIo gdbIo = new(0, _fixture.LoggerService);
+        GdbCommandBreakpointHandler handler = CreateGdbHandler(gdbIo);
+
+        handler.AddBreakpoint("0,f63e,1");
+        handler.AddBreakpoint(secondPacket);
+        BreakpointsManager.CheckExecutionBreakPointsAt(0xF63E);
+        HitCount().Should().Be(2);
+
+        handler.RemoveBreakpoint("0,f63e,1").Should().Be(gdbIo.GenerateResponse("OK"));
+        BreakpointsManager.CheckExecutionBreakPointsAt(0xF63E);
+        HitCount().Should().Be(3);
+
+        handler.RemoveBreakpoint(secondPacket).Should().Be(gdbIo.GenerateResponse("OK"));
+        BreakpointsManager.CheckExecutionBreakPointsAt(0xF63E);
+        HitCount().Should().Be(3);
+    }
+
+    [Fact]
+    public void ReinstallWithChangedConditionReplacesItAndRemovalIgnoresTheCondition() {
+        using GdbIo gdbIo = new(0, _fixture.LoggerService);
+        GdbCommandBreakpointHandler handler = CreateGdbHandler(gdbIo);
+
+        handler.AddBreakpoint("0,f63e,1;X:ax==1");
+        handler.AddBreakpoint("0,f63e,1;X:ax==2");
+        State.AX = 1;
+        BreakpointsManager.CheckExecutionBreakPointsAt(0xF63E);
+        HitCount().Should().Be(0);
+
+        State.AX = 2;
+        BreakpointsManager.CheckExecutionBreakPointsAt(0xF63E);
+        HitCount().Should().Be(1);
+
+        handler.RemoveBreakpoint("0,f63e,1").Should().Be(gdbIo.GenerateResponse("OK"));
+        BreakpointsManager.CheckExecutionBreakPointsAt(0xF63E);
+        HitCount().Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RemovingGdbBreakpointsDuringUserStopDoesNotRepeatTheStop(bool removeOnTrigger) {
+        using GdbIo io = new(0, _fixture.LoggerService);
+        GdbCommandBreakpointHandler handler = CreateGdbHandler(io);
+        handler.AddBreakpoint("0,f63e,1");
+        handler.AddBreakpoint("1,f63e,1");
+        int stops = 0;
+        AddressBreakPoint user = new(BreakPointType.CPU_EXECUTION_ADDRESS, 0xF63E, (_, _) => {
+            stops++;
+            handler.RemoveBreakpoint("0,f63e,1");
+            handler.RemoveBreakpoint("1,f63e,1");
+        }, isRemovedOnTrigger: removeOnTrigger) { IsUserBreakpoint = true };
+        BreakpointsManager.ToggleBreakPoint(user, on: true);
+        BreakpointsManager.CheckExecutionBreakPointsAt(0xF63E);
+        stops.Should().Be(1);
+        HitCount().Should().Be(0);
     }
 
     private static readonly TimeSpan GuardTimeout = TimeSpan.FromSeconds(10);
