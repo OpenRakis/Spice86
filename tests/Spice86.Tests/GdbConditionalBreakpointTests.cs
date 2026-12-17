@@ -334,6 +334,26 @@ public class GdbConditionalBreakpointTests : IDisposable {
         HitCount().Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RemovingGdbBreakpointsDuringUserStopDoesNotRepeatTheStop(bool removeOnTrigger) {
+        using GdbIo io = new(0, _fixture.LoggerService);
+        GdbCommandBreakpointHandler handler = CreateGdbHandler(io);
+        handler.AddBreakpoint("0,f63e,1");
+        handler.AddBreakpoint("1,f63e,1");
+        int stops = 0;
+        AddressBreakPoint user = new(BreakPointType.CPU_EXECUTION_ADDRESS, 0xF63E, (_, _) => {
+            stops++;
+            handler.RemoveBreakpoint("0,f63e,1");
+            handler.RemoveBreakpoint("1,f63e,1");
+        }, isRemovedOnTrigger: removeOnTrigger) { IsUserBreakpoint = true };
+        BreakpointsManager.ToggleBreakPoint(user, on: true);
+        BreakpointsManager.CheckExecutionBreakPointsAt(0xF63E);
+        stops.Should().Be(1);
+        HitCount().Should().Be(0);
+    }
+
     private static readonly TimeSpan GuardTimeout = TimeSpan.FromSeconds(10);
 
     /// <summary>
