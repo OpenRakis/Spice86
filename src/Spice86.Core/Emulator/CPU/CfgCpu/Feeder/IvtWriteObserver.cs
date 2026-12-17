@@ -6,6 +6,8 @@ using Spice86.Core.Emulator.Memory;
 using Spice86.Core.Emulator.VM.Breakpoint;
 using Spice86.Shared.Emulator.Memory;
 
+using System.Buffers.Binary;
+
 /// <summary>
 /// Watches every IVT cell that can hold code for guest interrupt-handler installs, written directly
 /// or through DOS AH=25h, and queues completed targets for speculative discovery. The BIOS data
@@ -14,8 +16,6 @@ using Spice86.Shared.Emulator.Memory;
 /// it, and a half-written far pointer is never evaluated.
 /// </summary>
 internal sealed class IvtWriteObserver {
-    private static readonly byte[] MachineInvocableDosVectors = [0x1B, 0x23, 0x24, 0x28];
-
     private readonly List<MultiByteWriteBreakpoint> _cells = new();
     private readonly HashSet<SegmentedAddress> _emulatorAddresses;
     private readonly IMemory _memory;
@@ -30,20 +30,21 @@ internal sealed class IvtWriteObserver {
         _emulatorAddresses = new HashSet<SegmentedAddress>(installed.Addresses);
         HashSet<byte> entryVectors = new(installed.HardwareVectorNumbers);
         entryVectors.UnionWith(installed.ChainedVectorNumbers);
-        entryVectors.UnionWith(MachineInvocableDosVectors);
         for (int i = 0; i < ivt.Count; i++) {
             byte vector = (byte)i;
             if (vector is 0x1D or 0x1E or 0x1F or 0x22 or 0x41 or 0x43 or 0x46) {
                 continue;
             }
             bool registerEntry = entryVectors.Contains(vector);
-            _cells.Add(new MultiByteWriteBreakpoint(memory, breakpoints, (uint)(i * ivt.ValueSize),
-                ivt.ValueSize, value => OnCellCompleted(vector, value, registerEntry)));
+            MultiByteWriteBreakpoint cell = new(memory, (uint)(i * ivt.ValueSize), ivt.ValueSize,
+                bytes => OnCellCompleted(vector, bytes, registerEntry));
+            breakpoints.ToggleBreakPoint(cell, AddressOperation.WRITE, true);
+            _cells.Add(cell);
         }
     }
 
-    private void OnCellCompleted(byte vector, uint value, bool registerEntry) {
-        SegmentedAddress target = new((ushort)(value >> 16), (ushort)value);
+    private void OnCellCompleted(byte vector, ReadOnlySpan<byte> bytes, bool registerEntry) {
+        SegmentedAddress target = new(BinaryPrimitives.ReadUInt16LittleEndian(bytes[2..]), BinaryPrimitives.ReadUInt16LittleEndian(bytes));
         if (_memory.A20Gate.TransformAddress(target.Linear) < (MemoryMap.FreeMemoryStartSegment << 4)
             || _emulatorAddresses.Contains(target)) {
             return;

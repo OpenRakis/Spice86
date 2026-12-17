@@ -16,6 +16,7 @@ using Spice86.Shared.Emulator.Memory;
 using Spice86.Shared.Interfaces;
 
 using System;
+using System.Collections.Frozen;
 using System.Reflection;
 
 /// <summary>
@@ -89,6 +90,9 @@ public abstract class InterruptHandler : IndexBasedDispatcher<IRunnable>, IInter
 
     /// <inheritdoc />
     public abstract byte VectorNumber { get; }
+
+    /// <inheritdoc />
+    public virtual IReadOnlySet<byte> ChainedVectorNumbers => FrozenSet<byte>.Empty;
 
     /// <summary>Register the handler reads to select the service to run. Used only when the
     /// type declares its services with the selector form of

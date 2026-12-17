@@ -396,4 +396,14 @@ public class BreakPointHolderTests {
         Assert.True(triggeredAt105Again);
         Assert.True(triggeredAt106);
     }
+
+    [Fact]
+    public void ExplicitlyKeyedOneShotIsRemovedFromItsAddress() {
+        BreakPointHolder holder = new();
+        UnconditionalBreakPoint point = new(BreakPointType.MEMORY_WRITE, (_, _) => { }, true);
+        holder.ToggleBreakPointAt(point, 0x105, true);
+        Assert.True(holder.TriggerMatchingBreakPoints(0x105));
+        Assert.True(holder.IsEmpty);
+        Assert.False(holder.TriggerMatchingBreakPoints(0x105));
+    }
 }

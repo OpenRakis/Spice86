@@ -52,6 +52,14 @@ public class BreakPointHolder {
     /// <param name="on">True to enable the breakpoint; false to disable it.</param>
     public void ToggleBreakPoint(BreakPoint breakPoint, bool on) {
         switch (breakPoint) {
+            case MultiByteWriteBreakpoint region:
+                for (int i = 0; i < region.Size; i++) {
+                    ToggleBreakPointAt(region, region.Start + (uint)i, on);
+                }
+                if (!on) {
+                    region.Reset();
+                }
+                break;
             case MultiAddressBreakPoint:
                 throw new InvalidOperationException(
                     "A multi-address breakpoint has no address of its own; use ToggleBreakPointAt.");
@@ -124,10 +132,6 @@ public class BreakPointHolder {
         if (_addressBreakPoints.Count > 0 && _addressFilter.Contains(address)) {
             if (_addressBreakPoints.TryGetValue(address, out List<BreakPoint>? breakPointList)) {
                 triggered = TriggerBreakPointsFromList(breakPointList, address);
-                if (breakPointList.Count == 0) {
-                    _addressBreakPoints.Remove(address);
-                    _addressFilter.Clear(address);
-                }
             }
         }
 
@@ -146,8 +150,11 @@ public class BreakPointHolder {
                 continue;
             }
             if (breakPoint.IsRemovedOnTrigger) {
-                breakPointList.RemoveAt(i);
-                UnregisterBreakPointAt(breakPoint);
+                if (breakPoint is MultiByteWriteBreakpoint || ReferenceEquals(breakPointList, _unconditionalBreakPoints)) {
+                    ToggleBreakPoint(breakPoint, false);
+                } else {
+                    ToggleBreakPointAt(breakPoint, address, false);
+                }
             }
             // trigger it later because action might try to delete it
             breakPoint.Trigger(address);

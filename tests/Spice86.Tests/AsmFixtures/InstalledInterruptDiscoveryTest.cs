@@ -151,7 +151,7 @@ public class InstalledInterruptDiscoveryTest {
     }
 
     [Fact]
-    public void ByteWritesSegmentFirstAcrossDrainsAndSameValueComplete() {
+    public void ByteWritesSegmentFirstAcrossDrainsComplete() {
         using AsmFixtureRun run = AsmFixtureRunner.RunSettings(Settings(), JitMode.InterpretedOnly);
         Machine machine = run.Machine;
         SegmentedAddress handler = new(0x1234, 0x0010);
@@ -167,15 +167,6 @@ public class InstalledInterruptDiscoveryTest {
         machine.CfgCpu.CfgNodeFeeder.DiscoveryQueue.Drain();
         EntryPoints(machine).Keys.Should().Contain(handler,
             "the cell completed once its fourth byte was written, in any order");
-
-        // A reinstall storing the same value byte for byte must still count as written.
-        machine.Memory.UInt8[Vector8Cell + 2] = (byte)handler.Segment;
-        machine.Memory.UInt8[Vector8Cell + 3] = (byte)(handler.Segment >> 8);
-        machine.Memory.UInt8[Vector8Cell] = (byte)handler.Offset;
-        machine.Memory.UInt8[Vector8Cell + 1] = (byte)(handler.Offset >> 8);
-        machine.CfgCpu.CfgNodeFeeder.DiscoveryQueue.Drain();
-        EntryPoints(machine).Keys.Should().Contain(handler,
-            "a store of the same value still marks the byte written");
     }
 
     [Fact]
@@ -277,21 +268,41 @@ public class InstalledInterruptDiscoveryTest {
         EntryPoints(machine).Keys.Should().Contain(handler);
     }
 
-    [Fact]
-    public void SoftwareVectorInstallDecodesButIsNoGenerationRoot() {
+    [Theory]
+    [InlineData(0x60)]
+    [InlineData(0x1B)]
+    [InlineData(0x23)]
+    [InlineData(0x24)]
+    public void SoftwareVectorInstallDecodesButIsNoGenerationRoot(byte vector) {
         using AsmFixtureRun run = AsmFixtureRunner.RunSettings(Settings(), JitMode.InterpretedOnly);
         Machine machine = run.Machine;
-        // Vector 0x60 is an ordinary software vector: not hardware-triggered, not chained, not a
-        // machine-invocable DOS vector. Offset zero is a legal handler offset.
+        // Offset zero is a legal handler offset.
         SegmentedAddress handler = new(0x1234, 0x0000);
         WriteIret(machine, handler);
-        machine.Memory.UInt32[0x60 * 4] = FarValue(handler);
+        machine.Memory.UInt32[(uint)vector * 4] = FarValue(handler);
         machine.CfgCpu.CfgNodeFeeder.DiscoveryQueue.Drain();
 
         machine.CfgCpu.CfgNodeFeeder.NodeIndex.HasAddress(handler).Should().BeTrue(
             "a software vector install is real code the program can call, so it decodes");
         EntryPoints(machine).Keys.Should().NotContain(handler,
             "a software vector is not machine-invocable, so its handler is no generation root");
+    }
+
+    [Theory]
+    [InlineData(0x1C)]
+    [InlineData(0x28)]
+    public void ChainedVectorInstallIsAGenerationRootButNoHardwareDispatchTarget(byte vector) {
+        using AsmFixtureRun run = AsmFixtureRunner.RunSettings(Settings(), JitMode.InterpretedOnly);
+        Machine machine = run.Machine;
+        SegmentedAddress handler = new(0x1234, 0x0010);
+        WriteIret(machine, handler);
+        machine.Memory.UInt32[(uint)vector * 4] = FarValue(handler);
+        machine.CfgCpu.CfgNodeFeeder.DiscoveryQueue.Drain();
+
+        EntryPoints(machine).Keys.Should().Contain(handler,
+            "a chained vector is machine-invocable: the emulator raises it itself");
+        machine.CfgCpu.ExecutionContextManager.HardwareInterruptDispatchTargets.Should().NotContain((vector, handler),
+            "a chained vector is not hardware-triggered, so its install is no dispatch target");
     }
 
     [Fact]

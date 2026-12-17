@@ -72,7 +72,7 @@ internal sealed record HardwareInterruptSetup {
             targets[vector] = interruptVectorTable[vector];
         }
         Dictionary<byte, SegmentedAddress> chainedTargets = new();
-        foreach (byte vector in installed.ChainedVectorNumbers) {
+        foreach (byte vector in installed.HardwareChainedVectorNumbers) {
             chainedTargets[vector] = interruptVectorTable[vector];
         }
         return new HardwareInterruptSetup {
