@@ -640,6 +640,8 @@ internal static class AsmScenarioCatalog {
             AsmScenario.FromFixture("lockprefix", AsmFixtureCatalog.LockPrefix),
             AsmScenario.FromFixture("selfmodifyvalue", () => AsmFixtureCatalog.SelfModifyValue()
                 .WithEngineAssertions(AsmScenarioEngineAssertions.SelfModifyValue)),
+            AsmScenario.FromFixture("selfmodifyshift", () => AsmFixtureCatalog.SelfModifyShift()
+                .WithEngineAssertions(AsmScenarioEngineAssertions.SelfModifyShift)),
             AsmScenario.FromFixture("selfmodifyinstructions", AsmFixtureCatalog.SelfModifyInstructions),
             AsmScenario.FromFixture("selfmodifyrep", AsmFixtureCatalog.SelfModifyRep),
             AsmScenario.FromFixture("selfmodifyterminator", () => AsmFixtureCatalog.SelfModifyTerminator()

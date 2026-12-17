@@ -1053,6 +1053,8 @@ selfmodifyje.spec	program	0	0	0	0	2	1	1	1	1	4	0	0	18	0	AluCalls<=0 CheckExternal
 selfmodifyje.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	AluCalls<=0 CheckExternalEvents<=0 GotoStatements<=0 RawMemoryAccesses<=0 StatusFlagReads<=0
 selfmodifyrep.spec	program	0	0	0	0	16	15	10	1	2	2	0	0	41	5	-
 selfmodifyrep.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	7	0	-
+selfmodifyshift.spec	program	0	0	0	0	5	6	5	1	2	3	0	0	21	1	-
+selfmodifyshift.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
 selfmodifyterminator.spec	program	0	0	0	0	3	6	6	1	3	3	1	0	36	1	-
 selfmodifyterminator.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	8	0	-
 selfmodifyvalue.spec	program	0	0	0	0	0	2	2	2	4	6	0	0	16	0	-

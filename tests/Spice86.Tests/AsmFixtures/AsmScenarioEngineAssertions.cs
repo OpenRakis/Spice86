@@ -155,6 +155,16 @@ internal static class AsmScenarioEngineAssertions {
         }
     }
 
+    /// <summary>Checks that the surviving SHL reads its count from the modified byte.</summary>
+    public static void SelfModifyShift(AsmRunScope scope, Machine machine) {
+        CurrentInstructions currentInstructions = machine.CfgCpu.CfgNodeFeeder.InstructionsFeeder.CurrentInstructions;
+        CfgInstruction? instruction = currentInstructions.GetAtAddress(new SegmentedAddress(0xF000, 0x000D));
+        Assert.NotNull(instruction);
+        InstructionField<byte> count = (InstructionField<byte>)instruction.FieldsInOrder[^1];
+        Assert.False(count.UseValue);
+        Assert.Equal(instruction.Address.Linear + 2, count.PhysicalAddress);
+    }
+
     /// <summary>
     /// selfmodifyje: regression for the bug in <c>NodeLinker</c> where
     /// <c>SwitchPredecessorsToNew</c> adds the new successor before removing the old one.
