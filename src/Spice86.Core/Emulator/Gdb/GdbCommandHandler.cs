@@ -36,6 +36,7 @@ public class GdbCommandHandler : IDisposable {
     /// <param name="emulatorStateSerializer">The class that is responsible for serializing the state of the emulator to a directory.</param>
     /// <param name="gdbIo">The GDB I/O handler.</param>
     /// <param name="loggerService">The logger service implementation.</param>
+    /// <param name="inputEventHub">The queue used to run cleanup on the emulation thread.</param>
     public GdbCommandHandler(
         IMemory memory,
         IFunctionHandlerProvider functionHandlerProvider,
@@ -44,14 +45,15 @@ public class GdbCommandHandler : IDisposable {
         EmulatorBreakpointsManager emulatorBreakpointsManager,
         EmulatorStateSerializer emulatorStateSerializer,
         GdbIo gdbIo,
-        ILogger loggerService) {
+        ILogger loggerService,
+        InputEventHub inputEventHub) {
         _loggerService = loggerService;
         _state = state;
         _gdbIo = gdbIo;
         _pauseHandler = pauseHandler;
         _gdbCommandRegisterHandler = new GdbCommandRegisterHandler(_state, gdbIo, _loggerService);
         _gdbCommandMemoryHandler = new GdbCommandMemoryHandler(memory, gdbIo, _loggerService);
-        _gdbCommandBreakpointHandler = new GdbCommandBreakpointHandler(emulatorBreakpointsManager, pauseHandler, gdbIo, _loggerService, state, memory);
+        _gdbCommandBreakpointHandler = new GdbCommandBreakpointHandler(emulatorBreakpointsManager, pauseHandler, gdbIo, _loggerService, state, memory, inputEventHub);
         _gdbCustomCommandsHandler = new GdbCustomCommandsHandler(
             memory,
             state,

@@ -9,7 +9,10 @@ using NSubstitute;
 using Spice86.Core.Emulator.CPU;
 using Spice86.Core.Emulator.Gdb;
 using Spice86.Core.Emulator.Memory;
+using Spice86.Core.Emulator.VM;
 using Spice86.Core.Emulator.VM.Breakpoint;
+using Spice86.Core.Emulator.VM.Clock;
+using Spice86.Core.Emulator.VM.Input.Recording;
 using Spice86.Shared.Emulator.VM.Breakpoint;
 using Spice86.Tests.Fixtures;
 
@@ -20,6 +23,8 @@ using Xunit;
 /// </summary>
 public class GdbConditionalBreakpointTests : IDisposable {
     private readonly BreakpointTestFixture _fixture;
+    private readonly InputEventHub _hub;
+    private readonly InputRecording _recording;
     private State State => _fixture.State;
     private Memory Memory => _fixture.Memory;
     private EmulatorBreakpointsManager BreakpointsManager => _fixture.BreakpointsManager;
@@ -27,6 +32,8 @@ public class GdbConditionalBreakpointTests : IDisposable {
     public GdbConditionalBreakpointTests() {
         _fixture = new BreakpointTestFixture();
         _fixture.LoggerService.IsEnabled(LogLevel.Debug).Returns(true);
+        _recording = new InputRecording(isEnabled: true);
+        _hub = new(Substitute.For<IEmulatedClock>(), State, _recording, new InputReplay([]));
     }
     
     public void Dispose() {
@@ -39,7 +46,7 @@ public class GdbConditionalBreakpointTests : IDisposable {
     /// </summary>
     private GdbCommandBreakpointHandler CreateGdbHandler(GdbIo gdbIo) {
         return new GdbCommandBreakpointHandler(
-            BreakpointsManager, _fixture.PauseHandler, gdbIo, _fixture.LoggerService, State, Memory);
+            BreakpointsManager, _fixture.PauseHandler, gdbIo, _fixture.LoggerService, State, Memory, _hub);
     }
     
     [Fact]
@@ -324,6 +331,51 @@ public class GdbConditionalBreakpointTests : IDisposable {
         HitCount().Should().Be(1);
     }
 
+    [Theory]
+    [InlineData("disconnect")]
+    [InlineData("remove")]
+    [InlineData("replace")]
+    public void ChangingGdbBreakpointDuringCallbackDoesNotRepeatUserHit(string action) {
+        using GdbIo gdbIo = new(0, _fixture.LoggerService);
+        using GdbCommandBreakpointHandler handler = CreateGdbHandler(gdbIo);
+        int userHits = 0;
+        handler.AddBreakpoint("0,f63e,1");
+        AddressBreakPoint userBreakpoint = new(
+            BreakPointType.CPU_EXECUTION_ADDRESS,
+            0xF63E,
+            (_, _) => {
+                userHits++;
+                if (userHits != 1) {
+                    return;
+                }
+                switch (action) {
+                    case "disconnect":
+                        handler.Dispose();
+                        break;
+                    case "remove":
+                        handler.RemoveBreakpoint("0,f63e,1");
+                        break;
+                    case "replace":
+                        handler.AddBreakpoint("0,f63e,1;X:ax==1");
+                        break;
+                }
+            },
+            isRemovedOnTrigger: false) {
+            IsUserBreakpoint = true
+        };
+        BreakpointsManager.ToggleBreakPoint(userBreakpoint, true);
+
+        BreakpointsManager.CheckExecutionBreakPointsAt(0xF63E);
+        userHits.Should().Be(1);
+
+        _hub.ProcessAllPendingInputEvents();
+        _recording.Snapshot().Should().BeEmpty();
+        State.AX = 1;
+        BreakpointsManager.CheckExecutionBreakPointsAt(0xF63E);
+        userHits.Should().Be(2);
+        HitCount().Should().Be(action == "replace" ? 1 : 0);
+    }
+
     [Fact]
     public void DisposeRemovesExecutionAndMemoryBreakpointsAndPreservesAnotherOwner() {
         using GdbIo gdbIo = new(0, _fixture.LoggerService);
@@ -336,6 +388,7 @@ public class GdbConditionalBreakpointTests : IDisposable {
         otherHandler.AddBreakpoint("2,2000,1;X:ax==2");
 
         handler.Dispose();
+        _hub.ProcessAllPendingInputEvents();
         _fixture.PauseHandler.IsPaused.Should().BeFalse();
 
         State.AX = 1;
@@ -349,6 +402,7 @@ public class GdbConditionalBreakpointTests : IDisposable {
         HitCount().Should().Be(2);
 
         handler.Dispose();
+        _hub.ProcessAllPendingInputEvents();
         BreakpointsManager.CheckExecutionBreakPointsAt(0xF63E);
         Memory.UInt8[0x2000] = 3;
         HitCount().Should().Be(4);
@@ -362,7 +416,10 @@ public class GdbConditionalBreakpointTests : IDisposable {
         _fixture.PauseHandler.RequestPause("Test pause");
 
         handler.Dispose();
+        _hub.ProcessAllPendingInputEvents();
+        BreakpointsManager.HasActiveBreakpoints.Should().BeFalse();
         handler.Dispose();
+        _hub.ProcessAllPendingInputEvents();
 
         _fixture.PauseHandler.IsPaused.Should().BeTrue();
         BreakpointsManager.CheckExecutionBreakPointsAt(0xF63E);

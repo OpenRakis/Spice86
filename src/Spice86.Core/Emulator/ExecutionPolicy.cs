@@ -41,7 +41,8 @@ internal sealed class ExecutionPolicy : IDisposable {
         _emulationLoop = emulationLoop;
         _gdbServer = CreateGdbServer(
             options.GdbServer, memory, functionHandlerProvider, state,
-            pauseHandler, emulatorBreakpointsManager, emulatorStateSerializer, loggerService);
+            pauseHandler, emulatorBreakpointsManager, emulatorStateSerializer, loggerService,
+            emulationLoop.InputEventHub);
     }
 
     /// <summary>
@@ -94,7 +95,8 @@ internal sealed class ExecutionPolicy : IDisposable {
         IPauseHandler pauseHandler,
         EmulatorBreakpointsManager emulatorBreakpointsManager,
         EmulatorStateSerializer emulatorStateSerializer,
-        ILogger loggerService) {
+        ILogger loggerService,
+        InputEventHub inputEventHub) {
         if (options.Port == 0) {
             if (loggerService.IsEnabled(LogLevel.Information)) {
                 loggerService.LogInformation("GDB port is 0, disabling GDB server.");
@@ -103,7 +105,8 @@ internal sealed class ExecutionPolicy : IDisposable {
         }
         return new GdbServer(
             options, memory, functionHandlerProvider, state,
-            pauseHandler, emulatorBreakpointsManager, emulatorStateSerializer, loggerService);
+            pauseHandler, emulatorBreakpointsManager, emulatorStateSerializer, loggerService,
+            inputEventHub);
     }
 
     public void Dispose() {

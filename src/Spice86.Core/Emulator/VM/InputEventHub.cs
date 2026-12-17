@@ -20,6 +20,8 @@ using System.Collections.Concurrent;
 /// to capture and queue their events as <see cref="IInputEvent"/> items, then applies them on the emulation
 /// thread via <see cref="ProcessAllPendingInputEvents"/>.</remarks>
 public class InputEventHub : IKeyboardInputEvents, IGuiMouseEvents, ITimeMultiplier {
+    private sealed record EmulationAction(Action Run) : IInputEvent;
+
     // A thread-safe queue shared by UI producers and the emulation thread.
     private readonly ConcurrentQueue<IInputEvent> _eventQueue = new();
     private readonly IEmulatedClock _clock;
@@ -75,6 +77,9 @@ public class InputEventHub : IKeyboardInputEvents, IGuiMouseEvents, ITimeMultipl
         }
     }
 
+    // Host cleanup is not guest input: it must not be recorded or suppressed during replay.
+    internal void PostToEmulationThread(Action action) => _eventQueue.Enqueue(new EmulationAction(action));
+
     /// <summary>
     /// Thread-safe request to release every key the keyboard device still believes is down, emitting a
     /// proper BREAK frame for each one. Call this when the host's key state can no longer be trusted
@@ -118,6 +123,10 @@ public class InputEventHub : IKeyboardInputEvents, IGuiMouseEvents, ITimeMultipl
 
     internal void ProcessAllPendingInputEvents() {
         while (_eventQueue.TryDequeue(out IInputEvent? inputEvent)) {
+            if (inputEvent is EmulationAction action) {
+                action.Run();
+                continue;
+            }
             ApplyAndRecord(inputEvent);
         }
     }
