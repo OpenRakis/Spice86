@@ -284,7 +284,7 @@ internal static class GeneratedCodeFeatureChecks {
     ];
 
     public static readonly GeneratedCodeCheck[] DataflowLegalityTraps = [
-        new(Contains, "savedEs_022C = word9;"),
+        new(Contains, "savedEs_022C = word10;"),
         new(Contains, "byte2 = SegmentF000Globals.Byte0451;")
     ];
 

@@ -4,7 +4,6 @@ using Spice86.Core.Emulator.CPU.CfgCpu.Parser;
 
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Instruction;
-using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Operations;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Value;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction.ModRm;
@@ -27,9 +26,9 @@ public class MovSregRm16Parser : BaseInstructionParser {
         }
         ValueNode sregNode = _astBuilder.Register.SReg(modRmContext.RegisterIndex);
         ValueNode rmNode = _astBuilder.ModRm.RmToNode(DataType.UINT16, modRmContext);
-        BinaryOperationNode assignment = _astBuilder.Assign(DataType.UINT16, sregNode, rmNode);
+        IVisitableAstNode loadSegment = LoadSegment(modRmContext.RegisterIndex, rmNode);
         InstructionNode displayAst = new InstructionNode(InstructionOperation.MOV, sregNode, rmNode);
-        IVisitableAstNode execAst = _astBuilder.WithIpAdvancement(instr, assignment);
+        IVisitableAstNode execAst = _astBuilder.WithIpAdvancement(instr, loadSegment);
         instr.AttachAsts(displayAst, execAst);
         return instr;
     }

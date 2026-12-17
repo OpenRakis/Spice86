@@ -559,7 +559,7 @@ public partial class CfgGeneratedOverrides {
     public virtual Action unknown_F000_0021_F0021() {
         CheckExternalEvents(biosSegment, 0x0021);
         AL = 0x42;
-        return InterruptRet();
+        return InterruptRet(0x0023);
     }
 
     /// <summary>Inputs: DS, flags, DF. Does not return.</summary>
@@ -923,7 +923,7 @@ Relaxations: none.
 ```csharp
 public partial class CfgGeneratedOverrides {
     /// <summary>Inputs: AL, SI, DI. Outputs: SI, DI. Changes: SI, DI.</summary>
-    /// Segment values at entry, from every call site: ES = 0x0000.
+    /// Segment values at entry, from every call site: ES = 0x0000, DS = 0x0000.
     public virtual (ushort result, ushort result2) unknown_F000_0028_F0028(byte byte1) {
         CheckExternalEvents(biosSegment, 0x0028);
         Stack.Save(SI, DI);
@@ -946,6 +946,7 @@ public partial class CfgGeneratedOverrides {
         SS = 0x2000;
         SP = 0x1000;
         ES = 0;
+        DS = 0;
         Segment0000Globals.Byte0600 = 1;
         SI = 0x0011;
         DI = 0x0022;
@@ -964,7 +965,7 @@ Relaxations: SavedSlotsWrittenOnlyByPops.
 ```csharp
 public partial class CfgGeneratedOverrides {
     /// <summary>Inputs: AL. Outputs: none. Changes: none.</summary>
-    /// Segment values at entry, from every call site: ES = 0x0000.
+    /// Segment values at entry, from every call site: ES = 0x0000, DS = 0x0000.
     public virtual void unknown_F000_0028_F0028(byte byte1) {
         CheckExternalEvents(biosSegment, 0x0028);
         Stack.Save(SI, DI);
@@ -985,6 +986,7 @@ public partial class CfgGeneratedOverrides {
         SS = 0x2000;
         SP = 0x1000;
         ES = 0;
+        DS = 0;
         Segment0000Globals.Byte0600 = 1;
         SI = 0x0011;
         DI = 0x0022;

@@ -34,7 +34,7 @@ public class CpuTestAsserter {
         CompareReg(nameof(state.FS), expected.FS, state.FS);
         CompareReg(nameof(state.GS), expected.GS, state.GS);
 
-        CompareReg(nameof(state.IP), expected.EIP, state.IP);
+        CompareReg(nameof(state.EIP), expected.EIP, state.EIP);
         CompareFlags(expected.EFlags, state.Flags.FlagRegister, flagsMask);
     }
 

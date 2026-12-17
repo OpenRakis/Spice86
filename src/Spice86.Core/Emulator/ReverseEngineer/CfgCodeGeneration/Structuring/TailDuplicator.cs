@@ -44,15 +44,15 @@ internal static class TailDuplicator {
         if (kept.Count == 0) {
             return body;
         }
-        HashSet<ICfgNode> keptInstructions = [.. kept.Values.SelectMany(BoundaryNodes)];
+        HashSet<(ICfgNode Node, IGotoTarget? Anchor)> keptBoundaries = [.. kept.Values.SelectMany(BoundaryNodes)];
         int[] copies = [0];
         AstResult<BlockNode> result = new();
-        AstTrampoline.Run(RewriteBlockIt(body, kept, keptInstructions, copies, result));
+        AstTrampoline.Run(RewriteBlockIt(body, kept, keptBoundaries, copies, result));
         return result.Value!;
     }
 
-    private static IEnumerable<ICfgNode> BoundaryNodes<TBlock>(LoweredBlock<TBlock> block) where TBlock : class =>
-        block.Body.Statements.OfType<InstructionBoundaryNode>().Select(boundary => boundary.Node);
+    private static IEnumerable<(ICfgNode Node, IGotoTarget? Anchor)> BoundaryNodes<TBlock>(LoweredBlock<TBlock> block) where TBlock : class =>
+        block.Body.Statements.OfType<InstructionBoundaryNode>().Select(boundary => (boundary.Node, boundary.Anchor));
 
     private static bool IsDuplicable<TBlock>(LoweredBlock<TBlock> block, NaturalLoopForest<TBlock> loops)
         where TBlock : class {
@@ -76,7 +76,7 @@ internal static class TailDuplicator {
             .Distinct(ReferenceEqualityComparer.Instance).Skip(1).Any();
 
     private static IEnumerable<AstSubcall> RewriteBlockIt<TBlock>(BlockNode block,
-        IReadOnlyDictionary<IGotoTarget, LoweredBlock<TBlock>> kept, HashSet<ICfgNode> keptInstructions,
+        IReadOnlyDictionary<IGotoTarget, LoweredBlock<TBlock>> kept, HashSet<(ICfgNode Node, IGotoTarget? Anchor)> keptBoundaries,
         int[] copies, AstResult<BlockNode> result) where TBlock : class {
         List<IVisitableAstNode> statements = [];
         foreach (IVisitableAstNode statement in block.Statements) {
@@ -88,8 +88,8 @@ internal static class TailDuplicator {
             }
             AstResult<IVisitableAstNode> rewritten = new();
             yield return AstTrampoline.Call(WithRewrittenBodiesIt(statement,
-                (held, child) => RewriteBlockIt(held, kept, keptInstructions, copies, child), rewritten));
-            if (rewritten.Value is InstructionBoundaryNode boundary && keptInstructions.Contains(boundary.Node)
+                (held, child) => RewriteBlockIt(held, kept, keptBoundaries, copies, child), rewritten));
+            if (rewritten.Value is InstructionBoundaryNode boundary && keptBoundaries.Contains((boundary.Node, boundary.Anchor))
                 && statements.Count > 0 && !CompletesNormallyVisitor.CompletesNormally(statements[^1])) {
                 continue;
             }

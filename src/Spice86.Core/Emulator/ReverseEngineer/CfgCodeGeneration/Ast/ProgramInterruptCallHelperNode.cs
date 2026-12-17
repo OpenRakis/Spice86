@@ -20,11 +20,13 @@ internal sealed record ProgramInterruptCallHelperNode : MethodCallNode {
     /// <param name="hardwareInterruptEffect">The program's hardware interrupt effect at lowering: a
     /// hardware interrupt delivered inside the handler may read its uses and may leave its writes
     /// changed.</param>
+    /// <param name="canSwitchTasks">Whether the configured machine can enter a task gate.</param>
     public ProgramInterruptCallHelperNode(IVisitableAstNode[] arguments, CallEffect handler,
-        CallEffect hardwareInterruptEffect)
+        CallEffect hardwareInterruptEffect, bool canSwitchTasks)
         : base(null, HelperCallNames.InterruptCallMethodName, arguments) {
         Handler = handler;
         HardwareInterruptEffect = hardwareInterruptEffect;
+        CanSwitchTasks = canSwitchTasks;
     }
 
     /// <summary>The effect of the called handler.</summary>
@@ -33,7 +35,9 @@ internal sealed record ProgramInterruptCallHelperNode : MethodCallNode {
     /// <summary>The program's hardware interrupt effect at lowering.</summary>
     public CallEffect HardwareInterruptEffect { get; }
 
+    public bool CanSwitchTasks { get; }
+
     /// <inheritdoc />
     public override MethodCallNode WithArguments(IVisitableAstNode[] arguments) =>
-        new ProgramInterruptCallHelperNode(arguments, Handler, HardwareInterruptEffect);
+        new ProgramInterruptCallHelperNode(arguments, Handler, HardwareInterruptEffect, CanSwitchTasks);
 }

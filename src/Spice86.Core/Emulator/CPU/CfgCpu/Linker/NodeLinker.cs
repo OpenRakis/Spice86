@@ -210,15 +210,20 @@ public class NodeLinker : InstructionReplacer {
     }
 
     private void AttachToNext(ICfgNode current, ICfgNode next) {
-        LinkToNext(current, next);
-        current.UpdateSuccessorCache();
+        if (LinkToNext(current, next)) {
+            if (current is SelectorNode selector && next is CfgInstruction instruction) {
+                selector.AddSuccessorToCache(instruction);
+            } else {
+                current.UpdateSuccessorCache();
+            }
+        }
     }
 
-    private void LinkToNext(ICfgNode current, ICfgNode next) {
+    private bool LinkToNext(ICfgNode current, ICfgNode next) {
         if (!current.Successors.Add(next)) {
             // Edge already present — keep Link idempotent by short-circuiting before
             // any predecessor-set, unique-successor, or block-reconciliation side effect.
-            return;
+            return false;
         }
         next.Predecessors.Add(current);
         // Derive UniqueSuccessor / CanHaveMoreSuccessors from the updated successor set. Shared with
@@ -227,6 +232,7 @@ public class NodeLinker : InstructionReplacer {
         // Block-level reconciliation: single choke-point where block construction,
         // extension, splitting, and discovery state are kept in sync.
         ReconcileBlockAtEdge(current, next);
+        return true;
     }
 
     // -----------------------------------------------------------------------

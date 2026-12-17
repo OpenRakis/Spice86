@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 
 using NSubstitute;
 
+using Spice86.Core.CLI;
 using Spice86.Core.Emulator.CPU;
 using Spice86.Core.Emulator.InterruptHandlers.Common.Callback;
 using Spice86.Core.Emulator.InterruptHandlers.Common.MemoryWriter;
@@ -47,7 +48,7 @@ public sealed class XmsStateTests {
     public XmsStateTests() {
         _state = new State(CpuModel.INTEL_80286);
         A20Gate a20Gate = new(false);
-        _memory = new Memory(new(), new Ram(A20Gate.EndOfHighMemoryArea), a20Gate, new RealModeMmu386(), false);
+        _memory = new Memory(new(), new Ram(Configuration.RamSizeDefaultKb * 1024), a20Gate, new RealModeMmu386(), false);
         ILogger logger = Substitute.For<ILogger>();
         CallbackHandler callbackHandler = new(_state, logger);
         DosTables dosTables = new(_memory);

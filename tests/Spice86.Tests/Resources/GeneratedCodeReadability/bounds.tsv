@@ -3,7 +3,7 @@ add.spec	program	0	0	0	0	11	24	24	2	2	2	0	0	145	1	-
 add.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
 allocation_info_default_drive.a20.ivt.spec	program	0	0	0	1	9	5	3	4	5	9	1	0	24	3	serviceCalls.Dos>=1
 allocation_info_default_drive.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	136	1	-
-alu_dead_flags.spec	program	0	0	0	0	132	51	41	7	99	24	0	0	140	35	-
+alu_dead_flags.spec	program	0	0	0	0	132	52	42	7	99	24	0	0	141	35	-
 alu_dead_flags.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
 batch_aitd_tatou_noext_prefers_com.ivt.spec	program	0	0	0	0	1	5	5	0	0	0	0	0	14	2	serviceCalls.Dos>=1
 batch_aitd_tatou_noext_prefers_com.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	138	1	-
@@ -437,7 +437,7 @@ cc_argument_mutation_between_reads.spec	program	0	0	0	0	10	9	7	4	5	6	0	0	33	0	-
 cc_argument_mutation_between_reads.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	9	0	-
 cc_call_32bit.spec	program	0	0	0	0	9	9	8	2	2	3	0	0	29	3	-
 cc_call_32bit.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	9	0	-
-cc_call_shapes.spec	program	4	0	0	0	40	41	27	3	3	4	0	0	111	3	-
+cc_call_shapes.spec	program	4	0	0	0	40	43	29	3	3	4	0	0	113	3	-
 cc_call_shapes.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	22	0	-
 cc_calls_keep_stack_offset.spec	program	0	0	0	0	8	11	9	2	2	4	0	0	29	4	-
 cc_calls_keep_stack_offset.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	9	0	-
@@ -477,7 +477,7 @@ cc_push_sp_arguments.spec	program	0	0	0	0	7	8	7	2	3	3	0	0	24	1	-
 cc_push_sp_arguments.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	7	0	-
 cc_recursive_summary.spec	program	0	0	0	0	70	56	31	7	9	8	1	0	137	4	-
 cc_recursive_summary.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	23	0	-
-cc_register_leaf.spec	program	0	0	0	0	31	40	27	8	8	16	0	0	124	6	-
+cc_register_leaf.spec	program	0	0	0	0	31	42	29	8	8	16	0	0	126	6	-
 cc_register_leaf.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	24	0	-
 cc_saved_registers.spec	program	1	0	0	0	33	35	20	9	9	16	0	0	102	10	-
 cc_saved_registers.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	20	0	-
@@ -495,9 +495,9 @@ cc_stack_argument_push_memory_alias.spec	program	0	0	0	0	6	9	8	3	6	5	1	0	27	3	-
 cc_stack_argument_push_memory_alias.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	7	0	-
 cc_stack_argument_timer_write.spec	program	0	0	3	0	15	15	12	9	12	17	1	0	72	2	deviceCalls.Pit>=1
 cc_stack_argument_timer_write.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	11	0	-
-cc_stack_frames.spec	program	0	0	0	0	111	113	78	27	54	44	7	0	315	28	-
+cc_stack_frames.spec	program	0	0	0	0	112	116	81	28	55	45	8	0	320	28	-
 cc_stack_frames.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	47	0	-
-cc_stack_frames.spec.stk	program	0	0	0	0	100	103	68	27	54	44	7	0	300	28	-
+cc_stack_frames.spec.stk	program	0	0	0	0	101	106	71	28	55	45	8	0	305	28	-
 cc_stack_frames.spec.stk	support	0	0	0	0	0	0	0	0	0	0	0	0	47	0	-
 cc_stack_frames_read_after_pop.spec	program	0	0	0	0	7	9	9	2	2	3	0	0	25	4	-
 cc_stack_frames_read_after_pop.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	7	0	-
@@ -505,7 +505,7 @@ cc_stack_frames_read_after_pop.spec.stk	program	0	0	0	0	7	9	9	2	2	3	0	0	25	4	-
 cc_stack_frames_read_after_pop.spec.stk	support	0	0	0	0	0	0	0	0	0	0	0	0	7	0	-
 cc_stack_offset_joins.spec	program	0	0	0	0	37	40	32	9	15	20	0	0	133	3	-
 cc_stack_offset_joins.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	27	0	-
-cc_tail_call_refinement.spec	program	1	0	0	0	9	11	11	1	1	1	0	0	47	5	-
+cc_tail_call_refinement.spec	program	1	0	0	0	9	12	12	1	1	1	0	0	48	5	-
 cc_tail_call_refinement.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	16	0	-
 cc_untyped_call_passthrough.spec	program	1	0	0	0	10	11	9	1	1	2	0	0	34	5	-
 cc_untyped_call_passthrough.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	12	0	-
@@ -529,9 +529,9 @@ cmpneg.spec	program	0	0	0	0	0	5	5	0	0	0	0	0	84	1	-
 cmpneg.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
 commit_file_buffers.a20.ivt.spec	program	0	0	0	1	15	16	14	3	20	21	7	0	78	5	StringServiceCalls>=1 serviceCalls.Dos>=13
 commit_file_buffers.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	137	1	-
-compiled_compiler_idioms.ivt.spec	program	1	0	0	0	2064	1269	793	242	762	547	94	0	3661	222	serviceCalls.Dos>=7
+compiled_compiler_idioms.ivt.spec	program	1	0	0	0	2064	1270	793	242	762	547	94	0	3662	222	serviceCalls.Dos>=7
 compiled_compiler_idioms.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	279	1	-
-compiled_compiler_idioms.ivt.spec.sav	program	1	0	0	0	2035	1238	794	243	765	549	96	0	3659	222	serviceCalls.Dos>=7
+compiled_compiler_idioms.ivt.spec.sav	program	1	0	0	0	2035	1239	794	243	765	549	96	0	3660	222	serviceCalls.Dos>=7
 compiled_compiler_idioms.ivt.spec.sav	support	0	0	0	0	9	0	0	5	10	6	0	0	279	1	-
 console_ah01_read_key.ivt.spec	program	1	0	0	0	2	6	6	0	0	0	0	0	16	2	serviceCalls.Dos>=1
 console_ah01_read_key.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	137	1	-
@@ -621,13 +621,13 @@ data_jump_tables.spec	program	0	0	0	0	64	40	37	2	8	6	0	0	175	6	AluCalls<=0 Check
 data_jump_tables.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	AluCalls<=0 CheckExternalEvents<=0 GotoStatements<=0 RawMemoryAccesses<=0 StatusFlagReads<=0
 data_jump_tables_segments.spec	program	0	0	0	0	14	8	8	3	12	8	0	0	60	4	-
 data_jump_tables_segments.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
-data_segment_values.spec	program	1	0	2	0	97	171	128	12	21	25	3	0	348	9	deviceCalls.Pit>=1
+data_segment_values.spec	program	1	0	2	0	98	176	133	12	21	25	3	0	353	9	deviceCalls.Pit>=1
 data_segment_values.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	43	0	-
-data_segments.spec	program	0	0	0	0	8	10	10	2	4	4	1	0	41	6	AluCalls<=0 CheckExternalEvents<=1 GotoStatements<=0 RawMemoryAccesses<=1 StatusFlagReads<=0 deviceCalls.Vga>=3
+data_segments.spec	program	0	0	0	0	8	11	11	2	4	4	1	0	42	6	AluCalls<=0 CheckExternalEvents<=1 GotoStatements<=0 RawMemoryAccesses<=1 StatusFlagReads<=0 deviceCalls.Vga>=3
 data_segments.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	8	0	AluCalls<=0 CheckExternalEvents<=0 GotoStatements<=0 RawMemoryAccesses<=0 StatusFlagReads<=0
 data_strings.ivt.spec	program	2	0	0	0	7	11	11	3	3	6	0	0	39	6	AluCalls<=1 AluCalls+Casts<=7 AluCalls+StatusFlagReads<=1 CheckExternalEvents<=1 DataComments>=2 GotoStatements<=0 RawMemoryAccesses<=1 StringServiceCalls>=1 serviceCalls.Dos>=2
 data_strings.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	138	1	AluCalls<=4 AluCalls+Casts<=5 AluCalls+StatusFlagReads<=4 CheckExternalEvents<=14 GotoStatements<=0 RawMemoryAccesses<=0
-data_tables.spec	program	0	0	0	0	11	15	15	6	6	6	1	0	83	2	AluCalls<=1 CheckExternalEvents<=3 GotoStatements<=0 RawMemoryAccesses<=5 StatusFlagReads<=0
+data_tables.spec	program	0	0	0	0	11	18	18	6	6	6	1	0	86	2	AluCalls<=1 CheckExternalEvents<=3 GotoStatements<=0 RawMemoryAccesses<=5 StatusFlagReads<=0
 data_tables.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	12	0	AluCalls<=0 CheckExternalEvents<=0 GotoStatements<=0 RawMemoryAccesses<=0 StatusFlagReads<=0
 data_tables.spec.asmexact	program	0	0	0	0	48	39	39	1	1	1	0	0	99	2	-
 data_tables.spec.asmexact	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
@@ -635,55 +635,55 @@ dataflow_alias_traps.spec	program	0	0	0	0	9	17	16	8	14	17	0	0	105	4	deviceCalls.
 dataflow_alias_traps.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
 dataflow_alias_traps_286.spec	program	0	0	0	0	6	8	8	3	4	3	0	0	39	2	-
 dataflow_alias_traps_286.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	13	0	-
-dataflow_arithmetic_idioms.spec	program	1	0	0	0	70	28	25	8	58	27	1	0	94	31	-
+dataflow_arithmetic_idioms.spec	program	1	0	0	0	70	29	25	8	58	27	1	0	95	31	-
 dataflow_arithmetic_idioms.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	7	0	-
-dataflow_compiler_idioms.spec	program	1	0	0	0	102	50	38	10	88	32	5	0	124	37	-
+dataflow_compiler_idioms.spec	program	1	0	0	0	102	51	39	10	88	32	5	0	125	37	-
 dataflow_compiler_idioms.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	7	0	-
-dataflow_constant_folding.spec	program	0	0	2	0	63	33	31	14	24	27	0	0	147	6	-
+dataflow_constant_folding.spec	program	0	0	2	0	63	34	32	14	24	27	0	0	148	6	-
 dataflow_constant_folding.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	15	0	-
 dataflow_device_order.spec	program	0	0	0	0	2	8	8	3	5	5	0	0	55	2	deviceCalls.Vga>=16
 dataflow_device_order.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	6	0	-
 dataflow_device_order.spec.ram	program	0	0	0	0	2	8	8	3	5	5	0	0	55	2	deviceCalls.Vga>=16
 dataflow_device_order.spec.ram	support	0	0	0	0	0	0	0	0	0	0	0	0	6	0	-
-dataflow_double_precision.spec	program	0	0	0	0	110	39	38	21	117	46	12	0	140	66	-
+dataflow_double_precision.spec	program	0	0	0	0	110	40	38	21	117	46	12	0	141	66	-
 dataflow_double_precision.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
-dataflow_expression_propagation.spec	program	1	0	0	0	75	37	32	16	71	41	2	0	142	14	-
+dataflow_expression_propagation.spec	program	1	0	0	0	75	38	33	16	72	41	3	0	143	14	-
 dataflow_expression_propagation.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	11	0	-
-dataflow_flag_definitions.spec	program	0	0	0	0	44	15	12	12	46	26	1	0	92	3	-
+dataflow_flag_definitions.spec	program	0	0	0	0	44	16	13	12	46	26	1	0	93	3	-
 dataflow_flag_definitions.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	7	0	-
 dataflow_forwarded_register_read.spec	program	0	0	0	0	2	3	3	1	2	1	0	0	13	2	GlobalAccesses>=3 LocationAccesses>=3
 dataflow_forwarded_register_read.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
-dataflow_idioms.spec	program	0	0	0	0	39	22	20	7	32	12	0	0	67	8	-
+dataflow_idioms.spec	program	0	0	0	0	39	23	21	7	32	12	0	0	68	8	-
 dataflow_idioms.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	6	0	-
 dataflow_interrupt_boundaries.spec	program	1	0	2	0	78	37	28	9	14	16	0	0	145	10	deviceCalls.Pit>=1
 dataflow_interrupt_boundaries.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	20	0	-
 dataflow_io_barrier.sbpro2.spec	program	0	0	18	0	2	3	3	3	3	5	0	0	39	2	-
 dataflow_io_barrier.sbpro2.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
-dataflow_joined_memory.spec	program	2	0	0	0	55	25	24	15	54	29	5	0	108	27	-
+dataflow_joined_memory.spec	program	2	0	0	0	55	26	24	15	54	29	5	0	109	27	-
 dataflow_joined_memory.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	9	0	-
-dataflow_joined_memory.spec.seg	program	2	0	0	0	50	25	24	15	49	29	5	0	103	36	-
+dataflow_joined_memory.spec.seg	program	2	0	0	0	50	26	24	15	49	29	5	0	104	36	-
 dataflow_joined_memory.spec.seg	support	0	0	0	0	0	0	0	0	0	0	0	0	9	0	-
-dataflow_legality_traps.spec	program	1	0	6	0	166	94	88	29	88	54	6	0	350	7	deviceCalls.Pit>=1 deviceCalls.Vga>=22
+dataflow_legality_traps.spec	program	1	0	6	0	166	94	88	30	89	57	6	0	353	7	deviceCalls.Pit>=1 deviceCalls.Vga>=22
 dataflow_legality_traps.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	21	0	-
 dataflow_overwritten_stores.spec	program	0	0	0	1	44	23	21	11	16	21	1	0	139	5	-
 dataflow_overwritten_stores.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	16	0	-
-dataflow_partial_registers.spec	program	0	0	0	0	37	22	20	9	30	20	1	0	74	4	-
+dataflow_partial_registers.spec	program	0	0	0	0	37	23	21	9	30	20	1	0	75	4	-
 dataflow_partial_registers.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	9	0	-
 dataflow_ram_policy.spec	program	0	0	0	1	3	8	8	0	0	0	0	0	30	4	-
 dataflow_ram_policy.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	7	0	-
 dataflow_ram_policy.spec.ram	program	0	0	0	1	2	5	5	0	0	0	0	0	27	4	-
 dataflow_ram_policy.spec.ram	support	0	0	0	0	0	0	0	0	0	0	0	0	7	0	-
-dataflow_rewrite_traps.spec	program	0	0	0	0	30	15	14	5	23	11	0	0	63	2	-
+dataflow_rewrite_traps.spec	program	0	0	0	0	30	16	15	5	23	11	0	0	64	2	-
 dataflow_rewrite_traps.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
-dataflow_shift_chains.spec	program	0	0	0	0	55	18	13	5	44	12	0	0	64	18	-
+dataflow_shift_chains.spec	program	0	0	0	0	55	19	14	5	44	12	0	0	65	18	-
 dataflow_shift_chains.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
-dataflow_stack_save_restore.spec	program	0	0	0	0	50	27	25	15	46	34	1	0	120	4	-
+dataflow_stack_save_restore.spec	program	0	0	0	0	50	28	26	15	46	34	1	0	121	4	-
 dataflow_stack_save_restore.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	11	0	-
-dataflow_stack_vram.spec	program	0	0	0	0	3	14	14	1	3	3	0	0	53	2	deviceCalls.Vga>=16
+dataflow_stack_vram.spec	program	0	0	0	0	3	15	15	1	3	3	0	0	54	2	deviceCalls.Vga>=16
 dataflow_stack_vram.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	6	0	-
-dataflow_wide_conditions.spec	program	0	0	0	0	77	11	11	8	59	19	0	0	92	31	-
+dataflow_wide_conditions.spec	program	0	0	0	0	77	12	12	8	59	19	0	0	93	31	-
 dataflow_wide_conditions.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	4	0	-
-dataflow_wide_operations.spec	program	1	0	0	0	138	44	36	24	83	56	15	0	153	59	-
+dataflow_wide_operations.spec	program	1	0	0	0	138	46	38	24	83	56	15	0	155	59	-
 dataflow_wide_operations.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	7	0	-
 datatrnf.spec	program	0	0	0	0	38	37	31	13	23	16	4	0	90	13	-
 datatrnf.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	8	0	-
@@ -693,7 +693,7 @@ dbcs_lead_byte_table_invalid_al.a20.ivt.spec	program	0	0	0	1	2	3	1	2	2	5	0	0	15	
 dbcs_lead_byte_table_invalid_al.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	136	1	-
 dbcs_table_private_area.a20.ivt.spec	program	0	0	0	1	0	3	1	3	3	6	0	0	17	1	serviceCalls.Dos>=1
 dbcs_table_private_area.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	136	1	-
-device_operations.opl3.spec	program	0	0	26	1	15	23	17	1	6	6	0	0	74	2	deviceCalls.Cmos>=3 deviceCalls.Opl>=1 deviceCalls.Pit>=2 deviceCalls.Vga>=3
+device_operations.opl3.spec	program	0	0	26	1	15	24	18	1	6	6	0	0	75	2	deviceCalls.Cmos>=3 deviceCalls.Opl>=1 deviceCalls.Pit>=2 deviceCalls.Vga>=3
 device_operations.opl3.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	7	0	-
 device_status_report.a20.ivt.spec	program	5	0	0	2	4	12	11	0	0	0	0	0	28	1	serviceCalls.Video>=1
 device_status_report.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	136	1	-
@@ -823,7 +823,7 @@ idiom_relaxation_abandoned_stack_slots.spec.stk	program	0	0	0	0	5	9	7	2	2	4	0	0	
 idiom_relaxation_abandoned_stack_slots.spec.stk	support	0	0	0	0	0	0	0	0	0	0	0	0	9	0	-
 idiom_relaxation_accesses_stay_in_segment.spec.seg	program	0	0	0	0	2	1	1	1	2	1	0	0	15	1	-
 idiom_relaxation_accesses_stay_in_segment.spec.seg	support	0	0	0	0	0	0	0	0	0	0	0	0	7	0	-
-idiom_relaxation_saved_slots.spec.sav	program	0	0	0	1	5	7	5	0	0	0	0	0	20	3	-
+idiom_relaxation_saved_slots.spec.sav	program	0	0	0	1	5	8	6	0	0	0	0	0	21	3	-
 idiom_relaxation_saved_slots.spec.sav	support	0	0	0	0	0	0	0	0	0	0	0	0	7	0	-
 idiom_relaxation_unknown_memory_is_ram.spec.ram	program	0	0	0	0	1	1	1	1	1	1	0	0	12	1	-
 idiom_relaxation_unknown_memory_is_ram.spec.ram	support	0	0	0	0	0	0	0	0	0	0	0	0	6	0	-
@@ -837,7 +837,7 @@ idiom_strict_abandoned_stack_slots.spec	program	0	0	0	0	6	10	8	2	2	4	0	0	28	1	-
 idiom_strict_abandoned_stack_slots.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	9	0	-
 idiom_strict_accesses_stay_in_segment.spec	program	0	0	0	0	3	1	1	1	3	1	0	0	16	1	-
 idiom_strict_accesses_stay_in_segment.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	7	0	-
-idiom_strict_saved_slots.spec	program	0	0	0	1	5	9	5	2	2	4	0	0	22	3	-
+idiom_strict_saved_slots.spec	program	0	0	0	1	5	10	6	2	2	4	0	0	23	3	-
 idiom_strict_saved_slots.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	7	0	-
 idiom_strict_unknown_memory_is_ram.spec	program	0	0	0	0	2	1	1	1	2	1	0	0	12	1	-
 idiom_strict_unknown_memory_is_ram.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	6	0	-
@@ -851,7 +851,7 @@ if_conversion.spec	program	0	0	0	0	24	22	18	24	37	54	2	0	124	13	-
 if_conversion.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	6	0	-
 input_timer_keys.spec	program	0	0	4	0	15	14	11	5	9	12	0	0	57	1	deviceCalls.Pit>=1
 input_timer_keys.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
-instruction_coverage_386.spec	program	0	0	0	0	66	13	13	11	19	20	2	0	104	12	-
+instruction_coverage_386.spec	program	0	0	0	0	66	14	14	11	19	20	2	0	105	12	-
 instruction_coverage_386.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
 int16_ah10_extended_key_scan_code.ivt.spec	program	1	0	0	0	2	5	5	1	1	1	0	0	17	4	serviceCalls.Dos>=1
 int16_ah10_extended_key_scan_code.ivt.spec	support	0	0	0	0	13	0	0	5	10	6	0	0	161	1	-
@@ -865,7 +865,7 @@ int20_terminates.a20.ivt.spec	program	0	0	0	1	1	2	2	0	0	0	0	0	7	0	serviceCalls.D
 int20_terminates.a20.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	114	1	-
 int9_keeps_interrupted_flags.ivt.spec.handlersD000	program	0	0	0	0	3	7	7	1	1	1	0	0	25	3	GlobalAccesses>=3 LocationAccesses>=3
 int9_keeps_interrupted_flags.ivt.spec.handlersD000	support	0	0	0	0	3	3	3	4	8	4	0	0	112	0	serviceCalls.UserTimer>=1
-int_service_calls.ivt.spec	program	24	0	0	0	68	91	88	11	21	17	2	0	292	6	-
+int_service_calls.ivt.spec	program	24	0	0	0	68	92	89	11	21	17	2	0	293	6	-
 int_service_calls.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	156	1	-
 intchain.ivt.spec	program	1	0	0	0	0	0	0	0	0	0	0	0	5	0	-
 intchain.ivt.spec	support	0	0	0	0	3	3	3	4	8	4	0	0	112	1	serviceCalls.UserTimer>=1
@@ -879,13 +879,13 @@ interrupt_contract_unseen_1c_handler.ivt.spec	program	0	0	0	0	21	13	12	0	0	0	0	0
 interrupt_contract_unseen_1c_handler.ivt.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	13	0	-
 interrupt_contract_unseen_handler.spec	program	0	0	0	0	14	12	11	0	0	0	0	0	25	3	-
 interrupt_contract_unseen_handler.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
-interrupt_handler_chain_preserves_ax.spec	program	0	0	2	0	8	11	11	2	3	4	0	0	51	4	deviceCalls.Pit>=1
+interrupt_handler_chain_preserves_ax.spec	program	0	0	2	0	9	12	12	3	4	6	1	0	54	4	deviceCalls.Pit>=1
 interrupt_handler_chain_preserves_ax.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	11	0	-
-interrupt_handler_changes_register.spec	program	0	0	2	0	5	10	10	0	0	0	0	0	33	1	deviceCalls.Pit>=1
+interrupt_handler_changes_register.spec	program	0	0	2	0	5	10	10	1	1	2	1	0	35	1	deviceCalls.Pit>=1
 interrupt_handler_changes_register.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
 interrupt_handler_partial_inputs.spec	program	0	0	3	0	8	13	13	1	2	3	0	0	44	4	deviceCalls.Pit>=1
 interrupt_handler_partial_inputs.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	8	0	-
-ioports.failport.spec	program	0	0	0	28	4	13	13	8	18	22	0	0	75	6	-
+ioports.failport.spec	program	0	0	0	28	4	14	14	8	18	22	0	0	76	6	-
 ioports.failport.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
 irqpending.spec	program	0	0	2	0	11	12	9	2	3	4	0	0	50	3	-
 irqpending.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
@@ -905,7 +905,7 @@ lockprefix.spec	program	0	0	0	0	4	6	6	4	4	4	0	0	39	2	-
 lockprefix.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	14	0	-
 midi_ack.ivt.spec	program	0	0	13	4	2	13	13	5	17	17	0	0	72	0	serviceCalls.DosInt20>=2
 midi_ack.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	114	1	-
-mouse_irq12.ivt.spec.handlersD000	program	0	0	0	0	1	7	7	2	3	4	1	0	26	0	-
+mouse_irq12.ivt.spec.handlersD000	program	0	0	0	0	1	8	8	2	3	4	1	0	27	0	-
 mouse_irq12.ivt.spec.handlersD000	support	0	0	0	0	3	0	0	4	8	4	0	0	101	0	-
 mouse_irq12.registered.ivt.spec.handlersD000	program	1	0	0	0	15	24	13	2	3	3	1	0	44	1	-
 mouse_irq12.registered.ivt.spec.handlersD000	support	0	0	0	0	12	9	0	4	8	4	0	0	117	1	-
@@ -953,7 +953,7 @@ partition_multi_entry_irreducible_shared.spec	program	1	0	0	0	22	16	13	0	0	0	0	0
 partition_multi_entry_irreducible_shared.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	28	0	-
 partition_mutual_recursion_unwind.spec	program	0	0	0	0	4	10	10	0	0	0	0	0	30	0	-
 partition_mutual_recursion_unwind.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	11	0	-
-partition_shared_return_landings.spec	program	0	0	0	0	15	15	13	0	0	0	0	0	46	2	-
+partition_shared_return_landings.spec	program	0	0	0	0	15	16	14	0	0	0	0	0	47	2	-
 partition_shared_return_landings.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	18	0	-
 partition_shared_tail.spec	program	0	0	0	0	6	7	7	0	0	0	0	0	22	4	-
 partition_shared_tail.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
@@ -997,7 +997,7 @@ realloc_test_pad16.ivt.spec	program	0	0	0	0	3	13	11	2	4	2	2	0	32	3	serviceCalls.
 realloc_test_pad16.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	137	1	-
 redirectedreturn.spec	program	0	2	0	0	11	6	6	5	8	6	2	0	54	2	-
 redirectedreturn.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	16	0	-
-register_locals.spec	program	2	0	0	0	39	33	26	13	49	37	5	0	177	26	-
+register_locals.spec	program	2	0	0	0	39	34	27	13	49	37	5	0	178	26	-
 register_locals.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	12	0	-
 register_locals_across.spec	program	0	0	2	0	65	59	50	29	54	65	7	0	268	15	deviceCalls.Pit>=1
 register_locals_across.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	25	0	-
@@ -1073,7 +1073,7 @@ shell_runs_echo_command.ivt.spec	program	0	0	0	0	2	4	2	0	0	0	0	0	10	1	serviceCal
 shell_runs_echo_command.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	136	1	-
 shifts.spec	program	0	0	0	0	0	19	19	0	0	0	0	0	125	1	-
 shifts.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
-speculative_a20_smc_guard.spec	program	0	0	0	0	0	5	5	1	1	1	0	0	23	0	-
+speculative_a20_smc_guard.spec	program	0	0	0	0	0	6	6	1	1	1	0	0	24	0	-
 speculative_a20_smc_guard.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	6	0	-
 speculative_branch	program	0	0	0	0	0	0	0	1	1	1	0	0	11	1	-
 speculative_branch	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
@@ -1131,11 +1131,11 @@ switch_char_get_set.a20.ivt.spec	program	0	0	0	9	4	10	10	5	22	19	3	0	49	1	servic
 switch_char_get_set.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	136	1	-
 terminate_after_create_child_psp_restores_parent_stack.a20.ivt.spec	program	1	1	0	1	18	19	19	4	5	8	0	0	68	5	serviceCalls.Dos>=4
 terminate_after_create_child_psp_restores_parent_stack.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	140	1	-
-test386.failport.spec	program	0	0	0	8	777	567	418	63	115	100	11	0	1787	16	AluCalls<=217 CheckExternalEvents<=18 GotoStatements<=9 RawMemoryAccesses<=74 StatusFlagReads<=137
+test386.failport.spec	program	0	0	0	8	780	577	428	63	115	100	11	0	1797	16	AluCalls<=217 CheckExternalEvents<=18 GotoStatements<=9 RawMemoryAccesses<=74 StatusFlagReads<=137
 test386.failport.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	32	0	AluCalls<=0 CheckExternalEvents<=0 GotoStatements<=0 RawMemoryAccesses<=0 StatusFlagReads<=0
 tickwait.spec	program	0	0	2	0	5	8	8	0	0	0	0	0	35	2	deviceCalls.Pit>=1
 tickwait.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
-tsr22h.a20.ivt.spec	program	3	0	0	0	11	33	29	13	28	25	11	0	109	5	serviceCalls.Dos>=6
+tsr22h.a20.ivt.spec	program	3	0	0	0	11	35	31	13	30	25	13	0	111	5	serviceCalls.Dos>=6
 tsr22h.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	153	1	-
 tsr_basic.a20.ivt.spec	program	0	0	0	0	3	4	4	0	0	0	0	0	11	1	serviceCalls.Dos>=2
 tsr_basic.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	136	1	-
@@ -1181,3 +1181,27 @@ xms_request_release_umb.ivt.xms.spec	program	0	0	0	1	39	25	14	13	25	15	0	0	120	4
 xms_request_release_umb.ivt.xms.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	149	1	-
 xms_umb_disabled.ivt.xms.noumb.spec	program	0	0	0	1	6	6	3	3	5	5	0	0	26	2	serviceCalls.DosMultiplex>=1
 xms_umb_disabled.ivt.xms.noumb.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	120	1	-
+protectedmode_callgate	program	0	0	0	0	6	11	11	0	0	0	0	0	80	1	-
+protectedmode_callgate	support	0	0	0	0	0	0	0	0	0	0	0	0	11	0	-
+protectedmode_entry	program	0	0	0	0	5	8	8	0	0	0	0	0	35	1	-
+protectedmode_entry	support	0	0	0	0	0	0	0	0	0	0	0	0	6	0	-
+protectedmode_far_privilege	program	0	0	0	0	4	5	5	1	1	1	0	0	46	1	-
+protectedmode_far_privilege	support	0	0	0	0	0	0	0	0	0	0	0	0	8	0	-
+protectedmode_idt	program	1	0	0	0	6	8	8	0	0	0	0	0	44	1	-
+protectedmode_idt	support	0	0	0	0	0	0	0	0	0	0	0	0	8	0	-
+protectedmode_instructions	program	0	0	0	0	14	18	18	0	0	0	0	0	99	3	-
+protectedmode_instructions	support	0	0	0	0	0	0	0	0	0	0	0	0	6	0	-
+protectedmode_paging	program	0	0	0	0	6	8	8	1	1	1	0	0	52	1	-
+protectedmode_paging	support	0	0	0	0	0	0	0	0	0	0	0	0	8	0	-
+protectedmode_privilege	program	0	0	0	2	5	10	10	0	0	0	0	0	37	1	-
+protectedmode_privilege	support	0	0	0	0	0	0	0	0	0	0	0	0	6	0	-
+protectedmode_taskgate	program	1	0	0	0	5	6	6	0	0	0	0	0	45	1	-
+protectedmode_taskgate	support	0	0	0	0	0	0	0	0	0	0	0	0	8	0	-
+protectedmode_taskswitch	program	0	0	0	0	4	7	7	0	0	0	0	0	39	1	-
+protectedmode_taskswitch	support	0	0	0	0	0	0	0	0	0	0	0	0	8	0	-
+protectedmode_unified_pool.a20	program	0	0	0	0	6	10	10	0	0	0	0	0	35	1	-
+protectedmode_unified_pool.a20	support	0	0	0	0	0	0	0	0	0	0	0	0	6	0	-
+protectedmode_v86	program	0	0	1	0	5	9	9	1	1	1	0	0	56	1	-
+protectedmode_v86	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
+test386_pmode.failport	program	0	0	0	32	5470	4467	3031	682	1347	6692	292	0	34812	1271	-
+test386_pmode.failport	support	0	0	0	0	0	0	0	0	0	0	0	0	211	0	-

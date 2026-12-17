@@ -239,10 +239,12 @@ internal sealed class IrSegmentValues {
                 Right: ConstantNode direction }) {
             return new SegmentValue.Known(direction.Value != 0 ? (ushort)1 : (ushort)0);
         }
-        if (statement.Node is not BinaryOperationNode {
+        ValueNode right;
+        if (statement.Node is BinaryOperationNode {
                 BinaryOperation: BinaryOperation.ASSIGN, Left: RegisterNode left,
-                Right: ValueNode right }
-            || !IrSegmentValueResolver.CoversWord(info.Value, left)) {
+                Right: ValueNode assigned } && IrSegmentValueResolver.CoversWord(info.Value, left)) {
+            right = assigned;
+        } else {
             return SegmentValue.Unknown.Instance;
         }
         if (IrSegmentValueResolver.ConstantWordOf(right) is { } constant) {

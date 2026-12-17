@@ -44,6 +44,9 @@ internal static class IrSsaValues {
         if (tokens.HasFlag(IrTokens.Io)) {
             result |= 1u << (int)IrSsaValue.Io;
         }
+        if (tokens.HasFlag(IrTokens.CpuControl)) {
+            result |= 1u << (int)IrSsaValue.CpuControl;
+        }
         return result;
     }
 

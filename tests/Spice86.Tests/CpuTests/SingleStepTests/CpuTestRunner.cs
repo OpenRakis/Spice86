@@ -100,7 +100,7 @@ Error:
         state.FS = registers.FS;
         state.GS = registers.GS;
 
-        state.IP = registers.EIP;
+        state.EIP = registers.EIP;
         state.Flags.FlagRegister = registers.EFlags;
         state.Cycles = 0;
         state.IsRunning = true;

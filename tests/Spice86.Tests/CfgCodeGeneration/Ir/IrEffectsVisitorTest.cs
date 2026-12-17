@@ -237,7 +237,8 @@ public sealed class IrEffectsVisitorTest {
     public void InstructionField_ReadsMemoryWhenNotAConstant() {
         // Arrange
         InstructionField<ushort> field = new(0, 2, 0x10000, 0x1234,
-            ImmutableList.Create<byte?>(0x34, 0x12), true) { UseValue = false };
+            ImmutableList.Create<byte?>(0x34, 0x12), true, new SegmentedAddress(0x1000, 0),
+            physicallyContiguous: true) { UseValue = false };
         InstructionFieldNode node = new(DataType.UINT16, field, 0x1234);
 
         // Act

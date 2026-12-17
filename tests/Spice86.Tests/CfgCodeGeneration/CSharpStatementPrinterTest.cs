@@ -107,7 +107,8 @@ public class CSharpStatementPrinterTest {
     [Fact]
     public void ImmediateOneIsAnIncrementWhileItIsUsedAsAValue() {
         // Arrange
-        InstructionField<ushort> field = new(1, 2, 0x00100, 1, ImmutableList.Create<byte?>(1, 0), true);
+        InstructionField<ushort> field = new(1, 2, 0x00100, 1, ImmutableList.Create<byte?>(1, 0), true,
+            new SegmentedAddress(0, 0x100), physicallyContiguous: true);
         BinaryOperationNode assignment = Assign(Ax, new BinaryOperationNode(DataType.UINT16, Ax, BinaryOperation.PLUS,
             new InstructionFieldNode(DataType.UINT16, field, 1)));
 

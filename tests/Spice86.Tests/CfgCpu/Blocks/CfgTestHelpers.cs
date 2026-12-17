@@ -35,7 +35,9 @@ internal static class CfgTestHelpers {
             physicalAddress: address.Linear,
             value: opcode,
             signatureValue: ImmutableList.Create<byte?>(opcode),
-            final: true);
+            final: true,
+            address: address,
+            physicallyContiguous: true);
         CfgInstruction instruction = new(_allocator.AllocateId(), address, opcodeField,
             new List<InstructionPrefix>(), maxSuccessorsCount: 1) {
             Kind = kind
