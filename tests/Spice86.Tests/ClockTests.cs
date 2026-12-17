@@ -255,6 +255,7 @@ public class ClockTests {
     public void EmulatedClock_SetCurrentDateTime_UpdatesCurrentDateTimeWithoutJumpInElapsed() {
         // Arrange
         using EmulatedClock clock = new(null, new DateTimeOffset(1980, 1, 1, 0, 0, 0, TimeSpan.Zero), NullLogger.Instance);
+        clock.OnPause();
         double elapsedBefore = clock.ElapsedTimeMs;
         DateTimeOffset target = new DateTimeOffset(2024, 3, 15, 13, 14, 15, TimeSpan.Zero);
 
@@ -262,9 +263,8 @@ public class ClockTests {
         clock.SetCurrentDateTime(target);
 
         // Assert
-        clock.CurrentDateTime.Should().BeCloseTo(target, TimeSpan.FromMilliseconds(100));
-        clock.ElapsedTimeMs.Should().BeApproximately(elapsedBefore, 100,
-            "the set moves the date offset, not the elapsed time");
+        clock.CurrentDateTime.Should().Be(target);
+        clock.ElapsedTimeMs.Should().Be(elapsedBefore, "the set moves the date offset, not the elapsed time");
     }
 
     /// <summary>
