@@ -17,7 +17,8 @@ internal sealed record GeneratorInputs(
     ChangedMemorySnapshot ChangedMemory,
     byte[] MemorySnapshot,
     IReadOnlyDictionary<ushort, Type> IoPorts,
-    SegmentedAddress? ProgramEntryPoint) {
+    SegmentedAddress? ProgramEntryPoint,
+    bool SupportsProtectedMode = false) {
     /// <summary>The inputs of a program built without a machine: no handler, no image, no changed
     /// bytes, no memory and no entry point.</summary>
     internal static GeneratorInputs Empty { get; } = new(

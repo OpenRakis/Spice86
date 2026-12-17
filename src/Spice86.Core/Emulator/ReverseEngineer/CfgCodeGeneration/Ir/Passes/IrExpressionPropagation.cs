@@ -378,14 +378,16 @@ internal static class IrExpressionPropagation {
         return [.. deadReaders];
     }
 
-    /// <summary>Whether <paramref name="statement"/> is a plain register assignment whose defined
-    /// versions are all dead - nothing reads the register before the next write: it can go away
-    /// with the declaration it reads.</summary>
+    /// <summary>Whether <paramref name="statement"/> is a plain general-register assignment whose
+    /// defined versions are all dead - nothing reads the register before the next write: it can go
+    /// away with the declaration it reads. A segment-register write never goes: it loads the hidden
+    /// descriptor cache and can fault in protected mode.</summary>
     private static bool DeadWriter(IrStatement statement, IrSsa ssa) {
         if (statement.Node is not BinaryOperationNode {
                 BinaryOperation: BinaryOperation.ASSIGN,
-                Left: RegisterNode
+                Left: RegisterNode register
             }
+            || register is SegmentRegisterNode
             || statement.Effects.MayFault
             || statement.Effects.DeliversInterrupts
             || statement.Effects.TokenWrites != IrTokens.None) {

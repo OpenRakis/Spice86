@@ -56,7 +56,7 @@ internal sealed record ProgramAnalysis(IrSegmentSummaries SegmentSummaries, IrCa
             methods.Select(method => (method.IrMethod,
                 context.Policy.CombinesInstructions ? summaries.ValuesFor(method.Method) : null,
                 method.Ssa)),
-            images);
+            images, context.Program.Inputs.SupportsProtectedMode);
         progress.Step(6, PartCount, "stack arguments");
         StackArguments stackArguments = StackArguments.Compute(typedCandidates, signatures,
             context, effectBuilder, images);

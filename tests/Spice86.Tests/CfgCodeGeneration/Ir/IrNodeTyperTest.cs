@@ -186,6 +186,23 @@ public class IrNodeTyperTest {
     }
 
     [Fact]
+    public void ProtectedModeHelperInConditionRetainsItsTypeAndRenamesItsArguments() {
+        // Arrange
+        InstructionExecutionHelperCallValueNode condition = new(DataType.BOOL,
+            InstructionExecutionHelperOperation.IsSelectorValidForLar,
+            new VariableReferenceNode(DataType.UINT16, "selector"));
+
+        // Act
+        InstructionExecutionHelperCallValueNode typed = IrNodeTyper.TypeValue(condition, "0006")
+            .Should().BeOfType<InstructionExecutionHelperCallValueNode>().Subject;
+
+        // Assert
+        typed.CallNode.Arguments[0].Should().BeOfType<VariableReferenceNode>()
+            .Which.VariableName.Should().Be("selector_0006");
+        IrEffectsVisitor.Of(typed, false).Should().Be(IrEffects.Unknown);
+    }
+
+    [Fact]
     public void AluOperationValueBecomesAluOperationNodeWithFlagEffect() {
         IVisitableAstNode typed = IrNodeTyper.TypeValue(
             new AluCallValueNode(DataType.UINT16, AluOperation.Add, BitWidth.WORD_16, Ax, Ax));

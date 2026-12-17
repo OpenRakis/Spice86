@@ -12,11 +12,10 @@ public class SignatureReducer {
     }
 
     public CfgInstruction? ReduceToOne(CfgInstruction instruction1, CfgInstruction instruction2) {
-        IList<CfgInstruction> reducedInstructions = ReduceAll([instruction1, instruction2]);
-        if (reducedInstructions.Count == 1) {
-            return reducedInstructions[0];
+        if (!instruction1.SignatureFinal.Equals(instruction2.SignatureFinal)) {
+            return null;
         }
-        return null;
+        return ReduceAllWithSameSignatureFinal([instruction1, instruction2]);
     }
 
     public IList<CfgInstruction> ReduceAll(List<CfgInstruction> instructions) {
@@ -67,6 +66,9 @@ public class SignatureReducer {
         // Goal is to check in the list which fields differ, and if so make signature of result null and tell it to use the value
         for (int i = 0; i < reference.FieldsInOrder.Count; i++) {
             FieldWithValue referenceField = reference.FieldsInOrder[i];
+            if (referenceField.Final) {
+                continue;
+            }
             bool same = IsFieldValueSame(referenceField, instructions, i);
             // If value is the same across the whole list of instructions it means we can keep using it.
             if (!same) {

@@ -2,6 +2,7 @@ namespace Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using Spice86.Shared.Emulator.Memory;
 
 /// <summary>
 /// Represents a field of an instruction.
@@ -15,7 +16,8 @@ public class InstructionField<T> : FieldWithValue {
     public int IndexInInstruction { get; }
 
     public InstructionField(int indexInInstruction, int length, uint physicalAddress, T value,
-        ImmutableList<byte?> signatureValue, bool final) : base(signatureValue, final) {
+        ImmutableList<byte?> signatureValue, bool final, SegmentedAddress address,
+        bool physicallyContiguous) : base(signatureValue, final, address, physicallyContiguous) {
         IndexInInstruction = indexInInstruction;
         Length = length;
         PhysicalAddress = physicalAddress;

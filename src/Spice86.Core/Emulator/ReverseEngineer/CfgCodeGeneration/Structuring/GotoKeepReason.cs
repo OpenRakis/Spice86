@@ -18,6 +18,8 @@ internal enum GotoKeepReason {
     Irreducible,
     /// <summary>Refused branch: its condition reads a local variable.</summary>
     ConditionReadsLocals,
+    /// <summary>Refused branch: nesting it would exceed the C# structuring depth limit.</summary>
+    NestingLimit,
     /// <summary>Refused branch: the other arm is not a single <c>goto</c>.</summary>
     OtherArmNotGoto,
     /// <summary>Refused branch: this arm's head is outside the region being structured.</summary>

@@ -112,7 +112,9 @@ public class BlockBasicsTest {
             physicalAddress: address.Linear,
             value: 0x90,
             signatureValue: ImmutableList.Create<byte?>(0x90),
-            final: true);
+            final: true,
+            address: address,
+            physicallyContiguous: true);
         return new CfgInstruction(_allocator.AllocateId(), address, opcodeField, new List<InstructionPrefix>(), maxSuccessorsCount: 1);
     }
 }

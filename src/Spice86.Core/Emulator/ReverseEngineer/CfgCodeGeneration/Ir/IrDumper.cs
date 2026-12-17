@@ -101,6 +101,9 @@ internal static class IrDumper {
         if (tokens.HasFlag(IrTokens.Io)) {
             builder.Append('I');
         }
+        if (tokens.HasFlag(IrTokens.CpuControl)) {
+            builder.Append('C');
+        }
         return builder.Length == 0 ? "-" : builder.ToString();
     }
 

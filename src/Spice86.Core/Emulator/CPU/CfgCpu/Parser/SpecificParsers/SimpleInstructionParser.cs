@@ -6,6 +6,7 @@ using Spice86.Core.Emulator.CPU.CfgCpu.Ast;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Instruction;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Instruction.ControlFlow;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Operations;
+using Spice86.Core.Emulator.CPU.CfgCpu.InstructionExecutor;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 
 /// <summary>NOP, FWAIT, HLT, CPUID — trivial no-operand instructions</summary>
@@ -52,7 +53,8 @@ public class SimpleInstructionParser : BaseInstructionParser {
     public CfgInstruction ParseClts(ParsingContext context) {
         CfgInstruction instr = new(_idAllocator.AllocateId(), context.Address, context.OpcodeField, context.Prefixes, 1);
         InstructionNode displayAst = new InstructionNode(InstructionOperation.CLTS);
-        IVisitableAstNode execAst = _astBuilder.WithIpAdvancement(instr);
+        MethodCallNode cltsCall = new InstructionExecutionHelperCallNode(InstructionExecutionHelperOperation.Clts);
+        IVisitableAstNode execAst = _astBuilder.WithIpAdvancement(instr, cltsCall);
         instr.AttachAsts(displayAst, execAst);
         return instr;
     }

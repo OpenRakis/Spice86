@@ -4,7 +4,6 @@ namespace Spice86.Core.Emulator.InterruptHandlers.Dos.Xms;
 
 using Spice86.Core;
 using Spice86.Core.Emulator.CPU;
-using Spice86.Core.Emulator.Devices;
 using Spice86.Core.Emulator.InterruptHandlers.Common.Callback;
 using Spice86.Core.Emulator.InterruptHandlers.Common.MemoryWriter;
 using Spice86.Core.Emulator.Memory;
@@ -76,7 +75,7 @@ using System.Linq;
 /// services and A20 line control for DOS applications running in the emulator.
 /// </para>
 /// </remarks>
-public sealed class ExtendedMemoryManager : IVirtualDevice, IStatefulDevice<XmsState> {
+public sealed class ExtendedMemoryManager : IVirtualDevice {
 
     /// <summary>
     /// The XMS version number in BCD format (0x0300 = version 3.00).
@@ -176,11 +175,6 @@ public sealed class ExtendedMemoryManager : IVirtualDevice, IStatefulDevice<XmsS
 
 
     /// <summary>
-    /// XMS plain old memory.
-    /// </summary>
-    public Ram XmsRam { get; private set; } = new(XmsMemorySize * 1024);
-
-    /// <summary>
     /// DOS Device Driver Name.
     /// </summary>
     /// <remarks>
@@ -269,7 +263,7 @@ public sealed class ExtendedMemoryManager : IVirtualDevice, IStatefulDevice<XmsS
         // Initialize XMS memory as a single free block
         if (TryGetFreeHandle(out ushort? handle)) {
             _xmsBlocksLinkedList.AddLast(new XmsBlock(handle.Value, offset: 0,
-                XmsRam.Size, isFree: true));
+                XmsMemorySize * 1024u, isFree: true));
         }
         _canChangeA20Line = !a20Gate.IsEnabled;
     }
@@ -306,6 +300,13 @@ public sealed class ExtendedMemoryManager : IVirtualDevice, IStatefulDevice<XmsS
     public IReadOnlyList<XmsBlock> BlocksSnapshot => _xmsBlocksLinkedList.ToList();
 
     /// <summary>
+    /// Reads a slice of bytes from the shared memory bus at a block-relative offset.
+    /// </summary>
+    /// <param name="blockOffset">Offset of the block from <see cref="XmsBaseAddress"/>.</param>
+    /// <param name="length">Number of bytes to read.</param>
+    public IList<byte> GetSlice(uint blockOffset, int length) => _memory.GetSlice((int)(XmsBaseAddress + blockOffset), length);
+
+    /// <summary>
     /// Gets a snapshot of allocated handles and their lock counts.
     /// </summary>
     public IReadOnlyList<KeyValuePair<int, byte>> HandlesSnapshot => _xmsHandles.ToList();
@@ -332,15 +333,17 @@ public sealed class ExtendedMemoryManager : IVirtualDevice, IStatefulDevice<XmsS
 
     /// <inheritdoc />
     public XmsState CaptureState() {
-        return new XmsState([.. _xmsBlocksLinkedList], _xmsHandles.ToImmutableDictionary(),
+        byte[] memoryCopy = new byte[(int)(XmsMemorySize * 1024u)];
+        for (uint i = 0; i < memoryCopy.Length; i++) {
+            memoryCopy[i] = _memory.SneakilyRead(XmsBaseAddress + i);
+        }
+        return new XmsState([.. _xmsBlocksLinkedList],
+            ImmutableDictionary.CreateRange(_xmsHandles.Select(pair => KeyValuePair.Create(pair.Key, pair.Value))),
             _hmaClaimedByDosApp, _a20State.IsGloballyEnabled, _a20State.NumTimesEnabled,
-            XmsRam.CopyContent());
+            memoryCopy);
     }
 
     /// <inheritdoc />
-    /// <remarks>
-    /// The A20 line is left as it is: it belongs to <see cref="A20Gate" />.
-    /// </remarks>
     public void RestoreState(XmsState state) {
         _xmsBlocksLinkedList.Clear();
         foreach (XmsBlock block in state.Blocks) {
@@ -353,7 +356,9 @@ public sealed class ExtendedMemoryManager : IVirtualDevice, IStatefulDevice<XmsS
         _hmaClaimedByDosApp = state.IsHighMemoryAreaClaimed;
         _a20State.IsGloballyEnabled = state.IsA20GloballyEnabled;
         _a20State.NumTimesEnabled = state.A20LocalEnableCount;
-        XmsRam.LoadContent(state.Memory.Span);
+        for (int i = 0; i < state.Memory.Length; i++) {
+            _memory.SneakilyWrite(XmsBaseAddress + (uint)i, state.Memory.Span[i]);
+        }
     }
 
     /// <summary>
@@ -1229,7 +1234,7 @@ public sealed class ExtendedMemoryManager : IVirtualDevice, IStatefulDevice<XmsS
                 _state.BL = (byte)XmsErrorCodes.XmsInvalidLength;
                 return;
             }
-            srcBytes = XmsRam.GetSlice((int)(srcBlock.Value.Offset + move.SourceOffset), (int)move.Length);
+            srcBytes = _memory.GetSlice((int)(XmsBaseAddress + srcBlock.Value.Offset + move.SourceOffset), (int)move.Length);
         }
 
         // Determine destination
@@ -1261,7 +1266,7 @@ public sealed class ExtendedMemoryManager : IVirtualDevice, IStatefulDevice<XmsS
                 _state.BL = (byte)XmsErrorCodes.XmsInvalidLength;
                 return;
             }
-            dstBytes = XmsRam.GetSlice((int)(dstBlock.Value.Offset + move.DestOffset), (int)move.Length);
+            dstBytes = _memory.GetSlice((int)(XmsBaseAddress + dstBlock.Value.Offset + move.DestOffset), (int)move.Length);
         }
 
         // Check for overlap if both source and destination are in the same XMS block

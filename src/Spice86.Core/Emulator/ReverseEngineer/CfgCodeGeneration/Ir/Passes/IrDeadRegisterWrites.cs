@@ -15,9 +15,11 @@ using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Ir.Ssa;
 using System.Linq;
 
 /// <summary>
-/// The dead register write removal: a statement that is just a write to a general or
-/// segment register (no memory, call or variable on the right side, not SP/ESP) is removed when every
-/// register version it defines has no live use. A use that only carries the bytes a later partial
+/// The dead register write removal: a statement that is just a write to a general register
+/// (no memory, call or variable on the right side, not SP/ESP and not a segment register) is removed
+/// when every register version it defines has no live use. A segment-register write never goes: it
+/// loads the hidden descriptor cache and can fault in protected mode, so its value liveness says
+/// nothing about its observable effects. A use that only carries the bytes a later partial
 /// definition overwrites anyway does not keep the write alive. Entry statements and statements with
 /// unknown-like effects are never touched.
 /// A pop into a dead general register keeps its stack read, its access check and its SP step: only
@@ -179,9 +181,10 @@ internal static class IrDeadRegisterWrites {
             || statement.Node is not BinaryOperationNode {
                 BinaryOperation: BinaryOperation.ASSIGN,
                 Left: RegisterNode register } assign
+            // A segment write loads the descriptor cache and can fault in protected mode.
             // UINT8 index 4 is AH, not SP; only word/dword index-4 stores are stack writes.
-            || (register is not SegmentRegisterNode
-                && register.DataType != DataType.UINT8
+            || register is SegmentRegisterNode
+            || (register.DataType != DataType.UINT8
                 && register.RegisterIndex == (int)RegisterIndex.SpIndex)
             || !IsPlainValue(assign.Right)) {
             return false;

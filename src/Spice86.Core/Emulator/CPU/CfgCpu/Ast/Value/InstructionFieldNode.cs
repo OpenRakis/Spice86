@@ -2,6 +2,7 @@ namespace Spice86.Core.Emulator.CPU.CfgCpu.Ast.Value;
 
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Value.Constant;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
+using Spice86.Core.Emulator.CPU.Registers;
 
 /// <summary>
 /// AST node that holds a reference to an <see cref="FieldWithValue"/> instruction field.
@@ -20,9 +21,18 @@ public record InstructionFieldNode(DataType DataType, FieldWithValue Field, ulon
     /// This is a computed property: it re-evaluates on every access, so it stays reactive to
     /// <see cref="Feeder.SignatureReducer"/> flipping <c>UseValue</c> after AST construction.
     /// </summary>
-    public ValueNode ResolvedNode => Field.UseValue
-        ? new ConstantNode(DataType, ConstantValue)
-        : new AbsolutePointerNode(DataType, new ConstantNode(DataType.UINT32, Field.PhysicalAddress));
+    public ValueNode ResolvedNode {
+        get {
+            if (Field.UseValue) {
+                return new ConstantNode(DataType, ConstantValue);
+            }
+            if (!Field.PhysicallyContiguous) {
+                return new SegmentedPointerNode(DataType, new SegmentRegisterNode((int)SegmentRegisterIndex.CsIndex),
+                    null, new ConstantNode(DataType.UINT32, Field.Address.Offset));
+            }
+            return new AbsolutePointerNode(DataType, new ConstantNode(DataType.UINT32, Field.PhysicalAddress));
+        }
+    }
 
     /// <inheritdoc />
     public override T Accept<T>(IAstVisitor<T> astVisitor) {
