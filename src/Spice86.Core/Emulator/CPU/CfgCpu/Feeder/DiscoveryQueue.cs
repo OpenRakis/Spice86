@@ -15,9 +15,6 @@ internal sealed class DiscoveryQueue(SpeculativeExplorer? explorer, NodeLinker n
 
     internal event Action<CfgInstruction, byte?>? EntryPointDecoded;
 
-    /// <summary>Raised when the queue is cleared, so watchers can drop their partial state with it.</summary>
-    internal event Action? Cleared;
-
     /// <summary>Queues a guest interrupt handler install a watched IVT cell completed with.
     /// <paramref name="registerEntry"/> marks machine-invocable vectors: the decoded entry becomes
     /// a generation root and the pair is reported.</summary>
@@ -100,8 +97,5 @@ internal sealed class DiscoveryQueue(SpeculativeExplorer? explorer, NodeLinker n
         EntryPointDecoded?.Invoke(entry, handler.GuestVector);
     }
 
-    internal void Clear() {
-        _requests.Clear();
-        Cleared?.Invoke();
-    }
+    internal void Clear() => _requests.Clear();
 }

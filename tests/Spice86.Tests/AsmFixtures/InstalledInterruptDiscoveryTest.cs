@@ -259,21 +259,22 @@ public class InstalledInterruptDiscoveryTest {
     }
 
     [Fact]
-    public void ClearDropsPartiallyWrittenCells() {
-        using AsmFixtureRun run = AsmFixtureRunner.RunSettings(Settings(), JitMode.InterpretedOnly);
-        Machine machine = run.Machine;
+    public void ProgramLoadDropsPartiallyWrittenCells() {
         SegmentedAddress handler = new(0x1234, 0x0010);
+        using AsmRunScope scope = AsmScenarioCatalog.ExecEnvironmentIsolation().Prepare();
+        AsmRunSettings settings = scope.Fixture.Settings with {
+            ConfigureMachine = parent => parent.Memory.UInt16[Vector8Cell] = handler.Offset
+        };
+        using AsmFixtureRun run = AsmFixtureRunner.RunSettings(settings, JitMode.InterpretedOnly);
+        Machine machine = run.Machine;
         WriteIret(machine, handler);
-
-        machine.Memory.UInt16[Vector8Cell] = handler.Offset;
-        machine.CfgCpu.CfgNodeFeeder.DiscoveryQueue.Clear();
-        // The segment word completes the cell value-wise, but the graph clear reset the
-        // partial masks: the cell is back to half-written and never evaluates.
         machine.Memory.UInt16[Vector8Cell + 2] = handler.Segment;
         machine.CfgCpu.CfgNodeFeeder.DiscoveryQueue.Drain();
+        EntryPoints(machine).Keys.Should().NotContain(handler);
 
-        EntryPoints(machine).Keys.Should().NotContain(handler,
-            "a graph clear drops the partial write masks of every watched cell");
+        machine.Memory.UInt16[Vector8Cell] = handler.Offset;
+        machine.CfgCpu.CfgNodeFeeder.DiscoveryQueue.Drain();
+        EntryPoints(machine).Keys.Should().Contain(handler);
     }
 
     [Fact]

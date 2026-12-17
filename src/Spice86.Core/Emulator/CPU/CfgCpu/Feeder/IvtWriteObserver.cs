@@ -40,7 +40,6 @@ internal sealed class IvtWriteObserver {
             _cells.Add(new MultiByteWriteBreakpoint(memory, breakpoints, (uint)(i * ivt.ValueSize),
                 ivt.ValueSize, value => OnCellCompleted(vector, value, registerEntry)));
         }
-        discoveryQueue.Cleared += ResetMasks;
     }
 
     private void OnCellCompleted(byte vector, uint value, bool registerEntry) {
