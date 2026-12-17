@@ -15,7 +15,7 @@ using System.Linq;
 /// <summary>
 /// The class responsible for answering to custom GDB commands.
 /// </summary>
-public class GdbCommandHandler : IDisposable {
+public class GdbCommandHandler {
     private readonly ILogger _loggerService;
     private readonly GdbCommandBreakpointHandler _gdbCommandBreakpointHandler;
     private readonly GdbCommandMemoryHandler _gdbCommandMemoryHandler;
@@ -36,7 +36,6 @@ public class GdbCommandHandler : IDisposable {
     /// <param name="emulatorStateSerializer">The class that is responsible for serializing the state of the emulator to a directory.</param>
     /// <param name="gdbIo">The GDB I/O handler.</param>
     /// <param name="loggerService">The logger service implementation.</param>
-    /// <param name="inputEventHub">The queue used to run cleanup on the emulation thread.</param>
     public GdbCommandHandler(
         IMemory memory,
         IFunctionHandlerProvider functionHandlerProvider,
@@ -45,15 +44,14 @@ public class GdbCommandHandler : IDisposable {
         EmulatorBreakpointsManager emulatorBreakpointsManager,
         EmulatorStateSerializer emulatorStateSerializer,
         GdbIo gdbIo,
-        ILogger loggerService,
-        InputEventHub inputEventHub) {
+        ILogger loggerService) {
         _loggerService = loggerService;
         _state = state;
         _gdbIo = gdbIo;
         _pauseHandler = pauseHandler;
         _gdbCommandRegisterHandler = new GdbCommandRegisterHandler(_state, gdbIo, _loggerService);
         _gdbCommandMemoryHandler = new GdbCommandMemoryHandler(memory, gdbIo, _loggerService);
-        _gdbCommandBreakpointHandler = new GdbCommandBreakpointHandler(emulatorBreakpointsManager, pauseHandler, gdbIo, _loggerService, state, memory, inputEventHub);
+        _gdbCommandBreakpointHandler = new GdbCommandBreakpointHandler(emulatorBreakpointsManager, pauseHandler, gdbIo, _loggerService, state, memory);
         _gdbCustomCommandsHandler = new GdbCustomCommandsHandler(
             memory,
             state,
@@ -69,13 +67,6 @@ public class GdbCommandHandler : IDisposable {
     /// Are we connected to the GDB client or not.
     /// </summary>
     public bool IsConnected { get; private set; } = true;
-
-    /// <summary>
-    /// Removes breakpoints owned by this GDB connection.
-    /// </summary>
-    public void Dispose() {
-        _gdbCommandBreakpointHandler.Dispose();
-    }
 
     internal void PauseEmulator() {
         _gdbCommandBreakpointHandler.ResumeEmulatorOnCommandEnd = false;
@@ -145,7 +136,6 @@ public class GdbCommandHandler : IDisposable {
     private string Detach() {
         IsConnected = false;
         _gdbCommandBreakpointHandler.ResumeEmulatorOnCommandEnd = true;
-        _gdbCommandBreakpointHandler.Dispose();
         return _gdbIo.GenerateResponse("");
     }
 

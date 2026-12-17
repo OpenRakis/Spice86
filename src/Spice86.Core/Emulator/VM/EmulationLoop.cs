@@ -27,8 +27,6 @@ public class EmulationLoop {
     private readonly InputEventHub _inputEventQueue;
     private readonly DeviceScheduler.DeviceScheduler _emulationLoopScheduler;
 
-    internal InputEventHub InputEventHub => _inputEventQueue;
-
     /// <summary>
     /// Gets or sets whether the emulation is paused.
     /// </summary>

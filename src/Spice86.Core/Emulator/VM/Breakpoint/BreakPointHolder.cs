@@ -22,7 +22,6 @@ public class BreakPointHolder {
     /// happen once per object, on its first and last address respectively.
     /// </summary>
     private readonly Dictionary<BreakPoint, int> _addressRegistrationCounts = new();
-    // Independent debugger clients can change enabled states during the same pause.
     private int _activeBreakpoints;
 
     /// <summary>
@@ -190,7 +189,7 @@ public class BreakPointHolder {
 
         breakPoint.IsEnabledChanged += OnBreakPointIsEnabledChanged;
         if (breakPoint.IsEnabled) {
-            Interlocked.Increment(ref _activeBreakpoints);
+            _activeBreakpoints++;
         }
     }
 
@@ -207,15 +206,16 @@ public class BreakPointHolder {
 
     private void OnBreakPointIsEnabledChanged(BreakPoint breakPoint, bool isEnabled) {
         if (isEnabled) {
-            Interlocked.Increment(ref _activeBreakpoints);
+            _activeBreakpoints++;
         } else {
             DecrementActiveBreakpoints();
         }
     }
 
     private void DecrementActiveBreakpoints() {
+        _activeBreakpoints--;
         // This should never happen, but as a safeguard, throw if the count becomes negative.
-        if (Interlocked.Decrement(ref _activeBreakpoints) < 0) {
+        if (_activeBreakpoints < 0) {
             throw new InvalidOperationException("Active breakpoints count cannot be negative.");
         }
     }

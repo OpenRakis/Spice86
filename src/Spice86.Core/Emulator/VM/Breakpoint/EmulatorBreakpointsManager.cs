@@ -18,7 +18,6 @@ public sealed class EmulatorBreakpointsManager : ISerializableBreakpointsSource 
     private readonly State _state;
     private readonly IPauseHandler _pauseHandler;
     private readonly Memory.IMemory _memory;
-    private readonly Lock _registrationLock = new();
     private BreakPoint? _machineStartBreakPoint;
     private BreakPoint? _machineStopBreakPoint;
 
@@ -308,17 +307,8 @@ public sealed class EmulatorBreakpointsManager : ISerializableBreakpointsSource 
         };
     }
 
-    /// <summary>Registers a debugger breakpoint without racing another client's removal of the same address bucket.</summary>
-    internal void AddDebuggerBreakpoint(BreakPoint breakPoint) {
-        lock (_registrationLock) {
-            ToggleBreakPoint(breakPoint, on: true);
-        }
-    }
-
     public void RemoveUserBreakpoint(BreakPoint breakPoint) {
-        lock (_registrationLock) {
-            ToggleBreakPoint(breakPoint, on: false);
-        }
+        ToggleBreakPoint(breakPoint, false);
     }
 
     /// <summary>
@@ -327,7 +317,7 @@ public sealed class EmulatorBreakpointsManager : ISerializableBreakpointsSource 
     /// <param name="breakPoints">The breakpoints to remove.</param>
     public void RemoveBreakpoints(IEnumerable<BreakPoint> breakPoints) {
         foreach (BreakPoint breakPoint in breakPoints) {
-            RemoveUserBreakpoint(breakPoint);
+            ToggleBreakPoint(breakPoint, false);
         }
     }
 }

@@ -1859,7 +1859,7 @@ internal sealed class EmulatorMcpTools {
                     breakPoint = new AddressBreakPoint(bpType, address, onReached, false, compiledCondition, condition);
                 }
 
-                _services.BreakpointsManager.AddDebuggerBreakpoint(breakPoint);
+                _services.BreakpointsManager.ToggleBreakPoint(breakPoint, true);
                 _services.McpBreakpoints[id] = breakPoint;
 
                 return new BreakpointInfo {

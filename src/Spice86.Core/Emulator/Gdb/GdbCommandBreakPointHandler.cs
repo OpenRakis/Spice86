@@ -14,13 +14,11 @@ using System.Net.Sockets;
 /// <summary>
 /// Handles GDB commands related to breakpoints and stepping through instructions.
 /// </summary>
-public class GdbCommandBreakpointHandler : IDisposable {
+public class GdbCommandBreakpointHandler {
     private readonly ILogger _loggerService;
     private readonly GdbIo _gdbIo;
     private volatile bool _resumeEmulatorOnCommandEnd = true;
-    private volatile bool _disposed;
     private readonly EmulatorBreakpointsManager _emulatorBreakpointsManager;
-    private readonly InputEventHub _inputEventHub;
     private readonly IPauseHandler _pauseHandler;
     private readonly CPU.State _state;
     private readonly IMemory _memory;
@@ -36,11 +34,10 @@ public class GdbCommandBreakpointHandler : IDisposable {
     /// <param name="emulatorBreakpointsManager">The class that stores emulation breakpoints.</param>
     /// <param name="state">The CPU state for expression evaluation.</param>
     /// <param name="memory">The memory interface for expression evaluation.</param>
-    /// <param name="inputEventHub">The queue used to run cleanup on the emulation thread.</param>
     public GdbCommandBreakpointHandler(
         EmulatorBreakpointsManager emulatorBreakpointsManager,
         IPauseHandler pauseHandler, GdbIo gdbIo, ILogger loggerService,
-        CPU.State state, IMemory memory, InputEventHub inputEventHub) {
+        CPU.State state, IMemory memory) {
         _loggerService = loggerService;
         _emulatorBreakpointsManager = emulatorBreakpointsManager;
         _pauseHandler = pauseHandler;
@@ -48,7 +45,6 @@ public class GdbCommandBreakpointHandler : IDisposable {
         _gdbIo = gdbIo;
         _state = state;
         _memory = memory;
-        _inputEventHub = inputEventHub;
 
         // Create condition compiler
         BreakpointConditionCompiler? conditionCompiler = new BreakpointConditionCompiler(state, memory);
@@ -57,7 +53,7 @@ public class GdbCommandBreakpointHandler : IDisposable {
 
         // An immediate completion of a pause that was already acknowledged has no matching
         // Paused notification: the flag is re-armed when the pause ends instead.
-        _pauseHandler.Resumed += OnResumeFromEmulator;
+        _pauseHandler.Resumed += () => _breakpointStopNotified = false;
     }
 
     /// <summary>
@@ -81,8 +77,6 @@ public class GdbCommandBreakpointHandler : IDisposable {
         SendStopNotification(acknowledged: true);
     }
 
-    private void OnResumeFromEmulator() => _breakpointStopNotified = false;
-
     private bool _breakpointStopNotified;
 
     private void CompleteBreakpoint(bool acknowledged) {
@@ -91,7 +85,7 @@ public class GdbCommandBreakpointHandler : IDisposable {
     }
 
     private void SendStopNotification(bool acknowledged) {
-        if (_disposed || !_gdbIo.IsClientConnected()) {
+        if (!_gdbIo.IsClientConnected()) {
             return;
         }
         try {
@@ -119,11 +113,11 @@ public class GdbCommandBreakpointHandler : IDisposable {
             if (previous.ConditionExpression == breakpoint.ConditionExpression) {
                 return _gdbIo.GenerateResponse("OK");
             }
-            Retire(previous);
+            _emulatorBreakpointsManager.ToggleBreakPoint(previous, on: false);
         }
 
         _installed[key] = breakpoint;
-        _emulatorBreakpointsManager.AddDebuggerBreakpoint(breakpoint);
+        _emulatorBreakpointsManager.ToggleBreakPoint(breakpoint, on: true);
         if (_loggerService.IsEnabled(LogLevel.Debug)) {
             _loggerService.LogDebug("Breakpoint added!\n{@BreakPoint}", breakpoint);
         }
@@ -152,9 +146,6 @@ public class GdbCommandBreakpointHandler : IDisposable {
     /// <param name="breakPoint">The <see cref="BreakPoint"/> object representing the breakpoint that was hit.</param>
     /// <param name="value">The value the breakpoint matched.</param>
     public void OnBreakPointReached(BreakPoint breakPoint, long value) {
-        if (_disposed || !breakPoint.IsEnabled) {
-            return;
-        }
         if (_loggerService.IsEnabled(LogLevel.Debug)) {
             _loggerService.LogDebug("Breakpoint reached!\n@{@BreakPoint}", breakPoint);
         }
@@ -203,34 +194,12 @@ public class GdbCommandBreakpointHandler : IDisposable {
         }
 
         if (_installed.Remove((command.Type, validated.Address, command.Kind), out AddressBreakPoint? breakpoint)) {
-            Retire(breakpoint);
+            _emulatorBreakpointsManager.ToggleBreakPoint(breakpoint, on: false);
             if (_loggerService.IsEnabled(LogLevel.Debug)) {
                 _loggerService.LogDebug("Breakpoint removed@!\n{@BreakPoint}", breakpoint);
             }
         }
         return _gdbIo.GenerateResponse("OK");
-    }
-
-    /// <summary>
-    /// Removes the breakpoints installed by this handler and unsubscribes from pause notifications.
-    /// </summary>
-    public void Dispose() {
-        if (_disposed) {
-            return;
-        }
-        _disposed = true;
-        _pauseHandler.Paused -= OnPauseFromEmulator;
-        _pauseHandler.Resumed -= OnResumeFromEmulator;
-        // Detach and EOF need not wait for a pause. Even disabling a breakpoint changes the holder's active count.
-        if (_installed.Count != 0) {
-            _inputEventHub.PostToEmulationThread(() => _emulatorBreakpointsManager.RemoveBreakpoints(_installed.Values));
-        }
-    }
-
-    private void Retire(AddressBreakPoint breakpoint) {
-        // The CPU may still be walking this list. Stop matching now and unlink between execution steps.
-        breakpoint.IsEnabled = false;
-        _inputEventHub.PostToEmulationThread(() => _emulatorBreakpointsManager.RemoveUserBreakpoint(breakpoint));
     }
 
     /// <summary>

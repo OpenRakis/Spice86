@@ -26,7 +26,6 @@ public sealed class GdbServer : IDisposable {
     private readonly IMemory _memory;
     private readonly State _state;
     private readonly EmulatorBreakpointsManager _emulatorBreakpointsManager;
-    private readonly InputEventHub _inputEventHub;
 
     private readonly EmulatorStateSerializer _emulatorStateSerializer;
 
@@ -41,7 +40,6 @@ public sealed class GdbServer : IDisposable {
     /// <param name="emulatorBreakpointsManager">The class used to store and retrieve breakpoints.</param>
     /// <param name="emulatorStateSerializer">The class that is responsible for serializing the state of the emulator to a directory.</param>
     /// <param name="loggerService">The logger implementation used to log messages.</param>
-    /// <param name="inputEventHub">The queue used to run cleanup on the emulation thread.</param>
     public GdbServer(GdbServerOptions options,
         IMemory memory,
         IFunctionHandlerProvider functionHandlerProvider,
@@ -49,8 +47,7 @@ public sealed class GdbServer : IDisposable {
         IPauseHandler pauseHandler,
         EmulatorBreakpointsManager emulatorBreakpointsManager,
         EmulatorStateSerializer emulatorStateSerializer,
-        ILogger loggerService,
-        InputEventHub inputEventHub) {
+        ILogger loggerService) {
         _loggerService = loggerService;
         _pauseHandler = pauseHandler;
         _state = state;
@@ -59,7 +56,6 @@ public sealed class GdbServer : IDisposable {
         _options = options;
         _functionHandlerProvider = functionHandlerProvider;
         _emulatorStateSerializer = emulatorStateSerializer;
-        _inputEventHub = inputEventHub;
     }
 
     /// <inheritdoc />
@@ -91,7 +87,7 @@ public sealed class GdbServer : IDisposable {
     /// <param name="gdbIo">The GdbIo instance used to communicate with the GDB client.</param>
     private void AcceptOneConnection(GdbIo gdbIo) {
         gdbIo.WaitForConnection();
-        using GdbCommandHandler gdbCommandHandler = new GdbCommandHandler(
+        GdbCommandHandler gdbCommandHandler = new GdbCommandHandler(
             _memory,
             _functionHandlerProvider,
             _state,
@@ -99,8 +95,7 @@ public sealed class GdbServer : IDisposable {
             _emulatorBreakpointsManager,
             _emulatorStateSerializer,
             gdbIo,
-            _loggerService,
-            _inputEventHub);
+            _loggerService);
         gdbCommandHandler.PauseEmulator();
         while (gdbCommandHandler.IsConnected && gdbIo.IsClientConnected()) {
             string command = gdbIo.ReadCommand();
