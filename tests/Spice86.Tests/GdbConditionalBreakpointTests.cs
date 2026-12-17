@@ -427,6 +427,9 @@ public class GdbConditionalBreakpointTests : IDisposable {
         _fixture.PauseHandler.RequestPause("Test pause");
 
         handler.Dispose();
+        BreakpointsManager.HasActiveBreakpoints.Should().BeTrue("only the emulation thread should change the shared active count on disconnect");
+        BreakpointsManager.CheckExecutionBreakPointsAt(0xF63E);
+        HitCount().Should().Be(0);
         _hub.ProcessAllPendingInputEvents();
         BreakpointsManager.HasActiveBreakpoints.Should().BeFalse();
         handler.Dispose();

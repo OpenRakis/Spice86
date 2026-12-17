@@ -221,10 +221,10 @@ public class GdbCommandBreakpointHandler : IDisposable {
         _disposed = true;
         _pauseHandler.Paused -= OnPauseFromEmulator;
         _pauseHandler.Resumed -= OnResumeFromEmulator;
-        foreach (AddressBreakPoint breakpoint in _installed.Values) {
-            Retire(breakpoint);
+        // Detach and EOF need not wait for a pause. Even disabling a breakpoint changes the holder's active count.
+        if (_installed.Count != 0) {
+            _inputEventHub.PostToEmulationThread(() => _emulatorBreakpointsManager.RemoveBreakpoints(_installed.Values));
         }
-        _installed.Clear();
     }
 
     private void Retire(AddressBreakPoint breakpoint) {
