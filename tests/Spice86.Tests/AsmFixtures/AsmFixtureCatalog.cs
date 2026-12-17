@@ -846,7 +846,7 @@ internal static class AsmFixtureCatalog {
     public static AsmFixture SpeculativeSetVector(SpeculativeArm arm) {
         List<HardwareInterruptDelivery> deliveries = [];
         AsmRunSettings settings = InterruptInstallSettings("speculative_set_vector", arm, deliveries);
-        byte[] region = ResultRegion(0x4A, (0x40, 2, 0x0000));
+        var region = ResultRegion(0x4A, (0x40, 2, 0x0000));
         if (arm == SpeculativeArm.Unobserved) {
             region = ResultRegion(0x4A, (0x40, 2, 0x5AA5), (0x42, 1, 0x77));
         }
@@ -870,7 +870,7 @@ internal static class AsmFixtureCatalog {
     public static AsmFixture SpeculativeIvtWrite(SpeculativeArm arm) {
         List<HardwareInterruptDelivery> deliveries = [];
         AsmRunSettings settings = InterruptInstallSettings("speculative_ivt_write", arm, deliveries);
-        byte[] region = ResultRegion(0x4A, (0x40, 2, 0x0000));
+        var region = ResultRegion(0x4A, (0x40, 2, 0x0000));
         if (arm == SpeculativeArm.Unobserved) {
             region = ResultRegion(0x4A, (0x40, 2, 0x5AA5), (0x42, 1, 0x77), (0x44, 2, 0x0B17));
         }
