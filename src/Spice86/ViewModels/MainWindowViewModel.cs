@@ -223,9 +223,8 @@ public sealed partial class MainWindowViewModel : ViewModelWithErrorDialog, IDis
     /// waits for the emulator thread to finish (including the recorded-data dump).
     /// </summary>
     public async Task StopEmulatorAsync() {
-        if (PlayCommand.CanExecute(null)) {
-            PlayCommand.Execute(null);
-        }
+        // Session.RequestStop releases any requested or acknowledged pause through the
+        // execution policy, so the emulation thread can observe the stop request.
         await Session.RequestStop();
     }
 

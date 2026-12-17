@@ -18,7 +18,9 @@ public sealed class GdbIo : IDisposable {
     private readonly List<byte> _rawCommand = new();
     private Socket? _socket;
     private readonly TcpListener _tcpListener;
+    private const int WriteTimeoutMilliseconds = 2000;
     private bool _disposed;
+    private volatile bool _disconnected;
     private NetworkStream? _stream;
 
     /// <summary>
@@ -46,7 +48,9 @@ public sealed class GdbIo : IDisposable {
             if (_loggerService.IsEnabled(LogLevel.Information)) {
                 _loggerService.LogInformation("Client connected: {@CanonicalHostName}", _socket.RemoteEndPoint);
             }
-            _stream = new NetworkStream(_socket);
+            // Finite write bound: a stuck client must not wedge emulator shutdown in a
+            // synchronous send.
+            _stream = new NetworkStream(_socket) { WriteTimeout = WriteTimeoutMilliseconds };
         } catch (SocketException e) {
             if (!_disposed) {
                 throw new InvalidOperationException("A network error occurred while waiting for client to connect", e);
@@ -58,17 +62,17 @@ public sealed class GdbIo : IDisposable {
     /// Gets a value indicating whether the GDB client is still connected to the server.
     /// </summary>
     public bool IsClientConnected() {
-        if (_disposed) {
+        if (_disposed || _disconnected) {
             return false;
         }
         if (_socket is null) {
             return false;
         }
-        if (!_socket.Connected) {
+        try {
+            return _socket.Connected && !(_socket.Poll(1000, SelectMode.SelectRead) && _socket.Available == 0);
+        } catch (Exception ex) when (ex is ObjectDisposedException or SocketException) {
             return false;
         }
-
-        return !(_socket.Poll(1000, SelectMode.SelectRead) && _socket.Available == 0);
     }
 
     /// <inheritdoc />
@@ -165,17 +169,36 @@ public sealed class GdbIo : IDisposable {
             // Happens when the emulator thread reaches a breakpoint but the client is gone
             return;
         }
-        if (data != null) {
+        if (data != null && _stream is { } stream) {
             if (_loggerService.IsEnabled(LogLevel.Trace)) {
                 _loggerService.LogTrace("Sending response {ResponseData}", data);
             }
-            try {
-                _stream?.Write(Encoding.UTF8.GetBytes(data));
-            } catch (SocketException e) {
-                if (!_disposed) {
-                    throw new InvalidOperationException("A network error occurred while writing data", e);
-                }
+            WriteResponse(stream, data);
+        }
+    }
+
+    internal void WriteResponse(Stream stream, string data) {
+        try {
+            stream.Write(Encoding.UTF8.GetBytes(data));
+        } catch (IOException) {
+            // The write timed out or the connection broke: shut the socket down so a
+            // blocked reader wakes and the server can accept a new client.
+            ShutdownClient();
+            throw;
+        } catch (SocketException e) {
+            ShutdownClient();
+            if (!_disposed) {
+                throw new IOException("A network error occurred while writing data", e);
             }
+        }
+    }
+
+    private void ShutdownClient() {
+        _disconnected = true;
+        try {
+            _socket?.Shutdown(SocketShutdown.Both);
+        } catch (Exception e) when (e is SocketException or ObjectDisposedException) {
+            _loggerService.LogDebug(e, "GDB client already disconnected");
         }
     }
 
@@ -185,7 +208,7 @@ public sealed class GdbIo : IDisposable {
             if (disposing) {
                 // dispose managed state (managed objects)
                 _stream?.Close();
-                _socket?.Shutdown(SocketShutdown.Both);
+                ShutdownClient();
                 _socket?.Close();
                 _tcpListener.Stop();
             }

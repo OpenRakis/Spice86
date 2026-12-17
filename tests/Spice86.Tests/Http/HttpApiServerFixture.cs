@@ -37,6 +37,8 @@ public sealed class HttpApiServerFixture : IDisposable {
 
         IPauseHandler pauseHandler = Substitute.For<IPauseHandler>();
         pauseHandler.IsPaused.Returns(false);
+        // Mirrors the real contract: the caller owns the pause only when it was not already paused.
+        pauseHandler.RequestPauseAndWait(Arg.Any<string?>()).Returns(_ => !pauseHandler.IsPaused);
 
         State = state;
         Memory = memory;

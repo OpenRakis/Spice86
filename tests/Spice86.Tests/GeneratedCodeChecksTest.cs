@@ -14,7 +14,7 @@ using Xunit;
 /// </summary>
 public sealed class GeneratedCodeChecksTest {
     private static GeneratedCSharpProgram AddProgram() =>
-        new GeneratedCodeMachineTestRunner().TestGeneratedCode(AsmScenarioCatalog.CpuBin("add"));
+        new GeneratedCodeMachineTestRunner().TestGeneratedCode(AsmScenarioCatalog.CpuBin("add", ArithmeticResults.Add));
 
     /// <summary>A Contains of a string absent from the program fails naming key and text.</summary>
     [Fact]

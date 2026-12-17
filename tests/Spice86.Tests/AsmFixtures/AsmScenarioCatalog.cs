@@ -158,12 +158,12 @@ internal static class AsmScenarioCatalog {
             ?? throw new InvalidOperationException($"No DOS scenario with identity '{identity}'.");
     }
 
-    /// <summary>A simple CPU fixture: the bin run and its recorded memory dump checked as the oracle.</summary>
+    /// <summary>A simple CPU fixture: the bin run and its typed memory expectations checked as the oracle.</summary>
     /// <param name="binName">Bin name under Resources/cpuTests.</param>
+    /// <param name="expectations">Factory for the expected memory image.</param>
     /// <returns>The scenario for that bin.</returns>
-    public static AsmScenario CpuBin(string binName) {
-        return AsmScenario.FromFixture(binName, () => AsmFixtureCatalog.Dump(binName));
-    }
+    public static AsmScenario CpuBin(string binName, Func<MemoryExpectations> expectations) =>
+        AsmScenario.FromFixture(binName, () => AsmFixtureCatalog.CpuFixture(binName, expectations()));
 
     /// <summary>
     /// Runs a TSR program that terminates; DOS keeps its exit code in the SDA. Each run prepares an
@@ -590,34 +590,36 @@ internal static class AsmScenarioCatalog {
                     .WithGenerationPolicy(RelaxedSavedSlotsPolicy))
                 .WithGeneratedCodeChecks(GeneratedCodeFeatureChecks.IdiomRelaxationSaved),
             AsmScenario.FromFixture("fpuinit", AsmFixtureCatalog.FpuInit),
-            CpuBin("add"),
-            CpuBin("bcdcnv"),
-            CpuBin("cmpneg"),
-            CpuBin("datatrnf"),
-            CpuBin("div"),
-            CpuBin("interrupt"),
-            CpuBin("jump1").WithGeneratedCodeChecks(GeneratedCodeFeatureChecks.Jump1Spec),
+            CpuBin("add", ArithmeticResults.Add),
+            CpuBin("bcdcnv", ArithmeticResults.BcdConvert),
+            CpuBin("cmpneg", ArithmeticResults.CompareNegate),
+            CpuBin("datatrnf", CpuResults.DataTransfer),
+            AsmScenario.FromFixture("div", () => AsmFixtureCatalog.ScratchFixture(
+                "div", DivisionResults.Div(), expectDivideVector: true)),
+            CpuBin("interrupt", CpuResults.InterruptFlow),
+            CpuBin("jump1", CpuResults.Jump1).WithGeneratedCodeChecks(GeneratedCodeFeatureChecks.Jump1Spec),
             // jump2 exercises a runtime far-call dispatch; it must transfer explicitly on a matched
             // observed target instead of falling through to the trailing untested-target failure.
-            CpuBin("jump2").WithGeneratedCodeChecks(GeneratedCodeFeatureChecks.Jump2),
-            CpuBin("rep"),
-            CpuBin("rotate"),
+            CpuBin("jump2", CpuResults.Jump2).WithGeneratedCodeChecks(GeneratedCodeFeatureChecks.Jump2),
+            CpuBin("rep", CpuResults.Repeat),
+            AsmScenario.FromFixture("rotate", () => AsmFixtureCatalog.ScratchFixture(
+                "rotate", ShiftResults.Rotate())),
             // segpr contains a direct call whose callee never returns during discovery, so there is no observed
             // continuation edge. The generator must still emit the call helper with the statically-known expected
             // return address, then guard the unobserved post-call path with an explicit untested failure.
-            AsmScenario.FromFixture("segpr", () => AsmFixtureCatalog.Dump("segpr")
+            AsmScenario.FromFixture("segpr", () => AsmFixtureCatalog.CpuFixture("segpr", CpuResults.Segments())
                 .WithEngineAssertions(AsmScenarioEngineAssertions.Segpr))
                 .WithGeneratedCodeChecks(GeneratedCodeFeatureChecks.Segpr),
             // shifts prints the count of a shift or rotate in the short 8-bit form, whatever the
             // parameter's C# type.
-            CpuBin("shifts").WithGeneratedCodeChecks(GeneratedCodeFeatureChecks.Shifts),
-            CpuBin("strings")
+            CpuBin("shifts", ShiftResults.Shifts).WithGeneratedCodeChecks(GeneratedCodeFeatureChecks.Shifts),
+            CpuBin("strings", CpuResults.Strings)
                 .WithUncomparedRam(0x0FFFA, 2,
                     "the IRQ 0 frame's pushed return IP: on a back edge the generated loop header checks events after its first instruction, one instruction later than the interpreter delivers, so the frame returns to the next instruction"),
-            CpuBin("sub"),
-            AsmScenario.FromFixture("bitwise", AsmFixtureCatalog.Bitwise),
-            AsmScenario.FromFixture("control", AsmFixtureCatalog.Control),
-            AsmScenario.FromFixture("mul", AsmFixtureCatalog.Mul),
+            CpuBin("sub", ArithmeticResults.Sub),
+            CpuBin("bitwise", ArithmeticResults.Bitwise),
+            CpuBin("control", CpuResults.Control),
+            CpuBin("mul", ArithmeticResults.Multiply),
             AsmScenario.FromFixture("div2", AsmFixtureCatalog.Div2),
             // jmpmov exercises a runtime far-jump dispatch; it must transfer explicitly on a matched
             // observed target instead of falling through to the trailing untested-target failure.
@@ -765,7 +767,8 @@ internal static class AsmScenarioCatalog {
             AsmScenario.FromFixture("cc_irq_shadow.redirect", AsmFixtureCatalog.IrqShadowRedirect),
             AsmScenario.FromFixture("divfaultloop", () => AsmFixtureCatalog.DivFaultLoop()
                 .WithEngineAssertions(AsmScenarioEngineAssertions.DivFaultLoop)),
-            AsmScenario.FromFixture("flagconditions", () => AsmFixtureCatalog.Dump("flagconditions")
+            AsmScenario.FromFixture("flagconditions", () => AsmFixtureCatalog.ScratchFixture(
+                    "flagconditions", ConditionResults.FlagConditions())
                 .WithSettings(settings => settings with { EnableSpeculativeCfgExploration = false })),
             AsmScenario.FromFixture("linearsamesegmenteddifferent", AsmFixtureCatalog.LinearSameSegmentedDifferent),
             // The oracle checks the value the program writes: mov [si], ax stores AX at DS:SI.
@@ -794,7 +797,7 @@ internal static class AsmScenarioCatalog {
             // jump must lower to an `if` that guards the unobserved fallthrough with FailAsUntested, not
             // silently collapse to an unconditional transfer to the taken target. The guarded `if` with
             // FailAsUntested is visible in the `jump1` golden (no suffix); the run checks the `jump1`
-            // memory dump.
+            // memory expectations.
             AsmScenario.FromFixture("jump1", AsmFixtureCatalog.Jump1WithoutSpeculation).WithGeneratedCodeChecks(GeneratedCodeFeatureChecks.Jump1NoSpec),
             AsmScenario.FromFixture("speculative_branch", () => AsmFixtureCatalog.SpeculativeBranch(SpeculativeArm.Observed)),
             AsmScenario.FromFixture("speculative_branch", () => AsmFixtureCatalog.SpeculativeBranch(SpeculativeArm.Unobserved)),

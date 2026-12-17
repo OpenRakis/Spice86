@@ -5,13 +5,10 @@ using FluentAssertions;
 
 using Spice86.Core.CLI;
 using Spice86.Core.Emulator.Function;
-using Spice86.Core.Emulator.Memory;
 using Spice86.Core.Emulator.VM;
 using Spice86.Core.Emulator.VM.Breakpoint;
 using Spice86.Shared.Emulator.VM.Breakpoint;
 using Spice86.ViewModels.Services;
-
-using System.Text;
 
 /// <summary>Runs ASM fixtures in emulated mode and checks their oracle.</summary>
 internal static class AsmFixtureRunner {
@@ -235,23 +232,11 @@ internal static class AsmFixtureRunner {
         Ownership.DisposeOnFailure(run, () => AssertOracle(fixture, run.Result));
 
     private static void AssertOracle(AsmFixture fixture, AsmFixtureResult result) {
-        CompareMemoryWithExpected(fixture.Settings.ScenarioIdentity, result.Memory, fixture.ExpectedMemory);
+        byte[] expected = fixture.ExpectedMemory;
+        if (expected.Length > 0) {
+            MemoryExpectations.AssertBytes(fixture.Settings.ScenarioIdentity, 0, expected,
+                result.Memory.ReadRam((uint)expected.Length), "low memory");
+        }
         fixture.AssertResult(result);
-    }
-
-    private static void CompareMemoryWithExpected(string scenarioIdentity, IMemory memory, byte[] expected) {
-        if (expected.Length == 0) {
-            return;
-        }
-        byte[] actual = memory.ReadRam((uint)expected.Length);
-        if (!actual.SequenceEqual(expected)) {
-            StringBuilder sb = new();
-            for (int i = 0; i < expected.Length; i++) {
-                if (actual[i] != expected[i]) {
-                    sb.AppendLine($"  [{i:X2}] expected=0x{expected[i]:X2} actual=0x{actual[i]:X2}");
-                }
-            }
-            throw new Xunit.Sdk.XunitException($"Memory diff for {scenarioIdentity}:\n{sb}");
-        }
     }
 }

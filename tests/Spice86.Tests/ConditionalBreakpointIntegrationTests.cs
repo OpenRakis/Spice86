@@ -42,9 +42,11 @@ public class ConditionalBreakpointIntegrationTests {
         SegmentedAddress? capturedAddress = null;
         ushort? capturedAxValue = null;
 
-        // Subscribe to Paused event to verify real pause behavior
+        // Subscribe to Paused event to verify real pause behavior.
+        // Resuming from the acknowledgement handler mirrors what a user would do.
         pauseHandler.Paused += () => {
             pauseRequested = true;
+            pauseHandler.Resume();
         };
 
         // Create a conditional breakpoint that triggers when AX has any value
@@ -62,7 +64,8 @@ public class ConditionalBreakpointIntegrationTests {
                 capturedAddress = state.IpSegmentedAddress;
                 capturedAxValue = state.AX;
                 pauseHandler.RequestPause("Conditional breakpoint hit");
-                pauseHandler.Resume();  // Resume immediately so test doesn't hang
+                // Block like the production GUI does: the acknowledgement fires Paused, which resumes.
+                pauseHandler.WaitIfPaused();
             },
             isRemovedOnTrigger: true,
             condition,
@@ -298,7 +301,10 @@ public class ConditionalBreakpointIntegrationTests {
 
         // Subscribe to all pause events like the UI does
         pauseHandler.Pausing += () => pausingEventFired = true;
-        pauseHandler.Paused += () => pausedEventFired = true;
+        pauseHandler.Paused += () => {
+            pausedEventFired = true;
+            pauseHandler.Resume();
+        };
         pauseHandler.Resumed += () => resumedEventFired = true;
 
         // Condition always true
@@ -311,7 +317,7 @@ public class ConditionalBreakpointIntegrationTests {
             50,
             (bp, _) => {
                 pauseHandler.RequestPause("Test pause");
-                pauseHandler.Resume();
+                pauseHandler.WaitIfPaused();
             },
             isRemovedOnTrigger: true,
             condition,

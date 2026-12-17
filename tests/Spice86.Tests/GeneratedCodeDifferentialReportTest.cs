@@ -323,7 +323,7 @@ public sealed class GeneratedCodeDifferentialReportTest {
     [Fact]
     public void TimingDependentScenarioNeedsAReason() {
         AsmScenario scenario = AsmScenario.FromFixture("time-dependent",
-            () => AsmFixtureCatalog.Mul());
+            () => AsmFixtureCatalog.CpuFixture("mul", ArithmeticResults.Multiply()));
         AsmScenario marked = scenario.WithTimingDependentState("time dependent");
 
         marked.TimingDependentReason.Should().Be("time dependent");
@@ -335,7 +335,7 @@ public sealed class GeneratedCodeDifferentialReportTest {
     /// strict gate.</summary>
     [Fact]
     public void RealGateFailsOnInjectedByte() {
-        AsmFixture fixture = AsmFixtureCatalog.Mul();
+        AsmFixture fixture = AsmFixtureCatalog.CpuFixture("mul", ArithmeticResults.Multiply());
         GeneratedCodeMachineTestRunner runner = new();
         AsmFinalState interpreted;
         using (AsmRunScope interpretedScope = new(fixture)) {
@@ -368,7 +368,7 @@ public sealed class GeneratedCodeDifferentialReportTest {
     /// generated machine before the capture does not fail the gate.</summary>
     [Fact]
     public void RealGateIgnoresFinalRegisterDifferences() {
-        AsmFixture fixture = AsmFixtureCatalog.Mul();
+        AsmFixture fixture = AsmFixtureCatalog.CpuFixture("mul", ArithmeticResults.Multiply());
         GeneratedCodeMachineTestRunner runner = new();
         AsmFinalState interpreted;
         using (AsmRunScope interpretedScope = new(fixture)) {

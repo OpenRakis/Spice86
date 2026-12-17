@@ -63,7 +63,7 @@ public sealed class GeneratedCodeCoverageReportTest {
         using TempFile folder = new("coverage");
         string exportFolder = folder.CreateDirectory("hash");
         string generatedDirectory = CreateGeneratedDirectory(exportFolder);
-        GeneratedCSharpProgram program = new GeneratedCodeMachineTestRunner().TestGeneratedCode(AsmScenarioCatalog.CpuBin("add"));
+        GeneratedCSharpProgram program = new GeneratedCodeMachineTestRunner().TestGeneratedCode(AsmScenarioCatalog.CpuBin("add", ArithmeticResults.Add));
         WriteGeneratedFiles(generatedDirectory, program.SourceText);
 
         // Act

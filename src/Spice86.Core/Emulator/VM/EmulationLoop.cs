@@ -78,6 +78,15 @@ public class EmulationLoop {
     /// Thrown when an unhandled exception occurs, typically because the target program is not supported yet.
     /// </exception>
     public void Run() {
+        try {
+            _pauseHandler.BeginExecution();
+            RunCore();
+        } finally {
+            _pauseHandler.EndExecution();
+        }
+    }
+
+    private void RunCore() {
         _emulatorBreakpointsManager.OnMachineStart();
         bool hasProgramToRun = _cpuState.IsRunning;
         try {
@@ -129,8 +138,12 @@ public class EmulationLoop {
     private void RunLoop() {
         _performanceStopwatch.Start();
         _cpu.SignalEntry();
-        while (_cpuState.IsRunning) {
+        while (true) {
+            // A watchpoint can request a pause during the last instruction.
             _pauseHandler.WaitIfPaused();
+            if (!_cpuState.IsRunning) {
+                break;
+            }
             _inputEventQueue.ProcessAllPendingInputEvents();
             _emulationLoopScheduler.ProcessEvents();
             _cpu.ExecuteNext();
