@@ -21,11 +21,24 @@ using System.Diagnostics;
 public class PauseHandler : IPauseHandler {
     private static readonly TimeSpan PauseAcknowledgementTimeout = TimeSpan.FromSeconds(2);
 
+    private enum PausePhase {
+        Requested,
+        Published,
+        Acknowledged,
+        Notified
+    }
+
     private sealed class PauseRequest {
-        public bool Published { get; set; }
-        public volatile bool Acknowledged;
-        public bool NotificationComplete { get; set; }
+        public volatile PausePhase Phase;
+        public bool Acknowledged => Phase is PausePhase.Acknowledged or PausePhase.Notified;
         public List<Action<bool>>? Completions { get; set; }
+
+        public void RegisterCompletion(Action<bool> completion) {
+            Completions ??= [];
+            if (!Completions.Contains(completion)) {
+                Completions.Add(completion);
+            }
+        }
     }
 
     private readonly ILogger _loggerService;
@@ -70,7 +83,7 @@ public class PauseHandler : IPauseHandler {
         PauseRequest? request = null;
         bool initiated = false;
         lock (_pauseLock) {
-            if (wait && _executionThread != null && Thread.CurrentThread == _executionThread) {
+            if (wait && Thread.CurrentThread == _executionThread) {
                 throw new InvalidOperationException("The emulation thread cannot wait for its own pause request.");
             }
             if (wait && (_disposed || _stopping)) {
@@ -90,10 +103,7 @@ public class PauseHandler : IPauseHandler {
                 // Multiple hits of the same breakpoint in one instruction must not register
                 // the same delegate twice.
                 if (onCompleted != null) {
-                    request.Completions ??= [];
-                    if (!request.Completions.Contains(onCompleted)) {
-                        request.Completions.Add(onCompleted);
-                    }
+                    request.RegisterCompletion(onCompleted);
                 }
                 if (initiated) {
                     _notifications.Enqueue(() => Initiate(request, reason));
@@ -123,7 +133,7 @@ public class PauseHandler : IPauseHandler {
                 // A resume or a new request during the Pausing callback supersedes this one:
                 // it must not overwrite the current request.
                 if (ReferenceEquals(_request, request)) {
-                    request.Published = true;
+                    request.Phase = PausePhase.Published;
                     if (_executionThread == null) {
                         // Quiescent state: no execution thread can acknowledge, so the pause
                         // takes effect immediately and BeginExecution will wait instead.
@@ -134,7 +144,7 @@ public class PauseHandler : IPauseHandler {
             }
         } finally {
             lock (_pauseLock) {
-                if (!request.Published && ReferenceEquals(_request, request)) {
+                if (request.Phase == PausePhase.Requested && ReferenceEquals(_request, request)) {
                     ClearRequestLocked();
                 }
             }
@@ -144,7 +154,7 @@ public class PauseHandler : IPauseHandler {
     // Must be called with _pauseLock held. The completion callbacks are captured so each is
     // invoked exactly once, before the general Paused notification.
     private void AcknowledgeLocked(PauseRequest request) {
-        request.Acknowledged = true;
+        request.Phase = PausePhase.Acknowledged;
         QueueCompletionsLocked(request, true);
         _notifications.Enqueue(() => NotifyPaused(request));
     }
@@ -168,7 +178,7 @@ public class PauseHandler : IPauseHandler {
             Paused?.Invoke();
         } finally {
             lock (_pauseLock) {
-                request.NotificationComplete = true;
+                request.Phase = PausePhase.Notified;
                 Monitor.PulseAll(_pauseLock);
             }
         }
@@ -176,14 +186,13 @@ public class PauseHandler : IPauseHandler {
 
     private bool WaitForAcknowledgement(PauseRequest request, bool initiated) {
         long startTimestamp = Stopwatch.GetTimestamp();
-        bool timedOut = false;
         lock (_pauseLock) {
             while (true) {
                 if (!ReferenceEquals(_request, request)) {
                     throw new InvalidOperationException("Pause wait interrupted: the pause was resumed, execution ended or the handler was disposed before acknowledgement.");
                 }
-                if (request.NotificationComplete) {
-                    break;
+                if (request.Phase == PausePhase.Notified) {
+                    return initiated;
                 }
                 if (request.Acknowledged) {
                     // The pause is effective; only its notification is still in flight. A
@@ -198,17 +207,13 @@ public class PauseHandler : IPauseHandler {
                     if (initiated) {
                         ClearRequestLocked();
                     }
-                    timedOut = true;
                     break;
                 }
                 Monitor.Wait(_pauseLock, remaining);
             }
         }
         DrainNotifications();
-        if (timedOut) {
-            throw new InvalidOperationException("Timed out waiting for the emulator to acknowledge the pause.");
-        }
-        return initiated;
+        throw new InvalidOperationException("Timed out waiting for the emulator to acknowledge the pause.");
     }
 
     /// <inheritdoc />
@@ -292,31 +297,31 @@ public class PauseHandler : IPauseHandler {
 
     /// <inheritdoc />
     public void WaitIfPaused() {
-        if (_request == null) {
-            return;
+        if (_request != null) {
+            AcknowledgePauseAndWaitForResume();
         }
+    }
+
+    private void AcknowledgePauseAndWaitForResume() {
         PauseRequest? acknowledgedByMe = null;
         while (true) {
             lock (_pauseLock) {
-                if (_request is { } request) {
-                    if (request.Published && !request.Acknowledged && Thread.CurrentThread == _executionThread) {
-                        AcknowledgeLocked(request);
-                        acknowledgedByMe = request;
-                    } else {
-                        if (_loggerService.IsEnabled(LogLevel.Debug)) {
-                            _loggerService.LogDebug("Thread {Thread} is taking a pause", Thread.CurrentThread.Name ?? Environment.CurrentManagedThreadId.ToString());
-                        }
-                        Monitor.Wait(_pauseLock);
-                        continue;
-                    }
-                } else if (acknowledgedByMe == null || acknowledgedByMe.NotificationComplete) {
-                    // The execution thread must not execute while the notification of its own
-                    // acknowledgement is still in flight on a draining thread.
+                PauseRequest? request = _request;
+                // A cleared request only releases the execution thread once its own
+                // acknowledgement notification completed: it must not execute while the
+                // Paused callbacks are still in flight on a draining thread.
+                if (request == null && (acknowledgedByMe == null || acknowledgedByMe.Phase == PausePhase.Notified)) {
                     return;
-                } else {
+                }
+                if (request is not { Phase: PausePhase.Published } || Thread.CurrentThread != _executionThread) {
+                    if (request != null && _loggerService.IsEnabled(LogLevel.Debug)) {
+                        _loggerService.LogDebug("Thread {Thread} is taking a pause", Thread.CurrentThread.Name ?? Environment.CurrentManagedThreadId.ToString());
+                    }
                     Monitor.Wait(_pauseLock);
                     continue;
                 }
+                AcknowledgeLocked(request);
+                acknowledgedByMe = request;
             }
             DrainNotifications();
         }
