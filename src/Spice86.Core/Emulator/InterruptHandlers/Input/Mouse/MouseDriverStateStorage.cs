@@ -11,34 +11,16 @@ using Spice86.Core.Emulator.ReverseEngineer.DataStructure;
 /// </summary>
 public sealed class MouseDriverStateStorage : MemoryBasedDataStructureWithEsBaseAddress {
     /// <summary>
-    /// Offset of the left button press counter: count, last X and last Y, each 16 bits.
+    /// Offset of the press counters region: the left, right and middle button press counters,
+    /// laid out by <see cref="MouseButtonCountersState" />.
     /// </summary>
-    public const int ButtonPressesLeftOffset = 0x00;
+    public const uint ButtonPressesOffset = 0x00;
 
     /// <summary>
-    /// Offset of the right button press counter: count, last X and last Y, each 16 bits.
+    /// Offset of the release counters region: the left, right and middle button release counters,
+    /// laid out by <see cref="MouseButtonCountersState" />.
     /// </summary>
-    public const int ButtonPressesRightOffset = 0x06;
-
-    /// <summary>
-    /// Offset of the middle button press counter: count, last X and last Y, each 16 bits.
-    /// </summary>
-    public const int ButtonPressesMiddleOffset = 0x0C;
-
-    /// <summary>
-    /// Offset of the left button release counter: count, last X and last Y, each 16 bits.
-    /// </summary>
-    public const int ButtonReleasesLeftOffset = 0x12;
-
-    /// <summary>
-    /// Offset of the right button release counter: count, last X and last Y, each 16 bits.
-    /// </summary>
-    public const int ButtonReleasesRightOffset = 0x18;
-
-    /// <summary>
-    /// Offset of the middle button release counter: count, last X and last Y, each 16 bits.
-    /// </summary>
-    public const int ButtonReleasesMiddleOffset = 0x1E;
+    public const uint ButtonReleasesOffset = 0x12;
 
     /// <summary>
     /// Offset of the cursor visibility counter, a 32-bit field. The cursor shows when it is 0.
@@ -155,42 +137,16 @@ public sealed class MouseDriverStateStorage : MemoryBasedDataStructureWithEsBase
     /// The press counters of the left, right and middle mouse buttons.
     /// </summary>
     public MouseButtonCountersState ButtonPresses {
-        get => new(
-            new MouseButtonCounterState(UInt16[ButtonPressesLeftOffset], UInt16[ButtonPressesLeftOffset + 2], UInt16[ButtonPressesLeftOffset + 4]),
-            new MouseButtonCounterState(UInt16[ButtonPressesRightOffset], UInt16[ButtonPressesRightOffset + 2], UInt16[ButtonPressesRightOffset + 4]),
-            new MouseButtonCounterState(UInt16[ButtonPressesMiddleOffset], UInt16[ButtonPressesMiddleOffset + 2], UInt16[ButtonPressesMiddleOffset + 4]));
-        set {
-            UInt16[ButtonPressesLeftOffset] = (ushort)value.Left.Count;
-            UInt16[ButtonPressesLeftOffset + 2] = (ushort)value.Left.LastX;
-            UInt16[ButtonPressesLeftOffset + 4] = (ushort)value.Left.LastY;
-            UInt16[ButtonPressesRightOffset] = (ushort)value.Right.Count;
-            UInt16[ButtonPressesRightOffset + 2] = (ushort)value.Right.LastX;
-            UInt16[ButtonPressesRightOffset + 4] = (ushort)value.Right.LastY;
-            UInt16[ButtonPressesMiddleOffset] = (ushort)value.Middle.Count;
-            UInt16[ButtonPressesMiddleOffset + 2] = (ushort)value.Middle.LastX;
-            UInt16[ButtonPressesMiddleOffset + 4] = (ushort)value.Middle.LastY;
-        }
+        get => MouseButtonCountersState.ReadFrom(this, BaseAddress + ButtonPressesOffset);
+        set => value.WriteTo(this, BaseAddress + ButtonPressesOffset);
     }
 
     /// <summary>
     /// The release counters of the left, right and middle mouse buttons.
     /// </summary>
     public MouseButtonCountersState ButtonReleases {
-        get => new(
-            new MouseButtonCounterState(UInt16[ButtonReleasesLeftOffset], UInt16[ButtonReleasesLeftOffset + 2], UInt16[ButtonReleasesLeftOffset + 4]),
-            new MouseButtonCounterState(UInt16[ButtonReleasesRightOffset], UInt16[ButtonReleasesRightOffset + 2], UInt16[ButtonReleasesRightOffset + 4]),
-            new MouseButtonCounterState(UInt16[ButtonReleasesMiddleOffset], UInt16[ButtonReleasesMiddleOffset + 2], UInt16[ButtonReleasesMiddleOffset + 4]));
-        set {
-            UInt16[ButtonReleasesLeftOffset] = (ushort)value.Left.Count;
-            UInt16[ButtonReleasesLeftOffset + 2] = (ushort)value.Left.LastX;
-            UInt16[ButtonReleasesLeftOffset + 4] = (ushort)value.Left.LastY;
-            UInt16[ButtonReleasesRightOffset] = (ushort)value.Right.Count;
-            UInt16[ButtonReleasesRightOffset + 2] = (ushort)value.Right.LastX;
-            UInt16[ButtonReleasesRightOffset + 4] = (ushort)value.Right.LastY;
-            UInt16[ButtonReleasesMiddleOffset] = (ushort)value.Middle.Count;
-            UInt16[ButtonReleasesMiddleOffset + 2] = (ushort)value.Middle.LastX;
-            UInt16[ButtonReleasesMiddleOffset + 4] = (ushort)value.Middle.LastY;
-        }
+        get => MouseButtonCountersState.ReadFrom(this, BaseAddress + ButtonReleasesOffset);
+        set => value.WriteTo(this, BaseAddress + ButtonReleasesOffset);
     }
 
     /// <summary>
