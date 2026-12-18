@@ -100,7 +100,7 @@ public sealed class SpeculativeZeroMemoryTest : SpeculativeTestBase {
         // 0x200..0x203 stay zero.
 
         // Act
-        _explorer.SeedKnownSafe(entry);
+        _explorer.SeedHandler(entry, knownSafe: true);
 
         // Assert
         NodeIndex.HasAddress(entry).Should().BeFalse(

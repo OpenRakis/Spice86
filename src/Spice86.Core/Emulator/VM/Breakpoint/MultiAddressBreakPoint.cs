@@ -10,15 +10,16 @@ using Spice86.Shared.Emulator.VM.Breakpoint;
 /// serialized or shown in the UI (it is not an <see cref="AddressBreakPoint"/> and not a user
 /// breakpoint).
 /// </summary>
-public sealed class MultiAddressBreakPoint : BreakPoint {
+public class MultiAddressBreakPoint : BreakPoint {
     /// <summary>
     /// Creates a breakpoint that can be registered at any number of addresses.
     /// </summary>
     /// <param name="breakPointType">The type of breakpoint to create.</param>
     /// <param name="onReached">The action to execute with the accessed address when the
     /// breakpoint is triggered.</param>
+    /// <param name="isRemovedOnTrigger">Whether the breakpoint is removed after it triggers.</param>
     public MultiAddressBreakPoint(BreakPointType breakPointType,
-        Action<BreakPoint, long> onReached)
-        : base(breakPointType, onReached, false) {
+        Action<BreakPoint, long> onReached, bool isRemovedOnTrigger = false)
+        : base(breakPointType, onReached, isRemovedOnTrigger) {
     }
 }

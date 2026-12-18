@@ -32,6 +32,8 @@ using static Spice86.Core.Emulator.InterruptHandlers.Common.Contracts.CpuValues;
 /// Implementation of the DOS INT21H services.
 /// </summary>
 public class DosInt21Handler : InterruptHandler {
+    private const byte IdleVector = 0x28;
+
     private readonly DosMemoryManager _dosMemoryManager;
     private readonly DosDriveManager _dosDriveManager;
     private readonly InterruptVectorTable _interruptVectorTable;
@@ -224,7 +226,7 @@ public class DosInt21Handler : InterruptHandler {
         // JNZ L_DISPATCH — skip INT 28h(2) + JMP(2) = 4
         memoryAsmWriter.WriteJnz(4);
         // INT 28h (DOS idle)
-        memoryAsmWriter.WriteInt(0x28);
+        memoryAsmWriter.WriteInt(IdleVector);
         // JMP short back to STI: -(4+6+2+2+2+1) = -17
         memoryAsmWriter.WriteJumpShort(-17);
 
@@ -1556,6 +1558,9 @@ public class DosInt21Handler : InterruptHandler {
 
     /// <inheritdoc/>
     public override byte VectorNumber => 0x21;
+
+    /// <inheritdoc />
+    public override IReadOnlySet<byte> ChainedVectorNumbers { get; } = new HashSet<byte> { IdleVector };
 
     /// <summary>
     /// Function 35H returns the address stored in the interrupt vector table for the handler associated with the specified interrupt. <br/>

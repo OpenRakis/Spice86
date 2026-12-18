@@ -29,7 +29,7 @@ public class CfgNodeFeeder {
         _nodeLinker = new(replacerRegistry, executionCompiler, idAllocator);
         InstructionsFeeder = new(emulatorBreakpointsManager, memory, state, replacerRegistry, executionCompiler, idAllocator,
             enableSpeculativeExploration ? _nodeLinker : null);
-        DiscoveryQueue = new(InstructionsFeeder.Explorer, NodeIndex);
+        DiscoveryQueue = new(InstructionsFeeder.Explorer, _nodeLinker);
     }
 
     public InstructionsFeeder InstructionsFeeder { get; }

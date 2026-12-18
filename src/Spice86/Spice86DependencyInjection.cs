@@ -364,7 +364,12 @@ public class Spice86DependencyInjection : IDisposable {
             dualPic, emulatorBreakpointsManager, pauseHandler, functionCatalogue,
             configuration.UseCodeOverrideOption, configuration.FailOnInvalidOpcode, configuration.AllowIvtAddress0, configuration.HltStopsEmulation, configuration.EnableSpeculativeCfgExploration, loggerService, loggerState, cfgNodeExecutionCompiler, cfgIdAllocator, cpuHeavyLogger);
         DiscoveryQueue discoveryQueue = cfgCpu.CfgNodeFeeder.DiscoveryQueue;
-        discoveryQueue.EntryPointDecoded += cfgCpu.ExecutionContextManager.RegisterEntryPoint;
+        discoveryQueue.EntryPointDecoded += (entry, guestVector) => {
+            cfgCpu.ExecutionContextManager.RegisterEntryPoint(entry);
+            if (guestVector is byte vector && installedInterruptHandlers.HardwareVectorNumbers.Contains(vector)) {
+                cfgCpu.ExecutionContextManager.HardwareInterruptDispatchTargets.Add((vector, entry.Address));
+            }
+        };
 
         if (loggerService.IsEnabled(LogLevel.Information)) {
             loggerService.LogInformation("CfgCpu created...");
@@ -725,6 +730,18 @@ public class Spice86DependencyInjection : IDisposable {
             // the driver. Exploration of that edge supplies the call site registered above.
             discoveryQueue.QueueKnownSafeHandlers(installedInterruptHandlers.HardwareAddresses);
             mouseIrq12Handler.SetMouseDriverAddress(mouseDriverAddress);
+        }
+
+        if (configuration.EnableSpeculativeCfgExploration) {
+            // Watch the IVT cells for guest installs, now that every emulator handler is
+            // installed: the observer's snapshot of emulator stub addresses is final.
+            IvtWriteObserver ivtWriteObserver = new(memory, memoryReadWriteBreakpoints, discoveryQueue,
+                interruptVectorTable, installedInterruptHandlers);
+            loadedImageRegistry.ImageLoaded += (_, image) => {
+                if (image.Kind is LoadedImageKind.DosProgram or LoadedImageKind.InternalBatchProgram) {
+                    ivtWriteObserver.ResetMasks();
+                }
+            };
         }
 
         if (loggerService.IsEnabled(LogLevel.Information)) {

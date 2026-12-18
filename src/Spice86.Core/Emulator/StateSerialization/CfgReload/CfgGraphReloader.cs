@@ -102,8 +102,8 @@ internal sealed class CfgGraphReloader {
         // 8. Restore the poison set (addresses proven byte-unstable by prior runs).
         RestorePoisonSet(dump);
 
-        // 9. Restore the hardware interrupt deliveries recorded before the dump (absent in older dumps).
-        RestoreHardwareInterruptDeliveries(dump);
+        // 9. Restore the hardware interrupt dispatch targets recorded before the dump.
+        RestoreHardwareInterruptDispatchTargets(dump);
 
         // 10. Merge the run facts the dump recorded into this run's record (absent in older dumps).
         MergeRecordedRunFacts(dump);
@@ -199,18 +199,18 @@ internal sealed class CfgGraphReloader {
         }
     }
 
-    private void RestoreHardwareInterruptDeliveries(CfgReloadDump dump) {
-        if (dump.HardwareInterruptDeliveries is null) {
+    private void RestoreHardwareInterruptDispatchTargets(CfgReloadDump dump) {
+        if (dump.HardwareInterruptDispatchTargets is null) {
             return;
         }
-        foreach (string delivery in dump.HardwareInterruptDeliveries) {
-            string[] split = delivery.Split('=', 2);
+        foreach (string dispatchTarget in dump.HardwareInterruptDispatchTargets) {
+            string[] split = dispatchTarget.Split('=', 2);
             if (split.Length != 2
                 || !byte.TryParse(split[0], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out byte vector)) {
-                throw new InvalidOperationException($"Could not parse reload hardware interrupt delivery '{delivery}'");
+                throw new InvalidOperationException($"Could not parse reload hardware interrupt dispatch target '{dispatchTarget}'");
             }
-            SegmentedAddress target = ReloadAddressParser.ParseOrThrow(split[1], "hardware interrupt delivery target");
-            _executionContextManager.HardwareInterruptDeliveries.Add((vector, target));
+            SegmentedAddress target = ReloadAddressParser.ParseOrThrow(split[1], "hardware interrupt dispatch target");
+            _executionContextManager.HardwareInterruptDispatchTargets.Add((vector, target));
         }
     }
 

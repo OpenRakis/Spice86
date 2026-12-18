@@ -1,27 +1,35 @@
 namespace Spice86.Core.Emulator.CPU.CfgCpu.Feeder;
 
+using Spice86.Core.Emulator.CPU.CfgCpu.Linker;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 using Spice86.Shared.Emulator.Memory;
 
-using System.Linq;
-
-internal sealed class DiscoveryQueue(SpeculativeExplorer? explorer, CfgNodeIndex nodeIndex) : ICallTargetRegistry {
+internal sealed class DiscoveryQueue(SpeculativeExplorer? explorer, NodeLinker nodeLinker) : ICallTargetRegistry {
     private abstract record Request(SegmentedAddress Target);
 
-    private sealed record HandlerEntry(SegmentedAddress Target) : Request(Target);
+    private sealed record HandlerEntry(SegmentedAddress Target, byte? GuestVector, bool RegisterEntry) : Request(Target);
 
     private sealed record CallTarget(SegmentedAddress Source, SegmentedAddress Target) : Request(Target);
 
     private readonly Queue<Request> _requests = new();
 
-    internal event Action<CfgInstruction>? EntryPointDecoded;
+    internal event Action<CfgInstruction, byte?>? EntryPointDecoded;
+
+    /// <summary>Queues a guest interrupt handler install a watched IVT cell completed with.
+    /// <paramref name="registerEntry"/> marks machine-invocable vectors: the decoded entry becomes
+    /// a generation root and the pair is reported.</summary>
+    internal void QueueGuestHandler(byte vector, SegmentedAddress target, bool registerEntry) {
+        if (explorer is not null) {
+            Enqueue(new HandlerEntry(target, vector, registerEntry));
+        }
+    }
 
     internal void QueueKnownSafeHandlers(IReadOnlyList<SegmentedAddress> handlerAddresses) {
         if (explorer is null) {
             return;
         }
         foreach (SegmentedAddress address in handlerAddresses) {
-            Enqueue(new HandlerEntry(address));
+            Enqueue(new HandlerEntry(address, GuestVector: null, RegisterEntry: true));
         }
     }
 
@@ -52,8 +60,7 @@ internal sealed class DiscoveryQueue(SpeculativeExplorer? explorer, CfgNodeIndex
             Request request = _requests.Peek();
             switch (request) {
                 case HandlerEntry handler:
-                    activeExplorer.SeedKnownSafe(handler.Target);
-                    ReportEntryPoint(handler.Target);
+                    ProcessHandler(activeExplorer, handler);
                     break;
                 case CallTarget call:
                     if (!activeExplorer.TryProcessCallTarget(call.Source, call.Target)) {
@@ -72,11 +79,22 @@ internal sealed class DiscoveryQueue(SpeculativeExplorer? explorer, CfgNodeIndex
         _requests.Clear();
     }
 
-    private void ReportEntryPoint(SegmentedAddress address) {
-        // A reloaded handler already has a block even when seeding creates no new node.
-        if (nodeIndex.GetAtAddress(address).FirstOrDefault(node => node.ContainingBlock is not null) is { } entry) {
-            EntryPointDecoded?.Invoke(entry);
+    private void ProcessHandler(SpeculativeExplorer activeExplorer, HandlerEntry handler) {
+        bool knownSafe = handler.GuestVector is null;
+        CfgInstruction? entry = activeExplorer.SeedHandler(handler.Target, knownSafe);
+        if (entry is null) {
+            return;
         }
+        if (!knownSafe && (handler.RegisterEntry || entry.ContainingBlock is null)) {
+            // A generation root must be the entry of its block: a hardware interrupt dispatches
+            // there. AssignBlockForNext opens a fresh block for a standalone root and splits the
+            // block of a root a previous software walk placed mid-block.
+            nodeLinker.AssignBlockForNext(entry);
+        }
+        if (!handler.RegisterEntry || entry.ContainingBlock is null) {
+            return;
+        }
+        EntryPointDecoded?.Invoke(entry, handler.GuestVector);
     }
 
     internal void Clear() => _requests.Clear();

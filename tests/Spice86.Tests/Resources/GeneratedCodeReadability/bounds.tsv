@@ -459,12 +459,12 @@ cc_irq_delivered_flags.patch.ivt.spec.handlersD000	program	0	0	2	0	5	11	10	5	12	
 cc_irq_delivered_flags.patch.ivt.spec.handlersD000	support	0	0	0	0	5	4	0	4	8	4	0	0	115	0	-
 cc_irq_shadow.ivt.spec.handlersD000	program	0	0	6	0	28	38	31	6	10	13	0	0	184	1	-
 cc_irq_shadow.ivt.spec.handlersD000	support	0	0	0	0	6	6	0	4	8	4	0	0	116	0	-
-cc_irq_shadow.modified.ivt.spec.handlersD000	program	0	0	4	0	41	50	48	0	0	0	0	0	177	2	-
-cc_irq_shadow.modified.ivt.spec.handlersD000	support	0	0	0	0	14	22	0	4	8	4	0	0	114	0	-
+cc_irq_shadow.modified.ivt.spec.handlersD000	program	0	0	6	0	41	50	48	6	10	13	0	0	189	2	-
+cc_irq_shadow.modified.ivt.spec.handlersD000	support	0	0	0	0	14	22	0	4	8	4	0	0	116	0	-
 cc_irq_shadow.pop_ss.ivt.spec.handlersD000	program	0	0	6	0	28	38	31	6	10	13	0	0	186	1	-
 cc_irq_shadow.pop_ss.ivt.spec.handlersD000	support	0	0	0	0	6	6	0	4	8	4	0	0	116	0	-
-cc_irq_shadow.redirect.ivt.spec.handlersD000	program	0	0	4	0	39	48	46	0	0	0	0	0	177	2	-
-cc_irq_shadow.redirect.ivt.spec.handlersD000	support	0	0	0	0	14	22	0	4	8	4	0	0	114	0	-
+cc_irq_shadow.redirect.ivt.spec.handlersD000	program	0	0	6	0	39	48	46	6	10	13	0	0	189	2	-
+cc_irq_shadow.redirect.ivt.spec.handlersD000	support	0	0	0	0	14	22	0	4	8	4	0	0	116	0	-
 cc_irq_shadow.ss_block.ivt.spec.handlersD000	program	0	0	6	0	28	38	31	6	10	13	0	0	183	1	-
 cc_irq_shadow.ss_block.ivt.spec.handlersD000	support	0	0	0	0	6	6	0	4	8	4	0	0	116	0	-
 cc_irq_shadow.ss_loop.ivt.spec.handlersD000	program	0	0	6	0	28	38	31	6	10	13	0	0	187	1	-
@@ -621,8 +621,8 @@ data_jump_tables.spec	program	0	0	0	0	64	40	37	2	8	6	0	0	175	6	AluCalls<=0 Check
 data_jump_tables.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	AluCalls<=0 CheckExternalEvents<=0 GotoStatements<=0 RawMemoryAccesses<=0 StatusFlagReads<=0
 data_jump_tables_segments.spec	program	0	0	0	0	14	8	8	3	12	8	0	0	60	4	-
 data_jump_tables_segments.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
-data_segment_values.spec	program	1	0	2	0	97	171	128	12	21	25	3	0	348	9	deviceCalls.Pit>=1
-data_segment_values.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	43	0	-
+data_segment_values.spec	program	1	0	2	0	97	171	128	22	40	50	6	0	361	10	deviceCalls.Pit>=1
+data_segment_values.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	45	0	-
 data_segments.spec	program	0	0	0	0	8	10	10	2	4	4	1	0	41	6	AluCalls<=0 CheckExternalEvents<=1 GotoStatements<=0 RawMemoryAccesses<=1 StatusFlagReads<=0 deviceCalls.Vga>=3
 data_segments.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	8	0	AluCalls<=0 CheckExternalEvents<=0 GotoStatements<=0 RawMemoryAccesses<=0 StatusFlagReads<=0
 data_strings.ivt.spec	program	2	0	0	0	7	11	11	3	3	6	0	0	39	6	AluCalls<=1 AluCalls+Casts<=7 AluCalls+StatusFlagReads<=1 CheckExternalEvents<=1 DataComments>=2 GotoStatements<=0 RawMemoryAccesses<=1 StringServiceCalls>=1 serviceCalls.Dos>=2
@@ -875,10 +875,10 @@ interrupt.spec	program	2	1	0	0	10	9	9	0	0	0	0	0	62	1	-
 interrupt.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	13	0	-
 interrupt_call_pushed_flags.spec	program	4	0	0	0	8	11	8	3	3	3	0	0	52	3	-
 interrupt_call_pushed_flags.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	12	0	-
-interrupt_contract_unseen_1c_handler.ivt.spec	program	0	0	0	0	21	13	12	0	0	0	0	0	41	1	-
-interrupt_contract_unseen_1c_handler.ivt.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	13	0	-
-interrupt_contract_unseen_handler.spec	program	0	0	0	0	14	12	11	0	0	0	0	0	25	3	-
-interrupt_contract_unseen_handler.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
+interrupt_contract_unseen_1c_handler.ivt.spec	program	0	0	0	0	21	14	13	0	0	0	0	0	45	1	-
+interrupt_contract_unseen_1c_handler.ivt.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	15	0	-
+interrupt_contract_unseen_handler.spec	program	0	0	0	0	14	12	11	2	5	6	0	0	27	3	-
+interrupt_contract_unseen_handler.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	7	0	-
 interrupt_handler_chain_preserves_ax.spec	program	0	0	2	0	8	11	11	2	3	4	0	0	51	4	deviceCalls.Pit>=1
 interrupt_handler_chain_preserves_ax.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	11	0	-
 interrupt_handler_changes_register.spec	program	0	0	2	0	5	10	10	0	0	0	0	0	33	1	deviceCalls.Pit>=1
@@ -1091,12 +1091,20 @@ speculative_discard.spec	program	0	0	0	0	0	0	0	1	1	1	0	0	13	1	-
 speculative_discard.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
 speculative_invalid_opcode.spec	program	0	0	0	0	0	0	0	1	1	1	0	0	11	1	-
 speculative_invalid_opcode.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
+speculative_ivt_write.ivt.handlersD000	program	0	0	2	0	21	18	12	3	3	4	0	0	50	5	serviceCalls.Dos>=1
+speculative_ivt_write.ivt.handlersD000	support	0	0	0	0	4	0	0	0	0	0	0	0	19	0	-
+speculative_ivt_write.ivt.spec.handlersD000	program	0	0	14	0	25	25	19	3	4	4	0	0	120	7	serviceCalls.Dos>=1
+speculative_ivt_write.ivt.spec.handlersD000	support	0	0	0	0	20	22	0	5	10	6	0	0	151	0	-
 speculative_mixed_block.spec	program	0	0	0	0	0	0	0	1	1	1	0	0	13	1	-
 speculative_mixed_block.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
 speculative_run_same_offset.spec	program	0	0	0	0	4	7	7	0	0	0	0	0	40	1	-
 speculative_run_same_offset.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
 speculative_run_same_offset.spec.asmexact	program	0	0	0	0	6	7	7	0	0	0	0	0	38	1	-
 speculative_run_same_offset.spec.asmexact	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
+speculative_set_vector.ivt.handlersD000	program	0	0	2	0	10	14	12	4	5	8	0	0	46	3	serviceCalls.Dos>=2
+speculative_set_vector.ivt.handlersD000	support	0	0	0	0	4	0	0	0	0	0	0	0	19	0	-
+speculative_set_vector.ivt.spec.handlersD000	program	0	0	8	0	8	13	13	6	9	14	0	0	84	5	serviceCalls.Dos>=2
+speculative_set_vector.ivt.spec.handlersD000	support	0	0	0	0	10	2	2	5	10	6	0	0	147	0	-
 speculative_smc_guard.spec	program	0	0	0	0	0	0	0	1	1	1	0	0	17	1	-
 speculative_smc_guard.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	6	0	-
 speculative_smc_lowram.spec	program	0	0	0	0	0	4	4	1	1	1	0	0	20	0	-

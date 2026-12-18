@@ -36,11 +36,11 @@ internal sealed record CfgReloadDump {
     [JsonPropertyName("poisonedAddresses")] public string[]? PoisonedAddresses { get; init; }
 
     /// <summary>
-    /// The <c>(vector, handler)</c> pair of every hardware interrupt delivered during the run,
-    /// serialized as <c>"VV=SEG:OFF"</c> entries. Optional: dumps written before this field
-    /// existed carry no deliveries.
+    /// The <c>(vector, handler)</c> pairs the generated hardware interrupt dispatch may target: every
+    /// hardware interrupt delivered during the run and every discovered guest handler install of a
+    /// hardware vector, serialized as <c>"VV=SEG:OFF"</c> entries sorted ordinally; omitted when empty.
     /// </summary>
-    [JsonPropertyName("hardwareInterruptDeliveries")] public string[]? HardwareInterruptDeliveries { get; init; }
+    [JsonPropertyName("hardwareInterruptDispatchTargets")] public string[]? HardwareInterruptDispatchTargets { get; init; }
 
     /// <summary>
     /// The entry addresses a terminate resumed at through a batch launch, as

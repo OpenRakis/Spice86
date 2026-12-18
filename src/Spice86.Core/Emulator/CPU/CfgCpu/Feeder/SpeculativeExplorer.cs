@@ -4,6 +4,7 @@ using Spice86.Core.Emulator.CPU.CfgCpu.ControlFlowGraph;
 using Spice86.Core.Emulator.CPU.CfgCpu.Linker;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 using Spice86.Core.Emulator.CPU.CfgCpu.Parser;
+using Spice86.Core.Emulator.CPU.Exceptions;
 using Spice86.Core.Emulator.Memory;
 using Spice86.Shared.Emulator.Memory;
 
@@ -35,7 +36,7 @@ using System.Linq;
 ///     (unless under known-safe trust).</description></item>
 /// </list>
 ///
-/// <para><b>Known-safe seeding</b> (<see cref="SeedKnownSafe"/>): seeds emulator-installed interrupt
+/// <para><b>Known-safe seeding</b> (<see cref="SeedHandler"/> with <c>knownSafe: true</c>): seeds emulator-installed interrupt
 /// handler entry points with continuation-following enabled. Under trust, call/int instructions get
 /// an eagerly-wired <see cref="InstructionSuccessorType.CallToReturn"/> continuation edge to their
 /// <see cref="CfgInstruction.NextInMemoryAddress32"/> (computed from instruction length, never by
@@ -60,12 +61,14 @@ public class SpeculativeExplorer {
     private readonly InstructionParser _instructionParser;
     private readonly CfgNodeIndex _nodeIndex;
     private readonly NodeLinker _nodeLinker;
+    private readonly Func<ushort, uint, byte> _readCodeByte;
 
     public SpeculativeExplorer(IMemory memory, InstructionParser instructionParser, CfgNodeIndex nodeIndex, NodeLinker nodeLinker) {
         _memory = memory;
         _instructionParser = instructionParser;
         _nodeIndex = nodeIndex;
         _nodeLinker = nodeLinker;
+        _readCodeByte = SneakilyReadCodeByte;
     }
 
     /// <summary>
@@ -82,23 +85,25 @@ public class SpeculativeExplorer {
     }
 
     /// <summary>
-    /// Seeds a known-safe interrupt handler entry point for speculative exploration with
-    /// continuation-following enabled. Under trust, the explorer eagerly wires
-    /// <see cref="InstructionSuccessorType.CallToReturn"/> edges past call/int instructions,
-    /// allowing the full handler body to be decoded including post-call continuations.
-    /// No-op if the address is already in the index (handler already explored or observed).
+    /// Only known-safe walks follow call continuations and poison invalid addresses.
+    /// Guest handlers can change between installs, so only skip parsing when the bytes match.
     /// </summary>
-    /// <param name="entry">Handler entry address to seed.</param>
-    public void SeedKnownSafe(SegmentedAddress entry) {
-        if (_nodeIndex.PoisonSet.Contains(entry)) {
-            return;
+    internal CfgInstruction? SeedHandler(SegmentedAddress entry, bool knownSafe) {
+        // A reloaded emulator handler can already have a block, even if its address is poisoned.
+        if (knownSafe && _nodeIndex.HasAddress(entry)) {
+            return _nodeIndex.GetAtAddress(entry).FirstOrDefault(node => node.ContainingBlock is not null);
         }
-        if (_nodeIndex.HasAddress(entry)) {
-            return;
+        if (_nodeIndex.PoisonSet.Contains(entry)) {
+            return null;
+        }
+        if (!knownSafe && _nodeIndex.GetAtAddressMatchingBytes(entry, _readCodeByte) is { } existing) {
+            return existing;
         }
         Queue<ExploreItem> worklist = new();
-        worklist.Enqueue(new ExploreItem(entry, null, InstructionSuccessorType.Normal, FollowContinuations: true));
-        Drain(worklist);
+        CfgInstruction? root = Decode(new ExploreItem(entry, null, InstructionSuccessorType.Normal,
+            FollowContinuations: knownSafe), worklist, poisonOnInvalid: knownSafe);
+        Drain(worklist, poisonOnInvalid: knownSafe);
+        return root;
     }
 
     /// <summary>
@@ -127,44 +132,62 @@ public class SpeculativeExplorer {
     }
 
     // Iteratively decodes and links all reachable instructions from the worklist.
-    private void Drain(Queue<ExploreItem> worklist) {
-        while (worklist.Count > 0) {
-            ExploreItem item = worklist.Dequeue();
-            SegmentedAddress address = item.Target;
-            if (_nodeIndex.PoisonSet.Contains(address)) {
-                continue;
-            }
-            CfgInstruction candidate = _instructionParser.ParseInstructionAt(address);
-            if (candidate.IsInvalid) {
-                _nodeIndex.PoisonSet.Add(address);
-                continue;
-            }
-            // Converge only onto a node that is the SAME instruction (same final-field signature)
-            // as the bytes currently in memory. Matching by address alone would wire a predecessor
-            // to an unrelated self-modified variant living at the same address.
-            // This links directly to that node rather than through a SelectorNode; that is safe
-            // because a node reached this way is always non-live (speculative) or re-checked against
-            // memory before execution (an observed node goes stale and gets reconciled the moment its
-            // bytes actually change - see CfgNodeFeeder.DetermineToExecute), so a wrong guess here can
-            // never be executed silently. SelectorNodes are only ever created between two observed
-            // (non-speculative) variants once a real conflict is proven; see NodeLinker.CreateSelectorNodeBetween.
-            CfgInstruction? existing = _nodeIndex.GetAtAddressMatchingFinalSignature(address, candidate.SignatureFinal);
-            if (existing is not null) {
-                if (item.Predecessor is not null) {
-                    _nodeLinker.Link(item.EdgeType, item.Predecessor, existing);
-                }
-                continue;
-            }
-            if (StartsZeroChain(candidate)) {
-                continue;
-            }
-            candidate.SetSpeculative(true);
-            _nodeIndex.Insert(candidate);
-            if (item.Predecessor is not null) {
-                _nodeLinker.Link(item.EdgeType, item.Predecessor, candidate);
-            }
-            EnqueueSuccessorsForNode(candidate, worklist, item.FollowContinuations);
+    private void Drain(Queue<ExploreItem> worklist, bool poisonOnInvalid = true) {
+        while (worklist.TryDequeue(out ExploreItem item)) {
+            Decode(item, worklist, poisonOnInvalid);
         }
+    }
+
+    /// <summary>
+    /// Decodes one work item: converges onto the indexed node for the same instruction when there
+    /// is one, otherwise inserts the freshly parsed candidate and enqueues its successors.
+    /// </summary>
+    /// <returns>The existing or new node at the item's address, or <see langword="null"/> when the
+    /// address is poisoned, undecodable, or the start of a zero-filled region.</returns>
+    private CfgInstruction? Decode(ExploreItem item, Queue<ExploreItem> worklist, bool poisonOnInvalid) {
+        SegmentedAddress address = item.Target;
+        if (_nodeIndex.PoisonSet.Contains(address)) {
+            return null;
+        }
+        CfgInstruction candidate;
+        try {
+            candidate = _instructionParser.ParseInstructionAt(address);
+        } catch (CpuGeneralProtectionFaultException) when (!poisonOnInvalid) {
+            // An opcode fetch can cross the segment limit. A later install may decode successfully.
+            return null;
+        }
+        if (candidate.IsInvalid) {
+            if (poisonOnInvalid) {
+                _nodeIndex.PoisonSet.Add(address);
+            }
+            return null;
+        }
+        // Converge only onto a node that is the SAME instruction (same final-field signature)
+        // as the bytes currently in memory. Matching by address alone would wire a predecessor
+        // to an unrelated self-modified variant living at the same address.
+        // This links directly to that node rather than through a SelectorNode; that is safe
+        // because a node reached this way is always non-live (speculative) or re-checked against
+        // memory before execution (an observed node goes stale and gets reconciled the moment its
+        // bytes actually change - see CfgNodeFeeder.DetermineToExecute), so a wrong guess here can
+        // never be executed silently. SelectorNodes are only ever created between two observed
+        // (non-speculative) variants once a real conflict is proven; see NodeLinker.CreateSelectorNodeBetween.
+        CfgInstruction? existing = _nodeIndex.GetAtAddressMatchingFinalSignature(address, candidate.SignatureFinal);
+        if (existing is not null) {
+            if (item.Predecessor is not null) {
+                _nodeLinker.Link(item.EdgeType, item.Predecessor, existing);
+            }
+            return existing;
+        }
+        if (StartsZeroChain(candidate)) {
+            return null;
+        }
+        candidate.SetSpeculative(true);
+        _nodeIndex.Insert(candidate);
+        if (item.Predecessor is not null) {
+            _nodeLinker.Link(item.EdgeType, item.Predecessor, candidate);
+        }
+        EnqueueSuccessorsForNode(candidate, worklist, item.FollowContinuations);
+        return candidate;
     }
 
     /// <summary>
@@ -198,40 +221,28 @@ public class SpeculativeExplorer {
     /// is enqueued as a Normal successor since the parser does not register static successors for them.
     /// </summary>
     private void EnqueueSuccessorsForNode(CfgInstruction node, Queue<ExploreItem> worklist, bool followContinuations) {
+        EnqueueStaticSuccessors(node, worklist, followContinuations);
+        if (!followContinuations) {
+            return;
+        }
         if (node.IsCall) {
-            // Call or INT: static successors are callees (enqueued untrusted, always Normal edges).
-            // Continuation is only enqueued if under trust.
-            foreach (SegmentedAddress successor in node.StaticSuccessorAddresses.Where(address => !_nodeIndex.PoisonSet.Contains(address))) {
-                worklist.Enqueue(new ExploreItem(successor, node, InstructionSuccessorType.Normal, FollowContinuations: followContinuations));
-            }
-            if (followContinuations) {
-                EnqueueContinuation(node, worklist, InstructionSuccessorType.CallToReturn, followContinuations);
-            }
-            return;
-        }
-        if (node.StaticSuccessorAddresses.Count > 0) {
-            // Non-call instructions with known static successors: propagate trust through intra-routine successors.
-            // Static successors are always Normal edges.
-            EnqueueStaticSuccessors(node, worklist, followContinuations);
-            return;
-        }
-        // No static successors and not a call: either a callback instruction, a RET/IRET, or an indirect jump.
-        // Only callback instructions have a meaningful memory continuation; follow it under trust.
-        if (followContinuations && node.MaxSuccessorsCount is null && !node.IsReturn && !node.IsJump && !node.IsInvalid) {
-            EnqueueContinuation(node, worklist, InstructionSuccessorType.Normal, followContinuations);
+            EnqueueContinuation(node, worklist, InstructionSuccessorType.CallToReturn);
+        } else if (node.StaticSuccessorAddresses.Count == 0 && node.MaxSuccessorsCount is null && !node.IsReturn && !node.IsJump && !node.IsInvalid) {
+            EnqueueContinuation(node, worklist, InstructionSuccessorType.Normal);
         }
     }
 
     /// <summary>
-    /// Enqueues the call/int continuation address (NextInMemoryAddress32) as a CallToReturn item.
-    /// The continuation address is computed from instruction length, never by decoding the operand.
+    /// Enqueues the call/int continuation address (NextInMemoryAddress32). The continuation address
+    /// is computed from instruction length, never by decoding the operand. Only reached under trust,
+    /// so the item always follows continuations.
     /// </summary>
-    private void EnqueueContinuation(CfgInstruction callNode, Queue<ExploreItem> worklist, InstructionSuccessorType edgeType, bool followContinuations) {
+    private void EnqueueContinuation(CfgInstruction callNode, Queue<ExploreItem> worklist, InstructionSuccessorType edgeType) {
         SegmentedAddress continuation = callNode.NextInMemoryAddress32.ToSegmentedAddress();
         if (_nodeIndex.PoisonSet.Contains(continuation)) {
             return;
         }
-        worklist.Enqueue(new ExploreItem(continuation, callNode, edgeType, followContinuations));
+        worklist.Enqueue(new ExploreItem(continuation, callNode, edgeType, FollowContinuations: true));
     }
 
     private void EnqueueStaticSuccessors(CfgInstruction instruction, Queue<ExploreItem> worklist, bool followContinuations) {

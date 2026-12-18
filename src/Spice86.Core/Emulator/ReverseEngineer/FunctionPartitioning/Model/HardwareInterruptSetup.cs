@@ -27,10 +27,8 @@ internal sealed record HardwareInterruptSetup {
     /// <summary>The IVT target of each hardware vector, read from memory when the snapshot is taken.</summary>
     public required IReadOnlyDictionary<byte, SegmentedAddress> HardwareVectorTargets { get; init; }
 
-    /// <summary>The (vector, handler) pair of every hardware interrupt delivered during the run:
-    /// a program can re-hook a vector, so its delivery targets are not recoverable from the
-    /// snapshot IVT alone.</summary>
-    public required IReadOnlyList<(byte Vector, SegmentedAddress Target)> HardwareInterruptDeliveries { get; init; }
+    /// <summary>Recorded hardware dispatch targets, including handlers replaced before the IVT snapshot.</summary>
+    public required IReadOnlyList<(byte Vector, SegmentedAddress Target)> HardwareInterruptDispatchTargets { get; init; }
 
     /// <summary>The IVT target of each vector an installed hardware handler raises itself (the
     /// int 1Ch user hook of the int 8 stub), read from memory when the snapshot is taken.</summary>
@@ -68,20 +66,20 @@ internal sealed record HardwareInterruptSetup {
     public static HardwareInterruptSetup Capture(InstalledInterruptHandlers installed,
         InterruptVectorTable interruptVectorTable, CallbackHandler callbackHandler,
         RecordedRunFacts recordedRunFacts,
-        IEnumerable<(byte Vector, SegmentedAddress Target)> hardwareInterruptDeliveries) {
+        IEnumerable<(byte Vector, SegmentedAddress Target)> hardwareInterruptDispatchTargets) {
         Dictionary<byte, SegmentedAddress> targets = new();
         foreach (byte vector in installed.HardwareVectorNumbers) {
             targets[vector] = interruptVectorTable[vector];
         }
         Dictionary<byte, SegmentedAddress> chainedTargets = new();
-        foreach (byte vector in installed.ChainedVectorNumbers) {
+        foreach (byte vector in installed.HardwareChainedVectorNumbers) {
             chainedTargets[vector] = interruptVectorTable[vector];
         }
         return new HardwareInterruptSetup {
             HardwareVectorNumbers = new HashSet<byte>(installed.HardwareVectorNumbers),
             InstalledInterruptHandlerAddresses = [.. installed.Addresses],
             HardwareVectorTargets = targets,
-            HardwareInterruptDeliveries = [.. hardwareInterruptDeliveries],
+            HardwareInterruptDispatchTargets = [.. hardwareInterruptDispatchTargets],
             ChainedVectorTargets = chainedTargets,
             ServiceVectors = CaptureServiceVectors(installed),
             CallbackDescriptions = Emulator.InterruptHandlers.Common.Callback.CallbackDescriptions.Describe(callbackHandler),

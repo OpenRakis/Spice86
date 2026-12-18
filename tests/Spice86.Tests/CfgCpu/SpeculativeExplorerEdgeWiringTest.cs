@@ -380,11 +380,11 @@ public sealed class SpeculativeExplorerEdgeWiringTest : SpeculativeTestBase {
     // -----------------------------------------------------------------------
 
     /// <summary>
-    /// SeedKnownSafe with a simple callback + iret body produces the expected speculative
+    /// Known-safe seeding with a simple callback + iret body produces the expected speculative
     /// chain. This is the common handler shape (most interrupt handlers).
     /// </summary>
     [Fact]
-    public void SeedKnownSafeCallbackPlusIretProducesFullChain() {
+    public void KnownSafeSeedCallbackPlusIretProducesFullChain() {
         // Arrange: at address 0:0x900, write a callback (FE 38 xx xx) + IRET (CF)
         SegmentedAddress entry = new(0, 0x900);
         uint physAddr = MemoryUtils.ToPhysicalAddress(entry.Segment, entry.Offset);
@@ -397,7 +397,7 @@ public sealed class SpeculativeExplorerEdgeWiringTest : SpeculativeTestBase {
         Memory.UInt8[physAddr + 4] = 0xCF;
 
         // Act
-        _explorer.SeedKnownSafe(entry);
+        _explorer.SeedHandler(entry, knownSafe: true);
 
         // Assert: both instructions exist in the index as speculative
         NodeIndex.HasAddress(entry).Should().BeTrue("entry callback should be indexed");
@@ -419,7 +419,7 @@ public sealed class SpeculativeExplorerEdgeWiringTest : SpeculativeTestBase {
     /// HLT ends the run, so the bytes after it are not decoded.
     /// </summary>
     [Fact]
-    public void SeedKnownSafeDoesNotExplorePastHlt() {
+    public void KnownSafeSeedDoesNotExplorePastHlt() {
         // Arrange: NOP at 0:0x2000, HLT at 0:0x2001, NOP at 0:0x2002
         SegmentedAddress entry = new(0, 0x2000);
         WriteNop(entry);
@@ -428,7 +428,7 @@ public sealed class SpeculativeExplorerEdgeWiringTest : SpeculativeTestBase {
         WriteNop(new SegmentedAddress(0, 0x2002));
 
         // Act
-        _explorer.SeedKnownSafe(entry);
+        _explorer.SeedHandler(entry, knownSafe: true);
 
         // Assert
         SegmentedAddress hltAddress = new(0, 0x2001);
@@ -440,13 +440,9 @@ public sealed class SpeculativeExplorerEdgeWiringTest : SpeculativeTestBase {
         hltNode.Successors.Should().BeEmpty("HLT has no successor");
     }
 
-    /// <summary>
-    /// SeedKnownSafe is a no-op when the explorer is disabled (no node created).
-    /// We test this by verifying that when no explorer exists in the feeder, the seed does nothing.
-    /// Since we test the explorer directly here, we verify it's a no-op when address is already indexed.
-    /// </summary>
+    /// <summary>Seeding an indexed emulator handler does not duplicate its entry instruction.</summary>
     [Fact]
-    public void SeedKnownSafeAddressAlreadyIndexedIsNoOp() {
+    public void KnownSafeSeedAddressAlreadyIndexedIsNoOp() {
         // Arrange: insert an observed node at the entry
         SegmentedAddress entry = new(0, 0xA00);
         uint physAddr = MemoryUtils.ToPhysicalAddress(entry.Segment, entry.Offset);
@@ -457,7 +453,7 @@ public sealed class SpeculativeExplorerEdgeWiringTest : SpeculativeTestBase {
         int countBefore = NodeIndex.GetAtAddress(entry).Count();
 
         // Act
-        _explorer.SeedKnownSafe(entry);
+        _explorer.SeedHandler(entry, knownSafe: true);
 
         // Assert: no duplicate
         int countAfter = NodeIndex.GetAtAddress(entry).Count();
@@ -465,12 +461,12 @@ public sealed class SpeculativeExplorerEdgeWiringTest : SpeculativeTestBase {
     }
 
     /// <summary>
-    /// SeedKnownSafe with INT N + continuation (timer shape) wires CallToReturn edge
+    /// Known-safe seeding with INT N + continuation (timer shape) wires CallToReturn edge
     /// and follows the continuation.
     /// Handler shape: callback + INT 0x1C + callback + IRET
     /// </summary>
     [Fact]
-    public void SeedKnownSafeIntPlusContinuationWiresCallToReturnEdge() {
+    public void KnownSafeSeedIntPlusContinuationWiresCallToReturnEdge() {
         // Arrange: at 0:0xB00 write: callback(4) + INT 0x1C(2) + callback(4) + IRET(1)
         SegmentedAddress entry = new(0, 0xB00);
         uint phys = MemoryUtils.ToPhysicalAddress(entry.Segment, entry.Offset);
@@ -491,7 +487,7 @@ public sealed class SpeculativeExplorerEdgeWiringTest : SpeculativeTestBase {
         Memory.UInt8[phys + 10] = 0xCF;
 
         // Act
-        _explorer.SeedKnownSafe(entry);
+        _explorer.SeedHandler(entry, knownSafe: true);
 
         // Assert: all four instructions indexed
         SegmentedAddress callbackAddr = entry;
@@ -514,13 +510,13 @@ public sealed class SpeculativeExplorerEdgeWiringTest : SpeculativeTestBase {
     }
 
     /// <summary>
-    /// SeedKnownSafe with far call (0x9A) to RETF stub + callback + IRET (mouse shape).
+    /// Known-safe seeding with far call (0x9A) to RETF stub + callback + IRET (mouse shape).
     /// The far call's callee is NOT explored (far call imm does not register a static successor for
     /// the callee - its operand is switchable via InMemoryAddressSwitcher). Only the continuation
     /// after the far call is explored under trust with a CallToReturn edge.
     /// </summary>
     [Fact]
-    public void SeedKnownSafeFarCallToStubWiresCallToReturnForContinuation() {
+    public void KnownSafeSeedFarCallToStubWiresCallToReturnForContinuation() {
         // Arrange: at 0:0xC00 write RETF (CB), then at 0:0xC01 write far call 0:0xC00 (9A 00 0C 00 00)
         // then callback(4) + IRET(1)
         SegmentedAddress retfStubAddr = new(0, 0xC00);
@@ -545,7 +541,7 @@ public sealed class SpeculativeExplorerEdgeWiringTest : SpeculativeTestBase {
         Memory.UInt8[physEntry + 9] = 0xCF;
 
         // Act
-        _explorer.SeedKnownSafe(handlerEntry);
+        _explorer.SeedHandler(handlerEntry, knownSafe: true);
 
         // Assert: handler entry, callee, and continuation are all explored.
         // Far call imm now registers its target as a static successor (same as JMP FAR imm).
@@ -575,7 +571,7 @@ public sealed class SpeculativeExplorerEdgeWiringTest : SpeculativeTestBase {
     /// with a CallToReturn edge, because known-safe trust propagates into callees.
     /// </summary>
     [Fact]
-    public void SeedKnownSafeTrustCrossesCallBoundary() {
+    public void KnownSafeSeedTrustCrossesCallBoundary() {
         // Arrange: Handler at 0:0xD00 = CALL NEAR 0xD10(3) + callback(4) + IRET(1)
         // Callee at 0:0xD10 = CALL NEAR 0xD20(3) + RET(1)
         // Nested callee at 0:0xD20 = RET(1)
@@ -606,7 +602,7 @@ public sealed class SpeculativeExplorerEdgeWiringTest : SpeculativeTestBase {
         Memory.UInt8[physNested] = 0xC3;
 
         // Act
-        _explorer.SeedKnownSafe(handlerEntry);
+        _explorer.SeedHandler(handlerEntry, knownSafe: true);
 
         // Assert: handler's call continuation at 0xD03 IS explored (trust follows continuation of handler's call)
         SegmentedAddress handlerContinuation = new(0, 0xD03);

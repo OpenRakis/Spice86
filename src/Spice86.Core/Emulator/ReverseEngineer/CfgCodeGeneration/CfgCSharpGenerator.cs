@@ -1233,34 +1233,32 @@ internal sealed class CfgCSharpGenerator {
 
     /// <summary>
     /// Emits the generated <c>HardwareInterruptFunction</c>: a switch over the (vector, handler) pairs
-    /// discovery observed as hardware-interrupt deliveries, so a delivery to a handler the run never
-    /// observed fails as untested instead of silently running whatever override happens to be registered
-    /// there. The observed pairs are the deliveries <see cref="CfgCpu"/> recorded during the run
-    /// (<see cref="HardwareInterruptSetup.HardwareInterruptDeliveries"/>) restricted to targets that got a
+    /// discovery observed as hardware-interrupt deliveries or as guest installs on the watched IVT
+    /// cells, so a delivery to a handler that is neither fails as untested instead of silently running
+    /// whatever override happens to be registered there. The pairs are
+    /// (<see cref="HardwareInterruptSetup.HardwareInterruptDispatchTargets"/>) restricted to targets that got a
     /// generated entry; each arm returns the same entry delegate the constructor registers at that address.
-    /// A program with no observed delivery emits nothing: the base
+    /// A program with no observed delivery and no discovered install emits nothing: the base
     /// <c>CSharpOverrideHelper.HardwareInterruptFunction</c> then fails every delivery as untested.
     /// </summary>
     private static void EmitHardwareInterruptDispatch(CSharpSourceWriter writer, CfgPartitionedProgram program,
         GenerationPlan plan, TypedSignatures typedSignatures) {
         HardwareInterruptSetup setup = program.Inputs.HardwareInterrupts;
-        HashSet<SegmentedAddress> delivered = program.Partitions
+        HashSet<SegmentedAddress> entryAddresses = program.Partitions
             .SelectMany(partition => partition.Entries)
-            .Where(entry => entry.Kind == CfgCodePartitionEntryKind.ExecutionContextEntry
-                && !entry.Address.Equals(program.Inputs.ProgramEntryPoint))
+            .Where(entry => entry.Kind == CfgCodePartitionEntryKind.ExecutionContextEntry)
             .Select(entry => entry.Address)
             .ToHashSet();
         Dictionary<SegmentedAddress, string> functionByAddress = plan.OverrideRegistrations
             .ToDictionary(registration => registration.Address,
                 registration => DelegateExpressionOf(registration, typedSignatures));
-        List<string> arms = setup.HardwareInterruptDeliveries
-            .OrderBy(delivery => delivery.Vector)
-            .ThenBy(delivery => delivery.Target.Linear)
-            .Distinct()
-            .Where(delivery => delivered.Contains(delivery.Target)
-                && functionByAddress.TryGetValue(delivery.Target, out _))
-            .Select(delivery =>
-                $"(0x{delivery.Vector:X2}, 0x{delivery.Target.Segment:X4}, 0x{delivery.Target.Offset:X4}) => {functionByAddress[delivery.Target]},")
+        List<string> arms = setup.HardwareInterruptDispatchTargets
+            .OrderBy(dispatchTarget => dispatchTarget.Vector)
+            .ThenBy(dispatchTarget => dispatchTarget.Target.Linear)
+            .Where(dispatchTarget => entryAddresses.Contains(dispatchTarget.Target)
+                && functionByAddress.TryGetValue(dispatchTarget.Target, out _))
+            .Select(dispatchTarget =>
+                $"(0x{dispatchTarget.Vector:X2}, 0x{dispatchTarget.Target.Segment:X4}, 0x{dispatchTarget.Target.Offset:X4}) => {functionByAddress[dispatchTarget.Target]},")
             .ToList();
         if (arms.Count == 0) {
             return;

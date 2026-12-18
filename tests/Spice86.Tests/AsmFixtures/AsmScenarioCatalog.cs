@@ -804,6 +804,12 @@ internal static class AsmScenarioCatalog {
             AsmScenario.FromFixture("speculative_branch", () => AsmFixtureCatalog.SpeculativeBranch(SpeculativeArm.Observed)),
             AsmScenario.FromFixture("speculative_branch", () => AsmFixtureCatalog.SpeculativeBranch(SpeculativeArm.Unobserved)),
             AsmScenario.FromFixture("speculative_branch", AsmFixtureCatalog.SpeculativeBranchWithoutSpeculation),
+            AsmScenario.FromFixture("speculative_set_vector", () => AsmFixtureCatalog.SpeculativeSetVector(SpeculativeArm.Observed)),
+            AsmScenario.FromFixture("speculative_set_vector", () => AsmFixtureCatalog.SpeculativeSetVector(SpeculativeArm.Unobserved)),
+            AsmScenario.FromFixture("speculative_set_vector", AsmFixtureCatalog.SpeculativeSetVectorWithoutSpeculation),
+            AsmScenario.FromFixture("speculative_ivt_write", () => AsmFixtureCatalog.SpeculativeIvtWrite(SpeculativeArm.Observed)),
+            AsmScenario.FromFixture("speculative_ivt_write", () => AsmFixtureCatalog.SpeculativeIvtWrite(SpeculativeArm.Unobserved)),
+            AsmScenario.FromFixture("speculative_ivt_write", AsmFixtureCatalog.SpeculativeIvtWriteWithoutSpeculation),
             AsmScenario.FromFixture("speculative_run_same_offset", () => AsmFixtureCatalog.SpeculativeRunSameOffset(SpeculativeArm.Observed)),
             AsmScenario.FromFixture("speculative_run_same_offset", () => AsmFixtureCatalog.SpeculativeRunSameOffset(SpeculativeArm.Unobserved)),
             AsmScenario.FromFixture("speculative_run_same_offset", () => AsmFixtureCatalog.SpeculativeRunSameOffset(SpeculativeArm.Observed)
