@@ -59,8 +59,8 @@ public sealed class InstalledInterruptHandlers {
     /// <summary>The vectors the installed handlers raise themselves with an
     /// <c>int</c>, like the int 1Ch user hook of the int 8 stub or the int 28h idle call of DOS:
     /// a program can hook them, whatever vector the raising handler is installed on.</summary>
-    public IReadOnlySet<byte> ChainedVectorNumbers =>
-        _installed.SelectMany(entry => entry.Handler.ChainedVectorNumbers).ToHashSet();
+    public IEnumerable<byte> ChainedVectorNumbers =>
+        _installed.SelectMany(entry => entry.Handler.ChainedVectorNumbers);
 
     /// <summary>The chained vectors of the installed hardware handlers only: the software-raised
     /// chains (the int 28h idle call) never affect the hardware interrupt analysis.</summary>

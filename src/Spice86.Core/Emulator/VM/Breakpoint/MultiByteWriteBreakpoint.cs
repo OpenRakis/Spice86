@@ -5,7 +5,7 @@ using Spice86.Shared.Emulator.VM.Breakpoint;
 
 /// <summary>Reports the latest incoming bytes in address order once every position has been written.
 /// The callback receives a borrowed span before the final write reaches memory and must consume it synchronously.</summary>
-internal sealed class MultiByteWriteBreakpoint : BreakPoint {
+internal sealed class MultiByteWriteBreakpoint : MultiAddressBreakPoint {
     private readonly IMemory _memory;
     private readonly byte[] _bytes;
     private readonly bool[] _written;
@@ -27,7 +27,7 @@ internal sealed class MultiByteWriteBreakpoint : BreakPoint {
     /// <inheritdoc />
     public override bool Matches(long address) {
         long index = address - Start;
-        if (!IsEnabled || (ulong)index >= (ulong)Size) {
+        if (!base.Matches(address) || (ulong)index >= (ulong)Size) {
             return false;
         }
         _bytes[index] = _memory.CurrentlyWritingByte;

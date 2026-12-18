@@ -397,7 +397,7 @@ public sealed class SpeculativeExplorerEdgeWiringTest : SpeculativeTestBase {
         Memory.UInt8[physAddr + 4] = 0xCF;
 
         // Act
-        _explorer.SeedHandler(entry, HandlerTrust.KnownSafe);
+        _explorer.SeedHandler(entry, knownSafe: true);
 
         // Assert: both instructions exist in the index as speculative
         NodeIndex.HasAddress(entry).Should().BeTrue("entry callback should be indexed");
@@ -428,7 +428,7 @@ public sealed class SpeculativeExplorerEdgeWiringTest : SpeculativeTestBase {
         WriteNop(new SegmentedAddress(0, 0x2002));
 
         // Act
-        _explorer.SeedHandler(entry, HandlerTrust.KnownSafe);
+        _explorer.SeedHandler(entry, knownSafe: true);
 
         // Assert
         SegmentedAddress hltAddress = new(0, 0x2001);
@@ -453,7 +453,7 @@ public sealed class SpeculativeExplorerEdgeWiringTest : SpeculativeTestBase {
         int countBefore = NodeIndex.GetAtAddress(entry).Count();
 
         // Act
-        _explorer.SeedHandler(entry, HandlerTrust.KnownSafe);
+        _explorer.SeedHandler(entry, knownSafe: true);
 
         // Assert: no duplicate
         int countAfter = NodeIndex.GetAtAddress(entry).Count();
@@ -487,7 +487,7 @@ public sealed class SpeculativeExplorerEdgeWiringTest : SpeculativeTestBase {
         Memory.UInt8[phys + 10] = 0xCF;
 
         // Act
-        _explorer.SeedHandler(entry, HandlerTrust.KnownSafe);
+        _explorer.SeedHandler(entry, knownSafe: true);
 
         // Assert: all four instructions indexed
         SegmentedAddress callbackAddr = entry;
@@ -541,7 +541,7 @@ public sealed class SpeculativeExplorerEdgeWiringTest : SpeculativeTestBase {
         Memory.UInt8[physEntry + 9] = 0xCF;
 
         // Act
-        _explorer.SeedHandler(handlerEntry, HandlerTrust.KnownSafe);
+        _explorer.SeedHandler(handlerEntry, knownSafe: true);
 
         // Assert: handler entry, callee, and continuation are all explored.
         // Far call imm now registers its target as a static successor (same as JMP FAR imm).
@@ -602,7 +602,7 @@ public sealed class SpeculativeExplorerEdgeWiringTest : SpeculativeTestBase {
         Memory.UInt8[physNested] = 0xC3;
 
         // Act
-        _explorer.SeedHandler(handlerEntry, HandlerTrust.KnownSafe);
+        _explorer.SeedHandler(handlerEntry, knownSafe: true);
 
         // Assert: handler's call continuation at 0xD03 IS explored (trust follows continuation of handler's call)
         SegmentedAddress handlerContinuation = new(0, 0xD03);

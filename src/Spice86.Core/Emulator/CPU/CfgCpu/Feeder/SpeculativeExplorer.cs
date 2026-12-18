@@ -36,7 +36,7 @@ using System.Linq;
 ///     (unless under known-safe trust).</description></item>
 /// </list>
 ///
-/// <para><b>Known-safe seeding</b> (<see cref="SeedHandler"/> with <see cref="HandlerTrust.KnownSafe"/>): seeds emulator-installed interrupt
+/// <para><b>Known-safe seeding</b> (<see cref="SeedHandler"/> with <c>knownSafe: true</c>): seeds emulator-installed interrupt
 /// handler entry points with continuation-following enabled. Under trust, call/int instructions get
 /// an eagerly-wired <see cref="InstructionSuccessorType.CallToReturn"/> continuation edge to their
 /// <see cref="CfgInstruction.NextInMemoryAddress32"/> (computed from instruction length, never by
@@ -88,8 +88,7 @@ public class SpeculativeExplorer {
     /// Only known-safe walks follow call continuations and poison invalid addresses.
     /// Guest handlers can change between installs, so only skip parsing when the bytes match.
     /// </summary>
-    internal CfgInstruction? SeedHandler(SegmentedAddress entry, HandlerTrust trust) {
-        bool knownSafe = trust == HandlerTrust.KnownSafe;
+    internal CfgInstruction? SeedHandler(SegmentedAddress entry, bool knownSafe) {
         // A reloaded emulator handler can already have a block, even if its address is poisoned.
         if (knownSafe && _nodeIndex.HasAddress(entry)) {
             return _nodeIndex.GetAtAddress(entry).FirstOrDefault(node => node.ContainingBlock is not null);

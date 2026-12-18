@@ -80,12 +80,12 @@ internal sealed class DiscoveryQueue(SpeculativeExplorer? explorer, NodeLinker n
     }
 
     private void ProcessHandler(SpeculativeExplorer activeExplorer, HandlerEntry handler) {
-        HandlerTrust trust = handler.GuestVector.HasValue ? HandlerTrust.Guest : HandlerTrust.KnownSafe;
-        CfgInstruction? entry = activeExplorer.SeedHandler(handler.Target, trust);
+        bool knownSafe = handler.GuestVector is null;
+        CfgInstruction? entry = activeExplorer.SeedHandler(handler.Target, knownSafe);
         if (entry is null) {
             return;
         }
-        if (trust == HandlerTrust.Guest && (handler.RegisterEntry || entry.ContainingBlock is null)) {
+        if (!knownSafe && (handler.RegisterEntry || entry.ContainingBlock is null)) {
             // A generation root must be the entry of its block: a hardware interrupt dispatches
             // there. AssignBlockForNext opens a fresh block for a standalone root and splits the
             // block of a root a previous software walk placed mid-block.

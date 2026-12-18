@@ -50,7 +50,9 @@ public class BreakPointHolder {
     /// </summary>
     /// <param name="breakPoint">The breakpoint to toggle.</param>
     /// <param name="on">True to enable the breakpoint; false to disable it.</param>
-    public void ToggleBreakPoint(BreakPoint breakPoint, bool on) {
+    /// <param name="address">The triggering address, for the removal of an explicitly keyed
+    /// one-shot registration.</param>
+    public void ToggleBreakPoint(BreakPoint breakPoint, bool on, long? address = null) {
         switch (breakPoint) {
             case MultiByteWriteBreakpoint region:
                 for (int i = 0; i < region.Size; i++) {
@@ -60,6 +62,9 @@ public class BreakPointHolder {
                     region.Reset();
                 }
                 break;
+            case var _ when address is long key && _addressRegistrationCounts.ContainsKey(breakPoint):
+                ToggleBreakPointAt(breakPoint, key, on);
+                break;
             case MultiAddressBreakPoint:
                 throw new InvalidOperationException(
                     "A multi-address breakpoint has no address of its own; use ToggleBreakPointAt.");
@@ -67,13 +72,10 @@ public class BreakPointHolder {
                 ToggleUnconditionalBreakPoint(breakPoint, on);
                 break;
             case AddressBreakPoint addressBreakPoint:
-                ToggleAddressBreakPoint(addressBreakPoint, on);
+                ToggleBreakPointAt(addressBreakPoint, addressBreakPoint.Address, on);
                 break;
         }
     }
-
-    private void ToggleAddressBreakPoint(AddressBreakPoint breakPoint, bool on) =>
-        ToggleBreakPointAt(breakPoint, breakPoint.Address, on);
 
     /// <summary>
     /// Toggles the specified breakpoint on or off at the specified address. One breakpoint
@@ -150,11 +152,7 @@ public class BreakPointHolder {
                 continue;
             }
             if (breakPoint.IsRemovedOnTrigger) {
-                if (breakPoint is MultiByteWriteBreakpoint || ReferenceEquals(breakPointList, _unconditionalBreakPoints)) {
-                    ToggleBreakPoint(breakPoint, false);
-                } else {
-                    ToggleBreakPointAt(breakPoint, address, false);
-                }
+                ToggleBreakPoint(breakPoint, on: false, address);
             }
             // trigger it later because action might try to delete it
             breakPoint.Trigger(address);
