@@ -62,8 +62,11 @@ public sealed class MouseDriverTests {
             ICallTargetRegistry.None, _recordedRunFacts);
         _driver.WriteAssemblyInRam(new MemoryAsmWriter(memory, new(DriverStubSegment, 0),
             new CallbackHandler(_state, NullLogger.Instance)));
-        _handler = new MouseInt33Handler(memory, Substitute.For<IFunctionHandlerProvider>(),
-            new Stack(memory, _state), _state, new ServiceCallEvents(new HashSet<byte>()), NullLogger.Instance, _driver);
+        IFunctionHandlerProvider functionHandlerProvider = Substitute.For<IFunctionHandlerProvider>();
+        functionHandlerProvider.FunctionHandlerInUse.Returns(
+            new FunctionHandler(memory, _state, new FunctionCatalogue(), false, NullLogger.Instance));
+        _handler = new MouseInt33Handler(memory, functionHandlerProvider,
+            new Stack(memory, _state), _state, new ServiceCallEvents(new HashSet<byte>()), NullLogger.Instance, _driver, mouse);
     }
 
     [Theory]
@@ -144,7 +147,7 @@ public sealed class MouseDriverTests {
         MouseDriver driver = new(_state, _sharedMouseData, memory, mouse, video, NullLogger.Instance,
             ICallTargetRegistry.None, _recordedRunFacts);
         MouseInt33Handler handler = new(memory, Substitute.For<IFunctionHandlerProvider>(),
-            new Stack(memory, _state), _state, new ServiceCallEvents(new HashSet<byte>()), NullLogger.Instance, driver);
+            new Stack(memory, _state), _state, new ServiceCallEvents(new HashSet<byte>()), NullLogger.Instance, driver, mouse);
         MemoryAsmWriter asmWriter = new(memory, new SegmentedAddress(0xC000, 0),
             new CallbackHandler(_state, NullLogger.Instance));
         SegmentedAddress driverAddress = driver.WriteAssemblyInRam(asmWriter);
@@ -164,6 +167,28 @@ public sealed class MouseDriverTests {
         memory.SegmentedAddress16[driverAddress.Linear + 14].Should()
             .Be(new SegmentedAddress(0x1234, 0), "the routine at 0x1234:0x0000 is called");
         _recordedRunFacts.MouseUserSubroutineRegistered.Should().BeTrue();
+    }
+
+    [Fact]
+    public void SavedDriverStateRoundTripsWhenTheBufferCrossesTheSegmentBoundary() {
+        // Arrange: a buffer at ES:FFF0h crosses the 64 KiB segment boundary.
+        SetRanges(10, 638, 5, 195);
+        _state.ES = 0x1000;
+        _state.DX = 0xFFF0;
+
+        // Act: save the driver state, change the ranges, then restore them.
+        _state.AX = 0x0116;
+        _handler.Run();
+        SetRanges(0, 639, 0, 199);
+        _state.DX = 0xFFF0;
+        _state.AX = 0x0117;
+        _handler.Run();
+
+        // Assert
+        _driver.CurrentMinX.Should().Be(10);
+        _driver.CurrentMaxX.Should().Be(638);
+        _driver.CurrentMinY.Should().Be(5);
+        _driver.CurrentMaxY.Should().Be(195);
     }
 
     [Fact]

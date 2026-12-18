@@ -16,6 +16,8 @@ using Spice86.Shared.Interfaces;
 /// </summary>
 public class MouseInt33Handler : InterruptHandler {
     private readonly IMouseDriver _mouseDriver;
+    private readonly IMouseDevice _mouseDevice;
+    private readonly MouseDriverStateStorage _driverStateStorage;
 
     /// <summary>Returns the pointer position in CX/DX and the button status in BX.
     /// </summary>
@@ -38,11 +40,14 @@ public class MouseInt33Handler : InterruptHandler {
     /// <param name="serviceCallEvents">The service call events the handler reports its service calls to.</param>
     /// <param name="loggerService">The logger</param>
     /// <param name="mouseDriver">The mouse driver to handle the actual functionality.</param>
+    /// <param name="mouseDevice">The mouse device holding pointer and motion state.</param>
     public MouseInt33Handler(IMemory memory,
         IFunctionHandlerProvider functionHandlerProvider, Stack stack, State state, ServiceCallEvents serviceCallEvents,
-        ILogger loggerService, IMouseDriver mouseDriver)
+        ILogger loggerService, IMouseDriver mouseDriver, IMouseDevice mouseDevice)
         : base(memory, functionHandlerProvider, stack, state, serviceCallEvents, loggerService, ServiceSelector.Ax) {
         _mouseDriver = mouseDriver;
+        _mouseDevice = mouseDevice;
+        _driverStateStorage = new(state, memory);
     }
 
     /// <inheritdoc />
@@ -511,6 +516,63 @@ public class MouseInt33Handler : InterruptHandler {
     [InterruptService(0x13, Reads = CpuValues.Ax | CpuValues.Dx)]
     public void SetMouseDoubleSpeedThreshold() {
         SetMouseDoubleSpeedThreshold(State.DX);
+    }
+
+    [InterruptService(0x15, Reads = CpuValues.Ax, Writes = CpuValues.Bx)]
+    private void GetDriverStateBufferSize() {
+        State.BX = MouseDriverStateStorage.Size;
+    }
+
+    [InterruptService(0x16, Reads = CpuValues.Ax | CpuValues.Es | CpuValues.Dx, Memory = ServiceMemoryEffect.Write)]
+    private void SaveDriverState() {
+        MouseDriverState state = _mouseDriver.CaptureState();
+        MouseDeviceState mouse = _mouseDevice.CaptureState();
+        _driverStateStorage.ButtonPresses = state.ButtonPresses;
+        _driverStateStorage.ButtonReleases = state.ButtonReleases;
+        _driverStateStorage.CursorHiddenCounter = state.CursorHiddenCounter;
+        _driverStateStorage.UserCallback = state.UserCallback;
+        _driverStateStorage.ScreenHeight = (ushort)state.ScreenHeight;
+        _driverStateStorage.MinX = (ushort)state.MinX;
+        _driverStateStorage.MaxX = (ushort)state.MaxX;
+        _driverStateStorage.MinY = (ushort)state.MinY;
+        _driverStateStorage.MaxY = (ushort)state.MaxY;
+        _driverStateStorage.MouseXRelative = (ushort)mouse.MouseXRelative;
+        _driverStateStorage.MouseYRelative = (ushort)mouse.MouseYRelative;
+        _driverStateStorage.PreviousMouseXRelative = (ushort)mouse.PreviousMouseXRelative;
+        _driverStateStorage.PreviousMouseYRelative = (ushort)mouse.PreviousMouseYRelative;
+        _driverStateStorage.DeltaX = (short)mouse.DeltaX;
+        _driverStateStorage.DeltaY = (short)mouse.DeltaY;
+        _driverStateStorage.DoubleSpeedThreshold = (ushort)mouse.DoubleSpeedThreshold;
+        _driverStateStorage.HorizontalMickeysPerPixel = (ushort)mouse.HorizontalMickeysPerPixel;
+        _driverStateStorage.VerticalMickeysPerPixel = (ushort)mouse.VerticalMickeysPerPixel;
+    }
+
+    [InterruptService(0x17, Reads = CpuValues.Ax | CpuValues.Es | CpuValues.Dx, Memory = ServiceMemoryEffect.Read)]
+    private void RestoreDriverState() {
+        MouseDriverState current = _mouseDriver.CaptureState();
+        _mouseDriver.RestoreState(current with {
+            ButtonPresses = _driverStateStorage.ButtonPresses,
+            ButtonReleases = _driverStateStorage.ButtonReleases,
+            CursorHiddenCounter = _driverStateStorage.CursorHiddenCounter,
+            UserCallback = _driverStateStorage.UserCallback,
+            ScreenHeight = _driverStateStorage.ScreenHeight,
+            MinX = _driverStateStorage.MinX,
+            MaxX = _driverStateStorage.MaxX,
+            MinY = _driverStateStorage.MinY,
+            MaxY = _driverStateStorage.MaxY
+        });
+        MouseDeviceState mouse = _mouseDevice.CaptureState();
+        _mouseDevice.RestoreState(mouse with {
+            MouseXRelative = _driverStateStorage.MouseXRelative,
+            MouseYRelative = _driverStateStorage.MouseYRelative,
+            PreviousMouseXRelative = _driverStateStorage.PreviousMouseXRelative,
+            PreviousMouseYRelative = _driverStateStorage.PreviousMouseYRelative,
+            DeltaX = _driverStateStorage.DeltaX,
+            DeltaY = _driverStateStorage.DeltaY,
+            DoubleSpeedThreshold = _driverStateStorage.DoubleSpeedThreshold,
+            HorizontalMickeysPerPixel = _driverStateStorage.HorizontalMickeysPerPixel,
+            VerticalMickeysPerPixel = _driverStateStorage.VerticalMickeysPerPixel
+        });
     }
 
     /// <summary>Sets the interrupt rate of an InPort mouse.</summary>
