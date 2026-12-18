@@ -105,8 +105,10 @@ public class MouseDriver : IMouseDriver {
             return;
         }
 
-        counters[button] = new MouseButtonCounterState(entry.Count + 1, _mouseDevice.MouseXRelative,
-            _mouseDevice.MouseYRelative);
+        counters[button] = new MouseButtonCounterState(
+            (ushort)(entry.Count + 1),
+            (ushort)_mouseDevice.MouseXRelative,
+            (ushort)_mouseDevice.MouseYRelative);
     }
 
     /// <inheritdoc />
