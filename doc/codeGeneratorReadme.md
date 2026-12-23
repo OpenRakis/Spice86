@@ -69,7 +69,7 @@ kind:
 | `CallContinuation` | the code after a call or an interrupt belongs to another method | no |
 | `ComputedJump` | jump to a target computed or read at run time | yes |
 | `CallReturnedElsewhere` | a call returned to another address, which belongs to another method | yes |
-| `ReturnElsewhere` | a return that no call of the method expects at that address, such as `push` and `ret` used as a jump | yes |
+| `ReturnElsewhere` | a return that no call expects at that address, such as `push` and `ret` used as a jump | yes |
 | `Callback` | emulator code moved CS:IP, as when DOS starts or ends a program | yes |
 | `CpuFault` | the handler of a CPU fault of the instruction | yes |
 | `CodeVariant` | the variant of self-modified code now in memory | yes |
@@ -77,6 +77,11 @@ kind:
 With `targetChosenAtRunTime` set, the listed target is one the recorded runs reached; generated code
 fails as untested on any other. A computed jump that no run reached has no target at all. The target of
 a `ReturnElsewhere` can be inside a method, so it is not always one of the method's entries.
+
+A call expects a return at the instruction after it only when the method it calls can reach the
+returning method by jumps. So a `ret` that goes back to the instruction after a call that has already
+returned is a `ReturnElsewhere` too. A `push` and `ret` jump to that address is not listed when the
+called method can reach it, because the recorded edges do not tell it from the real return.
 
 The list comes from the exits of the final IR, so it describes the printed code: a branch proved never
 taken is not in it. Not listed either: jumps inside the method, exits that end the program (a final

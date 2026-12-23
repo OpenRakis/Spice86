@@ -1740,6 +1740,46 @@ internal static class AsmFixtureCatalog {
         return MemoryFixture(settings, expectedMemory);
     }
 
+    /// <summary>Runs ret_jump_to_call_continuation: a push and ret jumps to the instruction after a call of its own
+    /// method, and a recursive call returns there.</summary>
+    public static AsmFixture RetJumpToCallContinuation() {
+        byte[] expectedMemory = new byte[0x06];
+        expectedMemory[0x00] = 0x03; // runs of same_top
+        expectedMemory[0x02] = 0x01; // runs of leaf
+        expectedMemory[0x04] = 0x01; // returns of the call in recursive
+        AsmRunSettings settings = new() {
+            BinName = "ret_jump_to_call_continuation",
+            MaxCycles = 1000
+        };
+        return MemoryFixture(settings, expectedMemory);
+    }
+
+    /// <summary>Runs ret_jump_to_call_continuation_shared: a push and ret in shared code jumps to the instruction
+    /// after a call of another method.</summary>
+    public static AsmFixture RetJumpToCallContinuationShared() {
+        byte[] expectedMemory = new byte[0x04];
+        expectedMemory[0x00] = 0x03; // runs of caller_top
+        expectedMemory[0x02] = 0x01; // runs of leaf
+        AsmRunSettings settings = new() {
+            BinName = "ret_jump_to_call_continuation_shared",
+            MaxCycles = 1000
+        };
+        return MemoryFixture(settings, expectedMemory);
+    }
+
+    /// <summary>Runs partition_multi_entry_same_offset: two code blocks at the same offset in two segments jump to
+    /// each other, entered once at each.</summary>
+    public static AsmFixture PartitionMultiEntrySameOffset() {
+        byte[] expectedMemory = new byte[0x04];
+        expectedMemory[0x00] = 0x05; // runs of first
+        expectedMemory[0x02] = 0x06; // runs of second
+        AsmRunSettings settings = new() {
+            BinName = "partition_multi_entry_same_offset",
+            MaxCycles = 1000
+        };
+        return MemoryFixture(settings, expectedMemory);
+    }
+
     /// <summary>Runs stalestackframes: a push/ret jump at a stale frame's level links no call, both iterations and both markers complete.</summary>
     public static AsmFixture StaleStackFrames() {
         byte[] expectedMemory = new byte[0x12];

@@ -842,6 +842,9 @@ internal static class AsmScenarioCatalog {
                 .WithEngineAssertions(AsmScenarioEngineAssertions.PartitionSharedTail)),
             PartitionScenario("partition_multi_entry_dominated_shared", AsmScenarioEngineAssertions.PartitionMultiEntryDominatedShared),
             PartitionScenario("partition_multi_entry_irreducible_shared", AsmScenarioEngineAssertions.PartitionMultiEntryIrreducibleShared),
+            // Two entries of one method at the same offset in two segments: the load offset of the second entry
+            // equals the offset of the primary one, which is entered with load offset 0.
+            AsmScenario.FromFixture("partition_multi_entry_same_offset", AsmFixtureCatalog.PartitionMultiEntrySameOffset),
             // The shared region's two exits are each reached from both entries and do not reach each other, so
             // the blocks no single entry dominates form two unconnected regions. Partitioning must keep both.
             PartitionScenario("partition_multi_entry_disconnected_shared", AsmScenarioEngineAssertions.PartitionMultiEntryDisconnectedShared),

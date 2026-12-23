@@ -20,8 +20,8 @@ public enum ControlTransferKind {
     /// method goes on there.</summary>
     CallReturnedElsewhere,
 
-    /// <summary>A return instruction that went to an address where no call of this method, or of a method that
-    /// jumps to it, expects its return: a <c>push</c> and <c>ret</c> used as a jump, a dropped return address,
+    /// <summary>A return instruction that went to an address where no call that runs this method, directly or
+    /// through jumps, expects its return: a <c>push</c> and <c>ret</c> used as a jump, a dropped return address,
     /// or a handler that resumes faulted code.</summary>
     ReturnElsewhere,
 

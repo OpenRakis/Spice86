@@ -953,6 +953,8 @@ partition_multi_entry_dominated_shared.spec	program	0	0	0	0	7	11	11	0	0	0	0	0	36
 partition_multi_entry_dominated_shared.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	14	0	-
 partition_multi_entry_irreducible_shared.spec	program	1	0	0	0	22	16	13	0	0	0	0	0	88	5	-
 partition_multi_entry_irreducible_shared.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	28	0	-
+partition_multi_entry_same_offset.spec	program	0	0	0	0	2	9	8	0	0	0	0	0	34	1	-
+partition_multi_entry_same_offset.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	14	0	-
 partition_mutual_recursion_unwind.spec	program	0	0	0	0	4	10	10	0	0	0	0	0	30	0	-
 partition_mutual_recursion_unwind.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	11	0	-
 partition_shared_return_landings.spec	program	0	0	0	0	15	15	13	0	0	0	0	0	46	2	-
