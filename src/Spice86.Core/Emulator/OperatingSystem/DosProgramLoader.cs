@@ -43,11 +43,7 @@ internal class DosProgramLoader : DosFileLoader {
 
         string? absoluteDosPath = TryGetDosPathOnCDrive(file, cDrive);
         if (absoluteDosPath is null) {
-            if (_loggerService.IsEnabled(LogLevel.Error)) {
-                _loggerService.LogError("Cannot start {HostFile}: it is outside of the C: drive folder {CDrive}",
-                    file, cDrive);
-            }
-            _state.IsRunning = false;
+            FailStart(file, $"it is outside of the C: drive folder {cDrive}");
             return File.ReadAllBytes(file);
         }
 
@@ -57,19 +53,15 @@ internal class DosProgramLoader : DosFileLoader {
         DosExecParameterBlock paramBlock = new(new ByteArrayReaderWriter(new byte[DosExecParameterBlock.Size]), 0);
         if (_processManager.BatchExecutionEngine.TryStart(out LaunchRequest launchRequest)) {
             if (!_processManager.BatchExecutionEngine.ApplyRedirectionForLaunch(launchRequest)) {
-                _state.IsRunning = false;
+                FailStart(file, $"a redirection of {DescribeLaunch(launchRequest)} could not be applied");
                 return File.ReadAllBytes(file);
             }
 
             DosExecResult result = LoadLaunchRequest(launchRequest, paramBlock);
 
             if (!result.Success) {
-                if (_loggerService.IsEnabled(LogLevel.Error)) {
-                    _loggerService.LogError("Could not start {DosPath} (host file {HostFile}, C: drive {CDrive}): {ErrorCode}",
-                        absoluteDosPath, file, cDrive, result.ErrorCode);
-                }
                 _processManager.BatchExecutionEngine.RestoreStandardHandlesAfterLaunch();
-                _state.IsRunning = false;
+                FailStart(file, $"loading {DescribeLaunch(launchRequest)} failed with DOS error {result.ErrorCode} (C: drive {cDrive})");
                 return File.ReadAllBytes(file);
             }
 
@@ -77,11 +69,35 @@ internal class DosProgramLoader : DosFileLoader {
             if (!string.IsNullOrWhiteSpace(launchedHostPath) && File.Exists(launchedHostPath)) {
                 return File.ReadAllBytes(launchedHostPath);
             }
-        } else {
+        } else if (CanEndWhileLoading) {
             _state.IsRunning = false;
+        } else {
+            FailStart(file, $"its command line could not be run: {absoluteDosPath} {commandTail}");
         }
 
         return File.ReadAllBytes(file);
+    }
+
+    /// <summary>
+    /// True when the program can finish while it loads, because the DOS batch engine runs internal commands itself.
+    /// </summary>
+    protected virtual bool CanEndWhileLoading => false;
+
+    private static string DescribeLaunch(LaunchRequest launchRequest) {
+        // A batch file starts another program than the one the user selected.
+        return launchRequest switch {
+            ProgramLaunchRequest program => $"{program.ProgramName} {program.CommandTail}".TrimEnd(),
+            BootLaunchRequest boot => $"the boot sector of drive {boot.DriveLetter}",
+            _ => "an internal program"
+        };
+    }
+
+    private void FailStart(string file, string reason) {
+        StartError = $"Cannot start {file}: {reason}";
+        if (_loggerService.IsEnabled(LogLevel.Error)) {
+            _loggerService.LogError("{StartError}", StartError);
+        }
+        _state.IsRunning = false;
     }
 
     /// <summary>

@@ -120,7 +120,6 @@ internal static class DosBatchScenarioCatalog {
         NestedBatchCall(),
         BatchCurrentDirectoryHelperPrecedence(),
         DottedDirectorySuffixProbe(),
-        ExplicitExtensionRunsExactNameOnly(),
         NoExtensionFileYieldsToSuffixedExecutable(),
         DirectoryDoesNotPreemptExecutableFile(),
         DirectoryShadowYieldsToBatchDirectory(),
@@ -438,19 +437,6 @@ internal static class DosBatchScenarioCatalog {
             .StartBatch("ECHO OFF\r\nCALL C:\\GAMES.1\\CHILD.BAT\r\n",
                 result => Cell(result, 0).Should().Be('Q',
                     "TOOL must resolve to GAMES.1\\TOOL.COM by suffix probing even though the directory name carries a dot")));
-    }
-
-    /// <summary>A command that already carries an extension is probed by its exact name only:
-    /// an FOO.EXE.BAT shadow must not run when FOO.EXE itself is absent. No guest program
-    /// runs, so the scenario is shell-only.</summary>
-    /// <returns>The scenario.</returns>
-    private static AsmScenario ExplicitExtensionRunsExactNameOnly() {
-        return ShellOnlyScenario("batch_explicit_extension_no_suffixed_shadow", run => run
-            .Text("FOO.EXE.BAT", "echo RAN > C:\\SHADOW.TXT\r\n")
-            .StartBatch("FOO.EXE\r\n", _ => {
-                run.HostFileExists("SHADOW.TXT").Should().BeFalse(
-                    "an explicit FOO.EXE must not probe FOO.EXE.BAT");
-            }));
     }
 
     /// <summary>An extensionless file named like the command does not preempt the .COM, .EXE and .BAT

@@ -42,6 +42,11 @@ public abstract class ExecutableFileLoader {
     public abstract bool DosInitializationNeeded { get; }
 
     /// <summary>
+    /// Names the program and says why it could not be started, or <c>null</c> when the last load succeeded.
+    /// </summary>
+    public string? StartError { get; protected set; }
+
+    /// <summary>
     /// Loads an executable file and returns its bytes.
     /// </summary>
     /// <param name="file">The path of the file to load.</param>

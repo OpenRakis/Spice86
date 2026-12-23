@@ -47,7 +47,8 @@ internal sealed class ProgramBootstrapper {
     /// <summary>
     /// Selects the loader for the configured executable, loads it into memory, and validates its checksum.
     /// </summary>
-    public void LoadInitialProgram() {
+    /// <returns>Why the program could not be started, or <c>null</c> when it was loaded.</returns>
+    public string? LoadInitialProgram() {
         string? executableFileName = _options.Exe;
         ArgumentException.ThrowIfNullOrEmpty(executableFileName);
 
@@ -75,6 +76,7 @@ internal sealed class ProgramBootstrapper {
             throw new UnrecoverableException($"Failed to read file {executableFileName}", e);
         }
         _loadedImageRegistry.ProgramEntryPoint = _state.IpSegmentedAddress;
+        return loader.StartError;
     }
 
     private ExecutableFileLoader CreateLoader(bool isDosProgram, string upperCaseExtension) {

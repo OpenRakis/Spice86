@@ -5,8 +5,6 @@ using Avalonia.Controls.ApplicationLifetimes;
 
 using Spice86.Core.Emulator.VM;
 
-using System.Runtime.InteropServices;
-
 public interface IExceptionHandler {
     void Handle(Exception e);
 }
@@ -19,12 +17,14 @@ public interface IExceptionHandler {
 ///     Otherwise, it terminates the application with an exit code.
 /// </remarks>
 public class HeadlessModeExceptionHandler(IUIDispatcher uiDispatcher) : IExceptionHandler {
+    // Unix keeps only the low 8 bits of an exit code, and those of an exception's HRESULT can be 0.
+    private const int FailureExitCode = 1;
+
     public void Handle(Exception e) {
-        int resultCode = Marshal.GetHRForException(e);
         if (Application.Current?.ApplicationLifetime is IControlledApplicationLifetime lifetime) {
-            uiDispatcher.Post(() => lifetime.Shutdown(resultCode));
+            uiDispatcher.Post(() => lifetime.Shutdown(FailureExitCode));
         } else {
-            Environment.Exit(resultCode);
+            Environment.Exit(FailureExitCode);
         }
     }
 }
