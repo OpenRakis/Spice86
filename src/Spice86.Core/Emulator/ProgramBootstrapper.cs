@@ -60,7 +60,7 @@ internal sealed class ProgramBootstrapper {
                 executableFileName, isDosProgram);
         }
 
-        ExecutableFileLoader loader = CreateLoader(isDosProgram, upperCaseExtension);
+        ExecutableFileLoader loader = CreateLoader(isDosProgram);
 
         try {
             if (_options.DosRuntimeState.InstallDosServices is null) {
@@ -79,13 +79,9 @@ internal sealed class ProgramBootstrapper {
         return loader.StartError;
     }
 
-    private ExecutableFileLoader CreateLoader(bool isDosProgram, string upperCaseExtension) {
+    private ExecutableFileLoader CreateLoader(bool isDosProgram) {
         if (!isDosProgram) {
             return new BiosLoader(_memory, _state, _loadedImageRegistry, _loggerService);
-        }
-
-        if (upperCaseExtension == ".BAT") {
-            return new DosBatchProgramLoader(_options, _memory, _state, _int21Handler, _loggerService);
         }
 
         return new DosProgramLoader(_options, _memory, _state, _int21Handler, _loggerService);

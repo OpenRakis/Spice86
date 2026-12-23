@@ -43,6 +43,8 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
     private const byte CtrlBreakVectorNumber = 0x23;
     private const byte CriticalErrorVectorNumber = 0x24;
     private const byte RetfOpcode = 0xCB;
+    // A batch file that loops around a missing program would never give control back.
+    private const int MaxConsecutiveBatchLoadFailures = 1000;
     private readonly DosMemoryManager _memoryManager;
     private readonly DosTables _dosTables;
     private readonly DosFileManager _fileManager;
@@ -829,23 +831,74 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
     }
 
     private bool ResumeBatchExecutionFromRoot() {
-        while (_batchExecutionEngine.TryContinue(LastChildReturnCode, out LaunchRequest launchRequest)) {
-            if (!_batchExecutionEngine.ApplyRedirectionForLaunch(launchRequest)) {
-                LastChildReturnCode = (ushort)(((ushort)DosTerminationType.CriticalError << 8) | (byte)DosErrorCode.PathNotFound);
-                continue;
-            }
+        bool hasLaunchRequest = _batchExecutionEngine.TryContinue(LastChildReturnCode, out LaunchRequest launchRequest);
+        return TryLoadNextBatchProgram(hasLaunchRequest, ref launchRequest, out _);
+    }
 
-            DosExecResult result = LoadBatchLaunchRequest(launchRequest);
+    /// <summary>
+    /// Loads the first program of the generated AUTOEXEC.BAT that DOS can load.
+    /// </summary>
+    /// <param name="launchRequest">The launch request of the loaded program.</param>
+    /// <param name="firstFailure">Why the first program that failed to load did so, or <c>null</c> when none failed.</param>
+    /// <returns><c>false</c> when no program was loaded.</returns>
+    internal bool TryLoadStartupProgram(out LaunchRequest launchRequest, out string? firstFailure) {
+        bool hasLaunchRequest = _batchExecutionEngine.TryStart(out launchRequest);
+        return TryLoadNextBatchProgram(hasLaunchRequest, ref launchRequest, out firstFailure);
+    }
 
-            if (result.Success) {
+    /// <summary>
+    /// Goes on with the next batch line when a program cannot be loaded, as COMMAND.COM does.
+    /// </summary>
+    private bool TryLoadNextBatchProgram(bool hasLaunchRequest, ref LaunchRequest launchRequest, out string? firstFailure) {
+        firstFailure = null;
+        int failureCount = 0;
+        while (hasLaunchRequest) {
+            string? failure = LoadBatchProgramFromRoot(launchRequest);
+            if (failure is null) {
                 return true;
             }
 
-            _batchExecutionEngine.RestoreStandardHandlesAfterLaunch();
-            LastChildReturnCode = (ushort)(((ushort)DosTerminationType.CriticalError << 8) | (byte)result.ErrorCode);
+            if (_loggerService.IsEnabled(LogLevel.Warning)) {
+                _loggerService.LogWarning("BATCH: {Failure}", failure);
+            }
+            firstFailure ??= failure;
+            failureCount++;
+            if (failureCount == MaxConsecutiveBatchLoadFailures) {
+                return false;
+            }
+            hasLaunchRequest = _batchExecutionEngine.TryContinue(LastChildReturnCode, out launchRequest);
         }
 
         return false;
+    }
+
+    /// <returns>Why the program could not be loaded, or <c>null</c> when it was loaded.</returns>
+    private string? LoadBatchProgramFromRoot(LaunchRequest launchRequest) {
+        if (!_batchExecutionEngine.ApplyRedirectionForLaunch(launchRequest)) {
+            SetBatchLoadErrorCode(DosErrorCode.PathNotFound);
+            return $"a redirection of {DescribeLaunch(launchRequest)} could not be applied";
+        }
+
+        DosExecResult result = LoadBatchLaunchRequest(launchRequest);
+        if (result.Success) {
+            return null;
+        }
+
+        _batchExecutionEngine.RestoreStandardHandlesAfterLaunch();
+        SetBatchLoadErrorCode(result.ErrorCode);
+        return $"loading {DescribeLaunch(launchRequest)} failed with DOS error {result.ErrorCode}";
+    }
+
+    private void SetBatchLoadErrorCode(DosErrorCode errorCode) {
+        LastChildReturnCode = (ushort)(((ushort)DosTerminationType.CriticalError << 8) | (byte)errorCode);
+    }
+
+    private static string DescribeLaunch(LaunchRequest launchRequest) {
+        return launchRequest switch {
+            ProgramLaunchRequest program => $"{program.ProgramName} {program.CommandTail}".TrimEnd(),
+            BootLaunchRequest boot => $"the boot sector of drive {boot.DriveLetter}",
+            _ => "an internal program"
+        };
     }
 
     /// <summary>

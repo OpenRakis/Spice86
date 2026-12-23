@@ -157,7 +157,7 @@ Spice86 -e program.exe --CpuHeavyLog \
   --version                          Display version information.
 ```
 
-In headless mode, the exit code is not 0 when the program cannot be started or when the emulation fails.
+In headless mode, the exit code is not 0 when the program cannot be started or when the emulation fails. A batch file continues after a program that cannot be loaded, and counts as not started only when none of its programs can be loaded.
 
 ### Sound Blaster and OPL/Adlib Gold Options
 
