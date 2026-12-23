@@ -27,6 +27,7 @@ public class UnreliableRegistersTest {
     [InlineData("idiom_typed_signature.spec")]
     [InlineData("idiom_relaxation_abandoned_stack_slots.spec.stk")]
     [InlineData("int_service_calls.ivt.spec")]
+    [InlineData("call_returns_into_other_function.spec")]
     [InlineData("callstackunwind.spec")]
     [InlineData("cc_recursive_summary.spec")]
     [InlineData("cc_saved_registers_xchg_escape.spec")]
