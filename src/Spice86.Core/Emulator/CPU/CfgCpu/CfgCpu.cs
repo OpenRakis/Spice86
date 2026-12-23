@@ -183,7 +183,7 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
             }
             if (!node.IsLive) {
                 instructionChanged = true;
-                node = LinkChangedInstruction();
+                node = LinkChangedInstruction(node);
                 _executionContextManager.ExecutingNode = node;
             }
         }
@@ -216,11 +216,15 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
     }
 
     /// <summary>
-    /// Returns the instruction now in memory at CS:IP after a breakpoint changed the one about to run. It runs in
-    /// the same step, so its breakpoints do not fire again.
+    /// Returns the instruction now in memory at CS:IP after a breakpoint changed <paramref name="staleNode"/>, which
+    /// was about to run. It runs in the same step, so its breakpoints do not fire again.
     /// </summary>
-    private CfgInstruction LinkChangedInstruction() {
-        CurrentExecutionContext.NodeToExecuteNextAccordingToGraph = null;
+    private CfgInstruction LinkChangedInstruction(ICfgNode staleNode) {
+        // The previous instruction already leads to staleNode and may not accept another successor, so the graph has to
+        // replace staleNode or put a selector in front of it. After a selector, or with no previous instruction,
+        // there is no such edge to change.
+        CurrentExecutionContext.NodeToExecuteNextAccordingToGraph =
+            CurrentExecutionContext.LastExecuted is CfgInstruction ? staleNode : null;
         // Records the edge. The result can be a selector node, which has no choice left to make.
         ToExecute();
         return CfgNodeFeeder.GetInstructionFromMemoryAtIp();
