@@ -70,10 +70,10 @@ public enum DumpPhase {
 }
 
 /// <summary>
-/// Reports dump progress to the console log and to UI subscribers. Every emitted text is logged once at
-/// Information level and raised through <see cref="MessageLogged"/> with the same text, so the console
-/// log and the progress window always show identical lines. It is safe to call from several
-/// threads.
+/// Reports dump progress to the console log and to UI subscribers. Every emitted text is logged once, at
+/// Warning level through <see cref="Warning"/> and at Information level otherwise, and raised through
+/// <see cref="MessageLogged"/> with the same text, so the console log and the progress window always show
+/// identical lines. It is safe to call from several threads.
 /// </summary>
 public sealed class DumpProgressReporter {
     private static readonly IReadOnlyDictionary<DumpPhase, string> PhaseLabels =
@@ -234,6 +234,14 @@ public sealed class DumpProgressReporter {
         }
     }
 
+    /// <summary>Logs <paramref name="message"/> at Warning level and raises it through
+    /// <see cref="MessageLogged"/>.</summary>
+    public void Warning(string message) {
+        lock (_lock) {
+            Emit(message, LogLevel.Warning);
+        }
+    }
+
     /// <summary>Ends the current phase and logs its elapsed time.</summary>
     public void EndPhase() {
         lock (_lock) {
@@ -255,9 +263,9 @@ public sealed class DumpProgressReporter {
     private static string StepLabelFor(DumpPhase phase) =>
         StepLabels.TryGetValue(phase, out string? label) ? label : $"{LabelFor(phase)}:";
 
-    private void Emit(string message) {
-        if (Logger.IsEnabled(LogLevel.Information)) {
-            Logger.LogInformation("{Message}", message);
+    private void Emit(string message, LogLevel level = LogLevel.Information) {
+        if (Logger.IsEnabled(level)) {
+            Logger.Log(level, "{Message}", message);
         }
         MessageLogged?.Invoke(message);
     }

@@ -9,6 +9,10 @@ using Spice86.Shared.Emulator.Memory;
 using System.Text;
 
 internal sealed class GeneratedCSharpProgram {
+    /// <summary>Why a program without files is empty.</summary>
+    public const string NoPartitionsReason = "No CFG partitions were observed. The CFG is empty because no "
+        + "instruction ran and no recorded CFG was reloaded.";
+
     /// <summary>
     /// The generated files in concatenation order: the supplier file, the main overrides file (fields
     /// and constructor), one or more files per code segment holding the methods, then one globals class
@@ -31,7 +35,7 @@ internal sealed class GeneratedCSharpProgram {
     public string SourceText {
         get {
             if (Files.Count == 0) {
-                return "// No CFG partitions were observed.\n";
+                return $"// {NoPartitionsReason}\n";
             }
             StringBuilder builder = new();
             for (int i = 0; i < Files.Count; i++) {

@@ -175,6 +175,10 @@ public class EmulationStateDataWriter : EmulationStateDataIoHandler {
         WritePhase(DumpPhase.CodeSource, CfgGeneratedCSharpDirectory, () => _cfgCSharpDumper.Write(generated, CfgGeneratedCSharpDirectory));
         WritePhase(DumpPhase.CodeProject, GeneratedProjectDirectory, () => _cfgCSharpDumper.WriteProject(
             cfgCpuSnapshot.PartitionedProgram, generated, GeneratedProjectDirectory, ComputeExpectedChecksum()));
+        if (generated.Files.Count == 0) {
+            _progress.Warning($"No C# code was generated. {GeneratedCSharpProgram.NoPartitionsReason} "
+                + $"{Path.GetFileName(GeneratedProjectDirectory)} has no runnable project.");
+        }
         return generated.DataSymbolLabels
             .Select(label => (label.Name, label.Address))
             .ToList();

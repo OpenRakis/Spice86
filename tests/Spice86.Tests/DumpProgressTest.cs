@@ -2,6 +2,7 @@ namespace Spice86.Tests;
 
 using FluentAssertions;
 
+using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Model;
 using Spice86.Core.Emulator.StateSerialization;
 using Spice86.Tests.Utility;
 
@@ -82,6 +83,45 @@ public class DumpProgressTest {
         Directory.EnumerateDirectories(dumpDirectory.Path, "spice86dumpCfgGeneratedOverrides",
             SearchOption.AllDirectories).Should().NotBeEmpty(
             "the generated C# dump proves every dump step can run after device shutdown");
+    }
+
+    [Fact]
+    public void DumpBeforeAnyInstructionReportsThatNoCodeIsGenerated() {
+        // Arrange: a dump of a full run, then a machine that shares its folder and runs nothing.
+        using TempFile dumpDirectory = new(nameof(DumpBeforeAnyInstructionReportsThatNoCodeIsGenerated));
+        using Spice86Creator firstCreator = new("add", recordedDataDirectory: dumpDirectory.Path);
+        using Spice86DependencyInjection firstRun = firstCreator.Create();
+        firstRun.ProgramExecutor.Run();
+        string dumpFolder = firstRun.EmulatorStateSerializer.EmulatorStateSerializationFolder.Folder;
+        string projectFolder = Path.Join(dumpFolder, "GeneratedProject");
+        string userFile = Path.Join(projectFolder, "Notes.cs");
+        File.WriteAllText(userFile, "// user notes\n");
+        using Spice86Creator secondCreator = new("add", recordedDataDirectory: dumpDirectory.Path);
+        using Spice86DependencyInjection secondRun = secondCreator.Create();
+        List<string> messages = new();
+        List<DumpPhase> phases = new();
+        secondRun.DumpProgressReporter.MessageLogged += messages.Add;
+        secondRun.DumpProgressReporter.PhaseBegan += phases.Add;
+
+        // Act
+        secondRun.EmulatorStateSerializer.EmulationStateDataWriter.Write();
+
+        // Assert
+        messages.Should().ContainSingle(message => message.StartsWith("No C# code was generated")
+            && message.Contains("no instruction ran"));
+        phases.Should().EndWith([DumpPhase.Symbols, DumpPhase.Breakpoints], "the rest of the dump still runs");
+        string sourceFolder = Path.Join(dumpFolder, "spice86dumpCfgGeneratedOverrides");
+        Directory.EnumerateFiles(sourceFolder).Select(Path.GetFileName).Should().BeEquivalentTo(
+            ["CfgGeneratedOverrides.cs", GeneratedCodeManifest.FileName]);
+        File.ReadAllText(Path.Join(sourceFolder, "CfgGeneratedOverrides.cs"))
+            .Should().StartWith("// No CFG partitions were observed.");
+        GeneratedCodeManifest manifest = GeneratedCodeManifest.FromJson(
+            File.ReadAllText(Path.Join(sourceFolder, GeneratedCodeManifest.FileName)));
+        manifest.Methods.Should().BeEmpty("the manifest of the first dump describes files that are gone");
+        manifest.AddressMap.Should().BeEmpty();
+        Directory.EnumerateFiles(projectFolder).Select(Path.GetFileName).Should().BeEquivalentTo(
+            ["Notes.cs", "Directory.Build.props"],
+            "a project left by the first dump would run code this dump did not generate");
     }
 
     [Fact]
