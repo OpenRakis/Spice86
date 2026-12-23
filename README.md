@@ -218,7 +218,7 @@ Searching for a sequence of bytes in memory (start address 0, length F0000, asci
 
 GDB does not support x86 real mode segmented addressing, so pointers need to refer to the actual physical address in memory. VRAM at address A000:0000 would be 0xA0000 in GDB.
 
-Similarly, The $pc variable in GDB will be exposed by Spice86 as the physical address pointed by CS:IP.
+Similarly, The $pc variable in GDB will be exposed by Spice86 as the physical address pointed by CS:IP. Setting $pc also takes a physical address: IP changes, and CS changes too when the address is outside the current code segment.
 
 ### Custom GDB commands (where the magic happens)
 

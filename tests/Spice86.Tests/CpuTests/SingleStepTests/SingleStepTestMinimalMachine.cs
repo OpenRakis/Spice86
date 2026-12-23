@@ -38,6 +38,7 @@ public class SingleStepTestMinimalMachine : IDisposable {
         Memory memory = new(memoryBreakpoints, new Ram(A20Gate.EndOfHighMemoryArea + 1u), new A20Gate(), mmu, false);
         Memory = memory;
         EmulatorBreakpointsManager emulatorBreakpointsManager = new(pauseHandler, state, memory, memoryBreakpoints, ioBreakpoints);
+        EmulatorBreakpointsManager = emulatorBreakpointsManager;
         for (uint address = 0; address < memory.Length; address++) {
             // monitor what is written in ram so that we can restore it to 0 after
             AddressBreakPoint breakPoint = new AddressBreakPoint(BreakPointType.MEMORY_WRITE, address,
@@ -73,6 +74,7 @@ public class SingleStepTestMinimalMachine : IDisposable {
     public CfgCpu Cpu { get; }
     public State State { get; }
     public Memory Memory { get; }
+    public EmulatorBreakpointsManager EmulatorBreakpointsManager { get; }
 
     /// <summary>
     /// 386EX various on-board peripherals seemed to reply non FFFF values on some ports. we need to support that.

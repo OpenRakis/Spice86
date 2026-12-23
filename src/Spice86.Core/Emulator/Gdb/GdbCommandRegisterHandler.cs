@@ -74,9 +74,10 @@ public class GdbCommandRegisterHandler {
     public string WriteAllRegisters(string commandContent) {
         try {
             byte[] data = ConvertUtils.HexToByteArray(commandContent);
-            for (int i = 0; i < data.Length; i += 4) {
-                long value = ConvertUtils.BytesToInt32(data, i);
-                SetRegisterValue(i / 4, (ushort)value);
+            // From the last register to the first: the program counter is relative to CS, which has a higher index.
+            for (int i = data.Length - 4; i >= 0; i -= 4) {
+                uint value = ConvertUtils.Swap32(ConvertUtils.BytesToInt32(data, i));
+                SetRegisterValue(i / 4, value);
             }
 
             return _gdbIo.GenerateResponse("OK");
@@ -97,7 +98,7 @@ public class GdbCommandRegisterHandler {
         string[] split = commandContent.Split("=");
         int registerIndex = (int)ConvertUtils.ParseHex32(split[0]);
         uint registerValue = ConvertUtils.Swap32(ConvertUtils.ParseHex32(split[1]));
-        SetRegisterValue(registerIndex, (ushort)registerValue);
+        SetRegisterValue(registerIndex, registerValue);
         return _gdbIo.GenerateResponse("OK");
     }
 
@@ -136,15 +137,27 @@ public class GdbCommandRegisterHandler {
         return registerIndex;
     }
 
-    private void SetRegisterValue(int regIndex, ushort value) {
+    private void SetRegisterValue(int regIndex, uint value) {
         if (regIndex < 8) {
-            _state.GeneralRegisters.UInt16[regIndex] = value;
+            _state.GeneralRegisters.UInt16[regIndex] = (ushort)value;
         } else if (regIndex == 8) {
-            _state.IP = value;
+            SetInstructionPointer(value);
         } else if (regIndex == 9) {
-            _state.Flags.FlagRegister = value;
+            _state.Flags.FlagRegister = (ushort)value;
         } else if (regIndex < 16) {
-            _state.SegmentRegisters.UInt16[GetSegmentRegisterIndex(regIndex)] = value;
+            _state.SegmentRegisters.UInt16[GetSegmentRegisterIndex(regIndex)] = (ushort)value;
         }
+    }
+
+    /// <summary>
+    /// GDB sees CS:IP as one physical address. CS changes only when the address is outside its segment.
+    /// </summary>
+    private void SetInstructionPointer(uint physicalAddress) {
+        uint segmentStart = MemoryUtils.ToPhysicalAddress(_state.CS, 0);
+        if (physicalAddress < segmentStart || physicalAddress - segmentStart > ushort.MaxValue) {
+            _state.CS = (ushort)Math.Min(physicalAddress >> 4, ushort.MaxValue);
+            segmentStart = MemoryUtils.ToPhysicalAddress(_state.CS, 0);
+        }
+        _state.IP = (ushort)(physicalAddress - segmentStart);
     }
 }
