@@ -666,6 +666,9 @@ internal static class AsmScenarioCatalog {
             // NearCallReturnedElsewhere reports a redirected return.
             AsmScenario.FromFixture("multimisalignedcall", AsmFixtureCatalog.MultiMisalignedCall),
             AsmScenario.FromFixture("redirectedreturn", AsmFixtureCatalog.RedirectedReturn),
+            // call_returns_into_other_function lands past the operand byte too, but the landing is the entry
+            // of another method: the calling method goes there when the call has returned.
+            AsmScenario.FromFixture("call_returns_into_other_function", AsmFixtureCatalog.CallReturnsIntoOtherFunction),
             AsmScenario.FromFixture("stalestackframes", AsmFixtureCatalog.StaleStackFrames),
             // stack_esp_high_bits proves the stack helpers write only the low 16 bits of ESP:
             // the mov esp write of the high half must survive push/pop and 16-bit and 32-bit

@@ -27,6 +27,9 @@ public class ControlTransferManifestTest {
     // The code after the call is shared by two functions.
     [InlineData("partition_shared_return_landings.spec", "unknown_F000_0029_F0029",
         ControlTransferKind.CallContinuation, 0x0029, "unknown_F000_002C_F002C", 0x002C, false)]
+    // The callee skips the byte after the call, and what follows is another function.
+    [InlineData("call_returns_into_other_function.spec", "unknown_F000_001D_F001D",
+        ControlTransferKind.CallReturnedElsewhere, 0x001D, "unknown_F000_0021_F0021", 0x0021, true)]
     // A push and ret used as a jump to another function.
     [InlineData("stalestackframes.spec", "unknown_F000_0035_F0035",
         ControlTransferKind.ReturnElsewhere, 0x0037, "unknown_F000_0038_F0038", 0x0038, true)]
