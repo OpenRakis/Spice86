@@ -51,7 +51,7 @@ internal sealed class GeneratorInputsCollector {
         ProgramImages.Create(_programEntryPointSegment, _loadedImageRegistry.Images),
         _changedMemoryMap.Snapshot(),
         _memory.ReadRam(),
-        _ioPortDispatcher.RegisteredHandlers.ToDictionary(
+        _ioPortDispatcher.GetIOPortHandlers().ToDictionary(
             pair => (ushort)pair.Key, pair => pair.Value.GetType()),
         _loadedImageRegistry.ProgramEntryPoint);
 }
