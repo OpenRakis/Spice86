@@ -138,6 +138,20 @@ public class BreakPointHolder {
         return triggered;
     }
 
+    internal void TriggerCodeTrackingBreakPoints(long address) {
+        if (_addressBreakPoints.Count == 0 || !_addressFilter.Contains(address)
+            || !_addressBreakPoints.TryGetValue(address, out List<BreakPoint>? breakPointList)) {
+            return;
+        }
+        // Backwards, because a triggered breakpoint removes itself.
+        for (int i = breakPointList.Count - 1; i >= 0; i--) {
+            BreakPoint breakPoint = breakPointList[i];
+            if (breakPoint.TracksCode && breakPoint.Matches(address)) {
+                breakPoint.Trigger(address);
+            }
+        }
+    }
+
     private bool TriggerBreakPointsFromList(List<BreakPoint> breakPointList, long address) {
         bool triggered = false;
         for (int i = breakPointList.Count - 1; i >= 0; i--) {

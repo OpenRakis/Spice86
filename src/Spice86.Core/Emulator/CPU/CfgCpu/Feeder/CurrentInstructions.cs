@@ -86,16 +86,16 @@ public class CurrentInstructions : InstructionReplacer, IClearable {
 
                 uint byteAddress = (uint)(field.PhysicalAddress + i);
                 AddressBreakPoint breakPoint = new AddressBreakPoint(BreakPointType.MEMORY_WRITE, byteAddress,
-                    (b, _) => { OnBreakPointReached((AddressBreakPoint)b, instruction); }, false);
+                    (_, address) => OnBreakPointReached((uint)address, instruction), false) { TracksCode = true };
                 breakpoints.Add(breakPoint);
                 _emulatorBreakpointsManager.ToggleBreakPoint(breakPoint, true);
             }
         }
     }
 
-    private void OnBreakPointReached(AddressBreakPoint addressBreakPoint, CfgInstruction instruction) {
+    private void OnBreakPointReached(uint address, CfgInstruction instruction) {
         // Check that value is effectively being modified
-        byte current = _memory.UInt8[addressBreakPoint.Address];
+        byte current = _memory.SneakilyRead(address);
         byte newValue = _memory.CurrentlyWritingByte;
         if (current == newValue) {
             return;
