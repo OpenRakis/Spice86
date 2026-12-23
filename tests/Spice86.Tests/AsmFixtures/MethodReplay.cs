@@ -1,6 +1,7 @@
 namespace Spice86.Tests.AsmFixtures;
 
 using Spice86.Core.Emulator.CPU;
+using Spice86.Core.Emulator.CPU.CfgCpu.Linker;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 using Spice86.Core.Emulator.CPU.InterruptDelivery;
 using Spice86.Core.Emulator.Function;
@@ -9,26 +10,25 @@ using Spice86.Core.Emulator.VM.Breakpoint;
 using Spice86.Shared.Emulator.Memory;
 using Spice86.Shared.Emulator.VM.Breakpoint;
 
-/// <summary>One call the interpreter made: the machine at the entry of the called method and the registers
-/// once its last return ran.</summary>
+/// <summary>The machine at the entry of a method the interpreter called.</summary>
 /// <param name="Entry">The registers and flags before the first instruction.</param>
 /// <param name="Memory">The memory before the first instruction.</param>
-/// <param name="LastInstruction">The address of the return that ended the call.</param>
-/// <param name="Return">The registers and flags after it.</param>
-internal sealed record RecordedCall(InstructionSnapshot Entry, byte[] Memory, SegmentedAddress LastInstruction,
-    InstructionSnapshot Return);
+internal sealed record RecordedCall(InstructionSnapshot Entry, byte[] Memory);
 
 /// <summary>
-/// Records the first calls of each of a set of methods in an interpreted run, and repeats one with the
-/// generated method on another machine that starts with the same registers and memory. Calls that take a
-/// hardware interrupt are left out of both sides: the two machines do not take it at the same instruction.
+/// Records the first calls of each of a set of methods in an interpreted run, and repeats one from the same
+/// registers and memory, in the interpreter and with the generated method. The devices are not those of the
+/// recorded run, so a repeated call is compared with the other repeated one, on a machine set up the same way,
+/// and never with the recording. Hardware interrupts are held while a call repeats, and a recorded call that
+/// took one is left out.
 /// </summary>
 internal sealed class MethodReplay(IEnumerable<SegmentedAddress> entries) {
     private const int CallsPerEntry = 4;
     private const int MaxMethods = 100;
+    private const int MaxSteps = 1_000_000;
 
     private readonly Dictionary<SegmentedAddress, int> _callsByEntry = entries.ToDictionary(entry => entry, _ => 0);
-    private readonly List<(InstructionSnapshot Entry, byte[] Memory)> _active = [];
+    private readonly List<RecordedCall> _active = [];
     private readonly List<RecordedCall> _calls = [];
     private CfgInstruction? _previous;
 
@@ -48,50 +48,75 @@ internal sealed class MethodReplay(IEnumerable<SegmentedAddress> entries) {
         }
         InstructionSnapshot state = InstructionSnapshot.Capture(machine.CpuState, instruction.Address);
         // SP is above its value at the entry once the return address is popped.
-        foreach ((InstructionSnapshot entry, byte[] memory) in _active
-                .Where(call => (short)(StackPointerOf(state) - StackPointerOf(call.Entry)) > 0).ToList()) {
-            _active.RemoveAll(call => ReferenceEquals(call.Entry, entry));
-            if (_previous is { IsReturn: true } last) {
-                _calls.Add(new RecordedCall(entry, memory, last.Address, state));
-            }
+        List<RecordedCall> ended = [.. _active.Where(call => IsAbove(state["ESP"], call))];
+        _active.RemoveAll(ended.Contains);
+        if (_previous is { IsReturn: true }) {
+            _calls.AddRange(ended);
         }
         if (_previous is { IsCall: true }
             && _callsByEntry.TryGetValue(instruction.Address, out int calls) && calls < CallsPerEntry) {
             _callsByEntry[instruction.Address] = calls + 1;
-            _active.Add((state, machine.Memory.ReadRam()));
+            _active.Add(new RecordedCall(state, machine.Memory.ReadRam()));
         }
         _previous = instruction;
     }
 
-    /// <summary>Runs the generated method of <paramref name="call"/> on <paramref name="machine"/>. When it
-    /// returns to another method instead of its caller, as a <c>push</c> and <c>ret</c> does, runs that one
-    /// too, until the call has returned where the interpreter's did.</summary>
-    /// <returns>The registers after the return and the entries of the methods run, or <c>null</c> when the
-    /// machine took a hardware interrupt.</returns>
-    public static (InstructionSnapshot After, IReadOnlyList<SegmentedAddress> Entries)? Run(RecordedCall call,
-        Machine machine, IDictionary<SegmentedAddress, FunctionInformation> functions) {
-        bool interrupted = false;
-        Action<HardwareInterruptDelivery> onDelivered = _ => interrupted = true;
-        State state = machine.CpuState;
-        machine.Memory.WriteRam(call.Memory);
-        call.Entry.Restore(state);
-        List<SegmentedAddress> entries = [];
-        machine.CfgCpu.InterruptGate.InterruptDelivered += onDelivered;
-        try {
-            do {
-                SegmentedAddress entry = state.IpSegmentedAddress;
-                Func<int, Action> method = functions[entry].FunctionOverride
-                    ?? throw new InvalidOperationException($"No generated method at {entry}.");
-                entries.Add(entry);
-                Action returnAction = method(0);
-                returnAction();
-            } while (!interrupted && state.IpSegmentedAddress != call.Return.Address
-                && entries.Count < MaxMethods);
-        } finally {
-            machine.CfgCpu.InterruptGate.InterruptDelivered -= onDelivered;
+    /// <summary>Runs <paramref name="call"/> in the interpreter of <paramref name="machine"/>.</summary>
+    /// <returns>The registers after the return and the address of the return, or <c>null</c> when the call
+    /// does not return within <see cref="MaxSteps"/> or stops the machine.</returns>
+    public static (InstructionSnapshot After, SegmentedAddress LastInstruction)? Interpret(RecordedCall call,
+        Machine machine) {
+        using InterruptDeliveryHold hold = machine.CfgCpu.InterruptGate.HoldDelivery();
+        // A plain write tells the CPU to drop the instructions it parsed there. WriteRam does not.
+        byte[] ram = machine.Memory.ReadRam();
+        for (uint address = 0; address < ram.Length; address++) {
+            if (ram[address] != call.Memory[address]) {
+                machine.Memory.UInt8[address] = call.Memory[address];
+            }
         }
-        return interrupted ? null : (InstructionSnapshot.Capture(state, state.IpSegmentedAddress), entries);
+        State state = Restore(call, machine);
+        ExecutionContext context = machine.CfgCpu.ExecutionContextManager.CurrentExecutionContext;
+        context.LastExecuted = null;
+        context.NodeToExecuteNextAccordingToGraph = null;
+        for (int step = 0; step < MaxSteps && state is { IsRunning: true, IsHalted: false }; step++) {
+            machine.CfgCpu.ExecuteNext();
+            if (IsAbove(state.SP, call)
+                && machine.CfgCpu.ExecutionContextManager.CurrentExecutionContext.LastExecuted
+                    is CfgInstruction { IsReturn: true } last) {
+                return (InstructionSnapshot.Capture(state, state.IpSegmentedAddress), last.Address);
+            }
+        }
+        return null;
     }
 
-    private static ushort StackPointerOf(InstructionSnapshot snapshot) => (ushort)snapshot["ESP"];
+    /// <summary>Runs the generated method of <paramref name="call"/> on <paramref name="machine"/>. When it
+    /// returns to another method instead of its caller, as a <c>push</c> and <c>ret</c> does, runs that one
+    /// too, until the call has returned to <paramref name="returnAddress"/>.</summary>
+    /// <returns>The registers after the return and the entries of the methods run.</returns>
+    public static (InstructionSnapshot After, IReadOnlyList<SegmentedAddress> Entries) Run(RecordedCall call,
+        SegmentedAddress returnAddress, Machine machine,
+        IDictionary<SegmentedAddress, FunctionInformation> functions) {
+        using InterruptDeliveryHold hold = machine.CfgCpu.InterruptGate.HoldDelivery();
+        State state = Restore(call, machine);
+        List<SegmentedAddress> entries = [];
+        do {
+            SegmentedAddress entry = state.IpSegmentedAddress;
+            Func<int, Action> method = functions[entry].FunctionOverride
+                ?? throw new InvalidOperationException($"No generated method at {entry}.");
+            entries.Add(entry);
+            Action returnAction = method(0);
+            returnAction();
+        } while (state.IpSegmentedAddress != returnAddress && entries.Count < MaxMethods);
+        return (InstructionSnapshot.Capture(state, state.IpSegmentedAddress), entries);
+    }
+
+    private static State Restore(RecordedCall call, Machine machine) {
+        machine.Memory.WriteRam(call.Memory);
+        call.Entry.Restore(machine.CpuState);
+        machine.CpuState.IsHalted = false;
+        return machine.CpuState;
+    }
+
+    private static bool IsAbove(uint stackPointer, RecordedCall call) =>
+        (short)(stackPointer - call.Entry["ESP"]) > 0;
 }

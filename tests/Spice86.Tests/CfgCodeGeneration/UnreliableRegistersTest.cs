@@ -12,9 +12,9 @@ using Spice86.Tests.AsmFixtures;
 using Xunit;
 
 /// <summary>
-/// Runs generated methods one by one against the interpreter: each recorded call starts with the
-/// interpreter's registers and memory, and may end with other values only in the registers and flags the
-/// manifest lists as unreliable for the exit the call took.
+/// Runs generated methods one by one against the interpreter: both repeat a recorded call from the same
+/// registers and memory, on machines with the same devices, and may end with different values only in the
+/// registers and flags the manifest lists as unreliable for the exit the call took.
 /// </summary>
 public class UnreliableRegistersTest {
     /// <summary>The names the manifest gives the flags, by the names of the snapshots.</summary>
@@ -32,6 +32,20 @@ public class UnreliableRegistersTest {
     [InlineData("cc_saved_registers_xchg_escape.spec")]
     [InlineData("cc_stack_argument_interrupt_write.spec")]
     [InlineData("cc_tail_call_refinement.spec")]
+    [InlineData("cc_call_shapes.spec")]
+    [InlineData("cc_register_leaf.spec")]
+    [InlineData("cc_stack_frames.spec")]
+    [InlineData("cc_stack_offset_joins.spec")]
+    [InlineData("compiled_compiler_idioms.ivt.spec")]
+    [InlineData("partition_far_call_chain.spec")]
+    [InlineData("partition_far_dispatch.spec")]
+    [InlineData("partition_multi_entry_dominated_shared.spec")]
+    [InlineData("bios_disk_parameters_floppy.a20.ivt.spec")]
+    [InlineData("mouse_irq12.registered.ivt.spec.handlersD000")]
+    [InlineData("read_cd_image_file.a20.ivt.spec")]
+    [InlineData("read_floppy_image_file.a20.ivt.spec")]
+    [InlineData("stdin_buffered_read_ah0a.a20.ivt.spec")]
+    [InlineData("stdin_read_ah07.a20.ivt.spec")]
     [InlineData("data_jump_tables_segments.spec")]
     [InlineData("jump2.spec")]
     [InlineData("partition_shared_tail.spec")]
@@ -143,32 +157,56 @@ public class UnreliableRegistersTest {
             AsmFixtureRunner.RunEmulated(scope, JitMode.InterpretedOnly).Dispose();
         }
 
-        using CompiledGeneratedOverride compiled = new GeneratedOverrideCompiler().CompileSupplier(generated);
-        using AsmRunScope replayScope = scenario.DiscoveryScenario.Prepare(discovery.RunKey);
-        using AsmFixtureRun run = new(replayScope.Fixture.Settings.CreateOverrideCreator(compiled.Supplier),
-            replayScope);
+        List<(RecordedCall Call, InstructionSnapshot After, SegmentedAddress LastInstruction)> interpreted = [];
+        OnPreparedMachine(scenario, discovery.RunKey,
+            settings => settings.CreateEmulatedCreator(JitMode.InterpretedOnly), run => {
+                foreach (RecordedCall call in replay.Calls) {
+                    if (MethodReplay.Interpret(call, run.Machine) is { } end) {
+                        interpreted.Add((call, end.After, end.LastInstruction));
+                    }
+                }
+            });
         List<ReplayedCall> calls = [];
-        foreach (RecordedCall call in replay.Calls) {
-            if (MethodReplay.Run(call, run.Machine,
-                    run.DependencyInjection.FunctionCatalogue.FunctionInformations) is { } replayed) {
-                calls.Add(new ReplayedCall(call, call.Return.DifferentRegisters(replayed.After),
-                    UnreliableAfter(call, replayed.Entries, generated.Manifest)));
-            }
-        }
+        using CompiledGeneratedOverride compiled = new GeneratedOverrideCompiler().CompileSupplier(generated);
+        OnPreparedMachine(scenario, discovery.RunKey,
+            settings => settings.CreateOverrideCreator(compiled.Supplier), run => {
+                foreach ((RecordedCall call, InstructionSnapshot expected, SegmentedAddress last) in interpreted) {
+                    (InstructionSnapshot after, IReadOnlyList<SegmentedAddress> entries) = MethodReplay.Run(call,
+                        expected.Address, run.Machine,
+                        run.DependencyInjection.FunctionCatalogue.FunctionInformations);
+                    calls.Add(new ReplayedCall(call.Entry.Address, last, expected.DifferentRegisters(after),
+                        UnreliableAfter(last, entries, generated.Manifest)));
+                }
+            });
         return calls;
+    }
+
+    /// <summary>Runs <paramref name="action"/> on a machine with the devices of the scenario, whose program
+    /// has not started.</summary>
+    private static void OnPreparedMachine(GeneratedScenarioCase scenario, string runKey,
+        Func<AsmRunSettings, Spice86Creator> createCreator, Action<AsmFixtureRun> action) {
+        using AsmRunScope scope = scenario.DiscoveryScenario.Prepare(runKey);
+        AsmRunSettings settings = scope.Fixture.Settings;
+        using AsmFixtureRun run = new(createCreator(settings), scope);
+        try {
+            AsmFixtureRunner.PrepareDevices(settings, run.Machine);
+            action(run);
+        } finally {
+            AsmFixtureRunner.UnmountConfiguredImages(settings, run.Machine);
+        }
     }
 
     /// <summary>The lists of the exits the call took: the return that ended it when the last method run has
     /// it, else every exit of that method, and every exit of the methods before it.</summary>
-    private static HashSet<string> UnreliableAfter(RecordedCall call, IReadOnlyList<SegmentedAddress> entries,
-        GeneratedCodeManifest manifest) {
+    private static HashSet<string> UnreliableAfter(SegmentedAddress lastInstruction,
+        IReadOnlyList<SegmentedAddress> entries, GeneratedCodeManifest manifest) {
         HashSet<string> unreliable = [];
         for (int i = 0; i < entries.Count; i++) {
             List<MethodExitManifest> exits = [.. manifest.Methods
                 .Where(method => method.Entries.Any(entry => IsAt(entry.Segment, entry.Offset, entries[i])))
                 .SelectMany(method => method.Exits)];
             List<MethodExitManifest> last = [.. exits
-                .Where(exit => IsAt(exit.Segment, exit.Offset, call.LastInstruction))];
+                .Where(exit => IsAt(exit.Segment, exit.Offset, lastInstruction))];
             unreliable.UnionWith((i == entries.Count - 1 && last.Count != 0 ? last : exits)
                 .SelectMany(exit => exit.UnreliableRegisters));
         }
@@ -178,15 +216,16 @@ public class UnreliableRegistersTest {
     private static bool IsAt(ushort segment, ushort offset, SegmentedAddress address) =>
         new SegmentedAddress(segment, offset) == address;
 
-    /// <param name="Call">The interpreted call.</param>
+    /// <param name="Entry">The entry of the called method.</param>
+    /// <param name="LastInstruction">The return that ended the call.</param>
     /// <param name="Different">The registers and flags the generated method left different, as the manifest
     /// names their narrowest differing part.</param>
     /// <param name="Unreliable">The names the manifest lists for the exit.</param>
-    private sealed record ReplayedCall(RecordedCall Call, IReadOnlyList<string> Different,
-        IReadOnlySet<string> Unreliable) {
+    private sealed record ReplayedCall(SegmentedAddress Entry, SegmentedAddress LastInstruction,
+        IReadOnlyList<string> Different, IReadOnlySet<string> Unreliable) {
         public IEnumerable<string> UnlistedDifferences => Different
             .Where(name => !Unreliable.Any(listed => Covers(listed, name)))
-            .Select(name => $"{name} after the call of {Call.Entry.Address} that returned at {Call.LastInstruction}");
+            .Select(name => $"{name} after the call of {Entry} that returned at {LastInstruction}");
     }
 
     /// <summary>Whether the listed register contains the differing part: <c>EAX</c> and <c>AX</c> contain

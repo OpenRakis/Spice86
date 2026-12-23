@@ -3,7 +3,8 @@ namespace Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Model;
 /// <summary>
 /// An instruction that ends a run of a generated method, with the registers and flags that are not proved to
 /// have the original program's values once the call of the method has returned. Every other register and flag
-/// is equal if the call started with equal registers, flags and memory.
+/// is equal if the call started with equal registers, flags and memory, read the same values from devices and
+/// took the same hardware interrupts at the same instructions.
 /// </summary>
 /// <param name="Segment">Segment of the return, or of the instruction that transfers to another
 /// method.</param>
