@@ -8,6 +8,8 @@ using Spice86.Core.Emulator.CPU;
 using Spice86.Core.Emulator.Gdb;
 using Spice86.Shared.Emulator.Memory;
 
+using System.Linq;
+
 using Xunit;
 
 public sealed class GdbRegisterWriteTests {
@@ -68,5 +70,25 @@ public sealed class GdbRegisterWriteTests {
         state.AX.Should().Be(0x1234);
         state.DS.Should().Be(0x5678);
         state.IpSegmentedAddress.Should().Be(new SegmentedAddress(0x2001, 0x0100));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(60)]
+    [InlineData(62)]
+    public void WriteAllRegisters_RefusesAnIncompletePayloadAndChangesNothing(int byteCount) {
+        // Arrange
+        State state = new(CpuModel.INTEL_80386) { AX = 0x1234, DS = 0x5678, CS = 0x2001, IP = 0x0100 };
+        using GdbIo io = new(0, NullLogger.Instance);
+        GdbCommandRegisterHandler handler = new(state, io, NullLogger.Instance);
+        string before = handler.ReadAllRegisters();
+
+        // Act
+        string response = handler.WriteAllRegisters(string.Concat(Enumerable.Repeat("11", byteCount)));
+
+        // Assert
+        response.Should().Be(io.GenerateResponse("E01"));
+        handler.ReadAllRegisters().Should().Be(before);
     }
 }

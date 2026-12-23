@@ -12,6 +12,9 @@ using System.Text;
 /// Handles GDB commands related to reading and writing CPU registers.
 /// </summary>
 public class GdbCommandRegisterHandler {
+    private const int RegisterCount = 16;
+    private const int RegisterSize = 4;
+
     private readonly ILogger _loggerService;
     private readonly GdbFormatter _gdbFormatter = new();
     private readonly GdbIo _gdbIo;
@@ -37,8 +40,8 @@ public class GdbCommandRegisterHandler {
         if (_loggerService.IsEnabled(LogLevel.Trace)) {
             _loggerService.LogTrace("Reading all registers");
         }
-        StringBuilder response = new(2 * 4 * 16);
-        for (int i = 0; i < 16; i++) {
+        StringBuilder response = new(2 * RegisterSize * RegisterCount);
+        for (int i = 0; i < RegisterCount; i++) {
             string regValue = _gdbFormatter.FormatValueAsHex32(GetRegisterValue(i));
             response.Append(regValue);
         }
@@ -70,14 +73,20 @@ public class GdbCommandRegisterHandler {
     /// Writes the values of all registers specified by the given command content in hex format.
     /// </summary>
     /// <param name="commandContent">The content of the command specifying the values of all registers in hex format.</param>
-    /// <returns>A response indicating whether the write operation was successful.</returns>
+    /// <returns>OK, or an error when a register is missing. In that case no register changes.</returns>
     public string WriteAllRegisters(string commandContent) {
         try {
             byte[] data = ConvertUtils.HexToByteArray(commandContent);
+            if (data.Length < RegisterCount * RegisterSize) {
+                if (_loggerService.IsEnabled(LogLevel.Error)) {
+                    _loggerService.LogError("Register write requested with {ByteCount} bytes, which is not all registers", data.Length);
+                }
+                return _gdbIo.GenerateResponse("E01");
+            }
             // From the last register to the first: $pc must win over CS, which has a higher index.
-            for (int i = data.Length - 4; i >= 0; i -= 4) {
-                uint value = ConvertUtils.Swap32(ConvertUtils.BytesToInt32(data, i));
-                SetRegisterValue(i / 4, value);
+            for (int i = RegisterCount - 1; i >= 0; i--) {
+                uint value = ConvertUtils.Swap32(ConvertUtils.BytesToInt32(data, i * RegisterSize));
+                SetRegisterValue(i, value);
             }
 
             return _gdbIo.GenerateResponse("OK");

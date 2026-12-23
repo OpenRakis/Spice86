@@ -4,6 +4,7 @@ using FluentAssertions;
 
 using Spice86.Core.Emulator.CPU;
 using Spice86.Core.Emulator.CPU.CfgCpu.ControlFlowGraph;
+using Spice86.Core.Emulator.CPU.InterruptDelivery;
 using Spice86.Core.Emulator.VM.Breakpoint;
 using Spice86.Shared.Emulator.Memory;
 using Spice86.Shared.Emulator.VM.Breakpoint;
@@ -21,8 +22,12 @@ using Xunit;
 public sealed class ExternalRedirectTest : IDisposable {
     private const ushort Segment = 0x2000;
     private const ushort Target = 0x0010;
+    private const ushort Handler = 0x0020;
+    private const byte TimerIrq = 0;
+    private const byte TimerVector = 0x08;
 
-    private readonly SingleStepTestMinimalMachine _machine = new(CpuModel.INTEL_80386);
+    // Speculative exploration is on by default in the emulator: it adds the edges of a loop when its first instruction is parsed.
+    private readonly SingleStepTestMinimalMachine _machine = new(CpuModel.INTEL_80386, enableSpeculativeExploration: true);
 
     private State State => _machine.State;
 
@@ -131,11 +136,10 @@ public sealed class ExternalRedirectTest : IDisposable {
         _machine.Cpu.ExecuteNext();
         State.IsHalted = true;
         int hits = 0;
-        _machine.EmulatorBreakpointsManager.ToggleBreakPoint(new AddressBreakPoint(
-            BreakPointType.CPU_CYCLES, State.Cycles, (_, _) => {
-                hits++;
-                State.IP = Target;
-            }, false), true);
+        AddCycleBreakpoint(() => {
+            hits++;
+            State.IP = Target;
+        });
 
         // Act
         _machine.Cpu.ExecuteNext();
@@ -166,6 +170,103 @@ public sealed class ExternalRedirectTest : IDisposable {
             .Should().Contain(new SegmentedAddress(Segment, Target).ToString());
     }
 
+    [Theory]
+    [InlineData(new byte[] { 0xEB, 0xFE })] // jmp to itself
+    [InlineData(new byte[] { 0x41, 0xEB, 0xFD })] // inc cx / jmp to inc cx
+    public void RedirectToALoopThatNothingElseReachesKeepsItInTheDump(byte[] loop) {
+        // Arrange: inc ax / inc bx / jmp 0000, and the loop at the target
+        StartProgram(0x40, 0x43, 0xEB, 0xFC);
+        for (ushort offset = 0; offset < loop.Length; offset++) {
+            _machine.Memory.UInt8[Segment, (ushort)(Target + offset)] = loop[offset];
+        }
+        RunLoopOnce();
+
+        // Act: run the loop, then leave it with another redirect
+        State.IP = Target;
+        _machine.Cpu.ExecuteNext();
+        _machine.Cpu.ExecuteNext();
+        State.IP = 0;
+        RunLoopOnce();
+
+        // Assert
+        CfgBlocksTestJson.SerializePartitions(_machine.Cpu.ExecutionContextManager)
+            .Should().Contain(new SegmentedAddress(Segment, Target).ToString());
+    }
+
+    [Fact]
+    public void RedirectAwayFromAnIretKeepsTheContextOfTheHandler() {
+        // Arrange: a timer interrupt after inc ax, whose handler is a lone iret
+        StartProgram(0x40, 0x43);
+        RaiseTimerInterrupt();
+        _machine.Cpu.ExecuteNext();
+        State.IP.Should().Be(Handler);
+        int handlerDepth = ContextDepth;
+        bool redirected = false;
+        AddExecutionBreakpoint(Handler, () => {
+            if (!redirected) {
+                redirected = true;
+                State.IP = 0x0001;
+            }
+        });
+
+        // Act: the breakpoint skips the iret and resumes at its return address
+        _machine.Cpu.ExecuteNext();
+        int depthAfterRedirect = ContextDepth;
+        State.IP = Handler;
+        _machine.Cpu.ExecuteNext();
+
+        // Assert
+        depthAfterRedirect.Should().Be(handlerDepth, "the iret did not run");
+        State.IP.Should().Be(0x0001);
+        ContextDepth.Should().Be(handlerDepth - 1, "the iret ran");
+    }
+
+    [Fact]
+    public void RedirectFromACycleBreakpointWhileHaltedTakesAPendingInterruptAtTheNewAddress() {
+        // Arrange: a halted CPU, and a timer request raised by the breakpoint that redirects
+        StartProgram(0x40, 0x43);
+        _machine.Cpu.ExecuteNext();
+        State.IsHalted = true;
+        List<SegmentedAddress> deliveries = new();
+        _machine.Cpu.InterruptGate.InterruptDelivered += delivery => deliveries.Add(delivery.Request.Point.Address);
+        AddCycleBreakpoint(() => {
+            State.IP = Target;
+            RaiseTimerInterrupt();
+        });
+
+        // Act: the halted step, then the iret of the handler, then the target
+        _machine.Cpu.ExecuteNext();
+        ushort addressAfterHaltedStep = State.IP;
+        _machine.Cpu.ExecuteNext();
+        ushort addressAfterIret = State.IP;
+        _machine.Cpu.ExecuteNext();
+
+        // Assert
+        deliveries.Should().Equal(new SegmentedAddress(Segment, Target));
+        addressAfterHaltedStep.Should().Be(Handler);
+        addressAfterIret.Should().Be(Target);
+        State.CX.Should().Be(1);
+    }
+
+    [Fact]
+    public void RedirectBetweenTwoStepsWhileHaltedRunsTheNewInstructionBeforeAPendingInterrupt() {
+        // Arrange
+        StartProgram(0x40, 0x43);
+        _machine.Cpu.ExecuteNext();
+        State.IsHalted = true;
+        List<SegmentedAddress> deliveries = new();
+        _machine.Cpu.InterruptGate.InterruptDelivered += delivery => deliveries.Add(delivery.Request.Point.Address);
+
+        // Act
+        State.IP = Target;
+        RaiseTimerInterrupt();
+        _machine.Cpu.ExecuteNext();
+
+        // Assert: like a CPU that is not halted, it asks for an interrupt after the instruction
+        State.CX.Should().Be(1);
+        deliveries.Should().Equal(new SegmentedAddress(Segment, Target + 1));
+    }
+
     [Fact]
     public void RedirectToKnownCodeDoesNotAddAnEntryPoint() {
         // Arrange: inc ax / inc bx / jmp 0000
@@ -190,6 +291,25 @@ public sealed class ExternalRedirectTest : IDisposable {
         _machine.Memory.UInt8[Segment, Target] = 0x41;
         State.IpSegmentedAddress = new SegmentedAddress(Segment, 0);
         _machine.Cpu.SignalEntry();
+    }
+
+    /// <summary>Raises IRQ 0 with interrupts enabled. The handler is an <c>iret</c>.</summary>
+    private void RaiseTimerInterrupt() {
+        _machine.Memory.UInt8[Segment, Handler] = 0xCF;
+        _machine.Memory.UInt16[TimerVector * 4] = Handler;
+        _machine.Memory.UInt16[TimerVector * 4 + 2] = Segment;
+        State.SS = 0x3000;
+        State.SP = 0x0100;
+        State.InterruptFlag = true;
+        _machine.DualPic.SetIrqMask(TimerIrq, false);
+        _machine.DualPic.ActivateIrq(TimerIrq);
+    }
+
+    private int ContextDepth => _machine.Cpu.ExecutionContextManager.CurrentExecutionContext.Depth;
+
+    private void AddCycleBreakpoint(Action action) {
+        _machine.EmulatorBreakpointsManager.ToggleBreakPoint(new AddressBreakPoint(
+            BreakPointType.CPU_CYCLES, State.Cycles, (_, _) => action(), false), true);
     }
 
     private void RunLoopOnce() {
