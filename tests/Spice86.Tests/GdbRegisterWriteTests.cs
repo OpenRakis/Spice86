@@ -1,0 +1,54 @@
+namespace Spice86.Tests;
+
+using FluentAssertions;
+
+using Microsoft.Extensions.Logging.Abstractions;
+
+using Spice86.Core.Emulator.CPU;
+using Spice86.Core.Emulator.Gdb;
+using Spice86.Shared.Emulator.Memory;
+
+using Xunit;
+
+public sealed class GdbRegisterWriteTests {
+    [Theory]
+    [InlineData("8=45230100", 0x1000, 0x2345)]
+    [InlineData("8=45230200", 0x2234, 0x0005)]
+    [InlineData("8=EFFF1000", 0xFFFF, 0xFFFF)]
+    public void WriteRegister_TakesThePhysicalAddressForPc(string command, int expectedSegment, int expectedOffset) {
+        // Arrange
+        State state = new(CpuModel.INTEL_80386) { CS = 0x1000, IP = 0x0100 };
+        using GdbIo io = new(0, NullLogger.Instance);
+        GdbCommandRegisterHandler handler = new(state, io, NullLogger.Instance);
+
+        // Act
+        string response = handler.WriteRegister(command);
+
+        // Assert
+        response.Should().Be(io.GenerateResponse("OK"));
+        state.IpSegmentedAddress.Should().Be(new SegmentedAddress((ushort)expectedSegment, (ushort)expectedOffset));
+    }
+
+    [Fact]
+    public void WriteAllRegisters_RestoresWhatReadAllRegistersReturned() {
+        // Arrange
+        State state = new(CpuModel.INTEL_80386) { AX = 0x1234, DS = 0x5678, CS = 0x2001, IP = 0x0100 };
+        using GdbIo io = new(0, NullLogger.Instance);
+        GdbCommandRegisterHandler handler = new(state, io, NullLogger.Instance);
+        string packet = handler.ReadAllRegisters();
+        string registers = packet[(packet.IndexOf('$') + 1)..packet.IndexOf('#')];
+        state.AX = 0;
+        state.DS = 0;
+        state.CS = 0x3000;
+        state.IP = 0;
+
+        // Act
+        string response = handler.WriteAllRegisters(registers);
+
+        // Assert
+        response.Should().Be(io.GenerateResponse("OK"));
+        state.AX.Should().Be(0x1234);
+        state.DS.Should().Be(0x5678);
+        state.IpSegmentedAddress.Should().Be(new SegmentedAddress(0x2001, 0x0100));
+    }
+}
