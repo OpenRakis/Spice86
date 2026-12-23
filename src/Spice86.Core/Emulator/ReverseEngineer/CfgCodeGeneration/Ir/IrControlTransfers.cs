@@ -10,6 +10,7 @@ using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Ast;
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Model;
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Model.Plan;
 using Spice86.Core.Emulator.ReverseEngineer.FunctionPartitioning.Model;
+using Spice86.Core.Emulator.ReverseEngineer.Graph;
 using Spice86.Shared.Emulator.Memory;
 
 using System.Linq;
@@ -21,6 +22,11 @@ using System.Linq;
 internal sealed class IrControlTransfers(CfgGeneratorContext context, GenerationPlan plan) {
     private readonly Dictionary<string, MethodPlan> _methodsByName =
         plan.Methods.ToDictionary(method => method.MethodName);
+
+    private readonly ILookup<CfgCodePartition, CfgCodePartition> _flowTargets = context.Program.Transfers
+        .Where(transfer => transfer.Kind is CfgCodePartitionTransferKind.CrossPartitionFlow
+            or CfgCodePartitionTransferKind.CyclicCrossPartitionFlow)
+        .ToLookup(transfer => transfer.FromPartition, transfer => transfer.ToPartition);
 
     /// <summary>The transfers of <paramref name="method"/>, by source address, then target address.</summary>
     public IReadOnlyList<ControlTransferManifest> Of(PreparedMethod method) =>
@@ -67,22 +73,29 @@ internal sealed class IrControlTransfers(CfgGeneratorContext context, Generation
         }
     }
 
-    /// <summary>Whether the return edge lands where no call expects its return. A landing in the returning
-    /// method itself has no partition transfer to say so, and the calls before the landing tell.</summary>
-    private bool LandsElsewhere(ResolvedCfgEdge edge) {
-        if (edge.PartitionTransferKind is { } kind) {
-            return kind == CfgCodePartitionTransferKind.DynamicReturn;
-        }
-        return !edge.Target.Predecessors.OfType<CfgInstruction>()
+    /// <summary>Whether the return edge lands where no call expects its return. A call before the landing
+    /// expects it only when the called method can go to the returning one without another call.</summary>
+    private bool LandsElsewhere(ResolvedCfgEdge edge) =>
+        edge.PartitionTransferKind == CfgCodePartitionTransferKind.DynamicReturn
+        || !edge.Target.Predecessors.OfType<CfgInstruction>()
             .Any(call => context.TryResolveEdge(call, InstructionSuccessorType.CallToReturn,
-                edge.Target.Address) is not null);
-    }
+                    edge.Target.Address) is not null
+                && CalleeReaches(call, context.GetPartition(edge.Source)));
+
+    /// <summary>Whether a method that <paramref name="call"/> runs is <paramref name="returning"/> or goes to it
+    /// by jumps. A faulting instruction returned to by its handler counts as a call of the handler.</summary>
+    private bool CalleeReaches(CfgInstruction call, CfgCodePartition returning) =>
+        context.GetSuccessorEdges(call,
+                call.IsCall ? InstructionSuccessorType.Normal : InstructionSuccessorType.CpuFault)
+            .Any(callee => DepthFirstSearch.CanReach(context.GetPartition(callee.Target), returning,
+                partition => _flowTargets[partition]));
 
     private ControlTransferManifest TransferToEntry(ICfgNode source, string methodName, int loadOffset) {
         MethodPlan target = _methodsByName[methodName];
         SegmentedAddress address = loadOffset == 0
             ? target.PrimaryEntry.Address
-            : target.Entries.First(entry => entry.Address.Offset == loadOffset).Address;
+            // The primary entry is entered with 0, so another entry can have its offset in another segment.
+            : target.Entries.Skip(1).First(entry => entry.Address.Offset == loadOffset).Address;
         return Transfer(KindOf(source, address), source.Address, methodName, address);
     }
 

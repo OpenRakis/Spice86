@@ -66,6 +66,17 @@ public class ControlTransferManifestTest {
     }
 
     [Fact]
+    public void AJumpToASecondaryEntryListsTheAddressOfThatEntry() {
+        // Act: root_b jumps to F001:0050. The primary entry of the target method is F000:0050.
+        IReadOnlyList<ControlTransferManifest> transfers =
+            TransfersOf("partition_multi_entry_same_offset.spec", "unknown_F000_0029_F0029");
+
+        // Assert
+        transfers.Should().Equal(new ControlTransferManifest(ControlTransferKind.Jump, 0xF000, 0x0029,
+            "unknown_F000_0050_F0050", 0xF001, 0x0050));
+    }
+
+    [Fact]
     public void AComputedJumpNoRunReachedHasNoTarget() {
         // Act
         IReadOnlyList<ControlTransferManifest> transfers = TransfersOf("idiom_fail_as_untested.spec", ProgramStart);
@@ -75,6 +86,30 @@ public class ControlTransferManifestTest {
         transfer.Should().Be(new ControlTransferManifest(ControlTransferKind.ComputedJump, 0xF000, 0x0019,
             null, null, null));
         transfer.TargetChosenAtRunTime.Should().BeTrue();
+    }
+
+    // These two fixtures are not in the catalogue: a generated run stops at the ret, because no method starts
+    // at the instruction it jumps to.
+    [Fact]
+    public void AReturnJumpToTheInstructionAfterAFinishedCallIsListed() {
+        // Act
+        GeneratedCodeManifest manifest = Generate(AsmFixtureCatalog.RetJumpToCallContinuation());
+
+        // Assert: the return of the recursive call in the method at 003C also lands after a call, and is not listed.
+        manifest.Methods.SelectMany(method => method.Transfers).Should().Equal(
+            new ControlTransferManifest(ControlTransferKind.ReturnElsewhere, 0xF000, 0x0035,
+                "unknown_F000_0026_F0026", 0xF000, 0x002C));
+    }
+
+    [Fact]
+    public void AReturnJumpFromSharedCodeToTheInstructionAfterAFinishedCallIsListed() {
+        // Act
+        GeneratedCodeManifest manifest = Generate(AsmFixtureCatalog.RetJumpToCallContinuationShared());
+
+        // Assert
+        manifest.Methods.Single(method => method.Name == "unknown_F000_0037_F0037").Transfers.Should().Equal(
+            new ControlTransferManifest(ControlTransferKind.ReturnElsewhere, 0xF000, 0x0039,
+                "unknown_F000_001D_F001D", 0xF000, 0x0023));
     }
 
     [Fact]
@@ -107,6 +142,15 @@ public class ControlTransferManifestTest {
 
     private static GeneratedCodeManifest Generate(string key) {
         using AsmRunScope discovery = GeneratedScenarioCatalog.Case(key).DiscoveryScenario.Prepare();
+        return Generate(discovery);
+    }
+
+    private static GeneratedCodeManifest Generate(AsmFixture fixture) {
+        using AsmRunScope discovery = new(fixture);
+        return Generate(discovery);
+    }
+
+    private static GeneratedCodeManifest Generate(AsmRunScope discovery) {
         CfgPartitionedProgram program = GeneratedCodeMachineTestRunner.GenerateProgram(discovery).Program;
         return new CfgCSharpGenerator(GeneratorOptions.Default).Generate(program).Manifest;
     }
