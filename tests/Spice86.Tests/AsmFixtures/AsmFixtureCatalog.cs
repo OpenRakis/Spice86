@@ -1727,6 +1727,19 @@ internal static class AsmFixtureCatalog {
         return MemoryFixture(settings, expectedMemory);
     }
 
+    /// <summary>Runs call_returns_into_other_function: shared runs once as the landing of a redirected
+    /// return and once called on its own.</summary>
+    public static AsmFixture CallReturnsIntoOtherFunction() {
+        byte[] expectedMemory = new byte[0x04];
+        expectedMemory[0x00] = 0x02; // runs of shared
+        expectedMemory[0x02] = 0x01; // runs of skip_operand
+        AsmRunSettings settings = new() {
+            BinName = "call_returns_into_other_function",
+            MaxCycles = 1000
+        };
+        return MemoryFixture(settings, expectedMemory);
+    }
+
     /// <summary>Runs stalestackframes: a push/ret jump at a stale frame's level links no call, both iterations and both markers complete.</summary>
     public static AsmFixture StaleStackFrames() {
         byte[] expectedMemory = new byte[0x12];
