@@ -3,6 +3,7 @@ namespace Spice86.Tests.CfgCpu;
 using FluentAssertions;
 
 using Spice86.Core.Emulator.CPU;
+using Spice86.Core.Emulator.CPU.CfgCpu.ControlFlowGraph;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction.SelfModifying;
 using Spice86.Core.Emulator.VM.Breakpoint;
 using Spice86.Shared.Emulator.Memory;
@@ -119,6 +120,24 @@ public sealed class PatchedInstructionBreakpointTest : IDisposable {
     }
 
     [Fact]
+    public void ActionThatPatchesAnUnchangedInstructionLinksTheNewOneToThePreviousInstruction() {
+        // Arrange: the jump already leads to the old instruction, and accepts one successor only
+        RunLoopOnce();
+        RunLoopOnce();
+        AddBreakpoint(() => Patch(IncBx));
+
+        // Act
+        RunLoopOnce();
+
+        // Assert
+        SegmentedAddress patched = new(Segment, 0);
+        ICfgNode jump = _machine.Cpu.CfgNodeFeeder.NodeIndex.GetAtAddress(new SegmentedAddress(Segment, 1)).Single();
+        SelectorNode selector = jump.Successors.Should().ContainSingle().Which.Should().BeOfType<SelectorNode>().Subject;
+        selector.Successors.Should().BeEquivalentTo(_machine.Cpu.CfgNodeFeeder.NodeIndex.GetAtAddress(patched))
+            .And.HaveCount(2);
+    }
+
+    [Fact]
     public void ActionThatPatchesAnIretInItsPlaceEndsTheInterruptContext() {
         // Arrange: an interrupt handler that starts at offset 0 and returns to the target
         SegmentedAddress returnAddress = new(Segment, Target);
@@ -136,6 +155,8 @@ public sealed class PatchedInstructionBreakpointTest : IDisposable {
         // Assert
         State.IpSegmentedAddress.Should().Be(returnAddress);
         _machine.Cpu.ExecutionContextManager.CurrentExecutionContext.Depth.Should().Be(depth);
+        _machine.Cpu.ExecutionContextManager.ExecutionContextEntryPoints[new SegmentedAddress(Segment, 0)]
+            .Should().Contain(entry => entry.IsReturn, "the iret is what the handler ran");
     }
 
     /// <summary>Runs the instruction with both opcodes, so that a selector node chooses between them.</summary>

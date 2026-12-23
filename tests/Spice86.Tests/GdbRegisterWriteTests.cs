@@ -29,6 +29,24 @@ public sealed class GdbRegisterWriteTests {
         state.IpSegmentedAddress.Should().Be(new SegmentedAddress((ushort)expectedSegment, (ushort)expectedOffset));
     }
 
+    [Theory]
+    [InlineData("8=23010100", "A=00100000", 0x1000, 0x0123)]
+    [InlineData("A=00100000", "8=23010100", 0x1000, 0x0123)]
+    [InlineData("8=23010100", "A=00300000", 0x3000, 0x0003)]
+    public void WriteRegister_KeepsPcWhenCsIsWritten(string first, string second, int expectedSegment, int expectedOffset) {
+        // Arrange
+        State state = new(CpuModel.INTEL_80386) { CS = 0x2000, IP = 0x0456 };
+        using GdbIo io = new(0, NullLogger.Instance);
+        GdbCommandRegisterHandler handler = new(state, io, NullLogger.Instance);
+
+        // Act
+        handler.WriteRegister(first);
+        handler.WriteRegister(second);
+
+        // Assert: the last case is a code segment that cannot reach $pc, so IP stays
+        state.IpSegmentedAddress.Should().Be(new SegmentedAddress((ushort)expectedSegment, (ushort)expectedOffset));
+    }
+
     [Fact]
     public void WriteAllRegisters_RestoresWhatReadAllRegistersReturned() {
         // Arrange

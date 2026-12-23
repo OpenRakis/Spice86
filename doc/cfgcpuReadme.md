@@ -300,7 +300,7 @@ It is not supported from a memory, I/O or interrupt breakpoint, or from a device
 When CS:IP changed:
 
 - The next instruction comes from memory at the new address. The queued node does not run. When the change was made between two steps, its breakpoints do not fire either.
-- `LastExecuted`, `NodeToExecuteNextAccordingToGraph` and `CpuFault` of the current context are cleared, so no edge links the previous instruction to the new address. The new address is not registered as an entry point.
+- `LastExecuted`, `NodeToExecuteNextAccordingToGraph` and `CpuFault` of the current context are cleared, so no edge links the previous instruction to the new address. When no other instruction leads to the new address, it is registered as an entry point, so that the CFG dump and the code generator can include it.
 - The execution context, the function call stack and the interrupt shadow stay as they are. A redirect out of an interrupt handler does not end the handler's context.
 - A CPU that waits in `HLT` stops waiting (`State.IsHalted` is cleared) and runs the new instruction.
 

@@ -81,7 +81,13 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
     private ExecutionContext CurrentExecutionContext => _executionContextManager.CurrentExecutionContext;
 
     public ICfgNode ToExecute() {
-        return CfgNodeFeeder.GetLinkedCfgNodeToExecute(CurrentExecutionContext);
+        ICfgNode toExecute = CfgNodeFeeder.GetLinkedCfgNodeToExecute(CurrentExecutionContext);
+        if (CurrentExecutionContext.LastExecuted is null
+            && toExecute is CfgInstruction { Predecessors.Count: 0 } instruction) {
+            // No edge leads to the target of a redirect: without an entry point, the dump could not explain its block.
+            _executionContextManager.RegisterEntryPoint(instruction);
+        }
+        return toExecute;
     }
 
     /// <summary>
@@ -113,11 +119,11 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
         }
         if (_state.IsHalted) {
             _emulatorBreakpointsManager.CheckCpuCycleBreakPoints();
+            _state.IncCycles();
             if (IsRedirected) {
                 // The next step resumes at the new address.
                 return;
             }
-            _state.IncCycles();
             DeliverExternalInterrupt();
             _addressAfterLastStep = _state.IpSegmentedAddress;
             return;
@@ -177,7 +183,7 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
             }
             if (!node.IsLive) {
                 instructionChanged = true;
-                node = LinkChangedInstruction();
+                node = LinkChangedInstruction(node);
                 _executionContextManager.ExecutingNode = node;
             }
         }
@@ -210,11 +216,15 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
     }
 
     /// <summary>
-    /// Returns the instruction now in memory at CS:IP after a breakpoint changed the one about to run. It runs in
-    /// the same step, so its breakpoints do not fire again.
+    /// Returns the instruction now in memory at CS:IP after a breakpoint changed <paramref name="staleNode"/>, which
+    /// was about to run. It runs in the same step, so its breakpoints do not fire again.
     /// </summary>
-    private CfgInstruction LinkChangedInstruction() {
-        CurrentExecutionContext.NodeToExecuteNextAccordingToGraph = null;
+    private CfgInstruction LinkChangedInstruction(ICfgNode staleNode) {
+        // The previous instruction already leads to staleNode and may not accept another successor, so the graph has to
+        // replace staleNode or put a selector in front of it. After a selector, or with no previous instruction,
+        // there is no such edge to change.
+        CurrentExecutionContext.NodeToExecuteNextAccordingToGraph =
+            CurrentExecutionContext.LastExecuted is CfgInstruction ? staleNode : null;
         // Records the edge. The result can be a selector node, which has no choice left to make.
         ToExecute();
         return CfgNodeFeeder.GetInstructionFromMemoryAtIp();
