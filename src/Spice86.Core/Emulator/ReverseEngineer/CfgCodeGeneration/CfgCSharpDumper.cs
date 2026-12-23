@@ -29,7 +29,7 @@ internal sealed class CfgCSharpDumper {
     /// </summary>
     public GeneratedCSharpProgram Generate(CfgPartitionedProgram program, DumpProgressReporter progress) {
         if (program.Partitions.Count == 0) {
-            return new GeneratedCSharpProgram { Files = [], Manifest = new GeneratedCodeManifest([]) };
+            return GeneratedCSharpProgram.Empty(GeneratedCSharpProgram.NoPartitionsReason);
         }
 
         return _generator.Generate(program, progress);
@@ -89,15 +89,14 @@ internal sealed class CfgCSharpDumper {
     /// <summary>
     /// Emits a self-contained, runnable project (csproj + Program.cs + <paramref name="generated"/>'s source
     /// text as the overrides file) into <paramref name="projectDirectory"/>. Re-running overwrites the files in
-    /// place and removes the generated files of an earlier dump. An empty program (no partitions observed)
-    /// emits nothing and removes the project an earlier dump emitted.
+    /// place and removes the generated files of an earlier dump. An empty program emits nothing and
+    /// removes the project an earlier dump emitted.
     /// </summary>
-    /// <param name="program">The partitioned CFG program the overrides were generated for.</param>
     /// <param name="generated">The generated program, from <see cref="Generate"/>.</param>
     /// <param name="projectDirectory">The target project folder; created if missing.</param>
     /// <param name="expectedChecksum">Uppercase SHA-256 hex of the program, baked into Program.cs.</param>
-    public void WriteProject(CfgPartitionedProgram program, GeneratedCSharpProgram generated, string projectDirectory, string expectedChecksum) {
-        if (program.Partitions.Count == 0) {
+    public void WriteProject(GeneratedCSharpProgram generated, string projectDirectory, string expectedChecksum) {
+        if (generated.Files.Count == 0) {
             DeleteStaleProject(projectDirectory, generated);
             return;
         }

@@ -6,7 +6,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration;
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Model;
-using Spice86.Core.Emulator.ReverseEngineer.FunctionPartitioning.Model;
 
 using Xunit;
 
@@ -24,18 +23,6 @@ public class CfgCSharpDumperTest {
     private static readonly GeneratedCodeManifest EmptyManifest = new([]);
 
     private static CfgCSharpDumper NewDumper() => new(new CfgCSharpGenerator(), NullLogger.Instance);
-
-    private static CfgPartitionedProgram NonEmptyProgram() => new() {
-        Partitions = [new CfgCodePartition {
-            Id = 1,
-            Kind = CfgCodePartitionKind.Observed,
-            Name = "partition1",
-            Blocks = [],
-            Entries = []
-        }],
-        Transfers = [],
-        Inputs = GeneratorInputs.Empty
-    };
 
     [Fact]
     public void WriteWritesEveryFileIntoTheDirectoryUnderItsName() {
@@ -60,7 +47,7 @@ public class CfgCSharpDumperTest {
     public void WriteOfAnEmptyProgramWritesTheSingleCommentText() {
         // Arrange
         string directory = Path.Join(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
-        GeneratedCSharpProgram program = new() { Manifest = EmptyManifest, Files = [] };
+        GeneratedCSharpProgram program = GeneratedCSharpProgram.Empty(GeneratedCSharpProgram.NoPartitionsReason);
 
         try {
             // Act
@@ -85,7 +72,7 @@ public class CfgCSharpDumperTest {
 
         try {
             // Act
-            NewDumper().WriteProject(NonEmptyProgram(), program, directory, "00");
+            NewDumper().WriteProject(program, directory, "00");
 
             // Assert
             File.ReadAllText(legacyPath).Should().Be(MainFile.Text,
@@ -129,10 +116,10 @@ public class CfgCSharpDumperTest {
         CfgCSharpDumper dumper = NewDumper();
 
         try {
-            dumper.WriteProject(NonEmptyProgram(), first, directory, "00");
+            dumper.WriteProject(first, directory, "00");
 
             // Act
-            dumper.WriteProject(NonEmptyProgram(), second, directory, "00");
+            dumper.WriteProject(second, directory, "00");
 
             // Assert
             File.Exists(Path.Join(directory, SegmentFile.Name)).Should().BeFalse(
@@ -151,11 +138,11 @@ public class CfgCSharpDumperTest {
         CfgCSharpDumper dumper = NewDumper();
 
         try {
-            dumper.WriteProject(NonEmptyProgram(), program, directory, "00");
+            dumper.WriteProject(program, directory, "00");
             File.WriteAllText(Path.Join(directory, "Notes.cs"), "// user notes\n");
 
             // Act
-            dumper.WriteProject(NonEmptyProgram(), program, directory, "00");
+            dumper.WriteProject(program, directory, "00");
 
             // Assert
             File.Exists(Path.Join(directory, "Program.cs")).Should().BeTrue();

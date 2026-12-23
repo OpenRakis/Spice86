@@ -159,24 +159,18 @@ public class EmulationStateDataWriter : EmulationStateDataIoHandler {
     }
 
     private IReadOnlyList<(string Name, SegmentedAddress Address)> WriteGeneratedCSharp(CfgCpuSnapshot cfgCpuSnapshot) {
-        // The generator must only run on a complete, non-truncated graph. A truncated discovery run has no
-        // partitioned program, so the generated-C# dump is skipped rather than aborting the whole state dump.
-        // Genuine generation failures on a full graph still propagate loudly out of WritePhase.
-        if (cfgCpuSnapshot.PartitionedProgram is null) {
-            if (LoggerService.IsEnabled(LogLevel.Information)) {
-                LoggerService.LogInformation(
-                    "Skipping {FileName}: the CFG graph is truncated, so no partitioned program is available for C# generation.",
-                    Path.GetFileName(CfgGeneratedCSharpDirectory));
-            }
-            return [];
-        }
-
-        GeneratedCSharpProgram generated = _cfgCSharpDumper.Generate(cfgCpuSnapshot.PartitionedProgram, _progress);
+        // Without a partitioned program the dump writes an empty result instead of aborting or leaving the code
+        // of an earlier dump. Genuine generation failures on a full graph still propagate loudly.
+        GeneratedCSharpProgram generated = cfgCpuSnapshot.PartitionedProgram is { } program
+            ? _cfgCSharpDumper.Generate(program, _progress)
+            : GeneratedCSharpProgram.Empty(cfgCpuSnapshot.Exported.Graph.Truncated
+                ? GeneratedCSharpProgram.TruncatedReason
+                : GeneratedCSharpProgram.PartitioningFailedReason);
         WritePhase(DumpPhase.CodeSource, CfgGeneratedCSharpDirectory, () => _cfgCSharpDumper.Write(generated, CfgGeneratedCSharpDirectory));
         WritePhase(DumpPhase.CodeProject, GeneratedProjectDirectory, () => _cfgCSharpDumper.WriteProject(
-            cfgCpuSnapshot.PartitionedProgram, generated, GeneratedProjectDirectory, ComputeExpectedChecksum()));
-        if (generated.Files.Count == 0) {
-            _progress.Warning($"No C# code was generated. {GeneratedCSharpProgram.NoPartitionsReason} "
+            generated, GeneratedProjectDirectory, ComputeExpectedChecksum()));
+        if (generated.EmptyReason is { } reason) {
+            _progress.Warning($"No C# code was generated. {reason} "
                 + $"{Path.GetFileName(GeneratedProjectDirectory)} has no runnable project.");
         }
         return generated.DataSymbolLabels

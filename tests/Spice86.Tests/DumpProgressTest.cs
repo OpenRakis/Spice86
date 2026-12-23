@@ -125,6 +125,34 @@ public class DumpProgressTest {
     }
 
     [Fact]
+    public void DumpWithAFailedPartitioningReportsThatNoCodeIsGenerated() {
+        // Arrange: a dump of a full run, then one of a graph without the roots the partitioner needs.
+        using TempFile dumpDirectory = new(nameof(DumpWithAFailedPartitioningReportsThatNoCodeIsGenerated));
+        using Spice86Creator creator = new("add", recordedDataDirectory: dumpDirectory.Path);
+        using Spice86DependencyInjection run = creator.Create();
+        run.ProgramExecutor.Run();
+        string dumpFolder = run.EmulatorStateSerializer.EmulatorStateSerializationFolder.Folder;
+        run.Machine.CfgCpu.ExecutionContextManager.ExecutionContextEntryPoints.Clear();
+        run.FunctionCatalogue.FunctionInformations.Clear();
+        List<string> messages = new();
+        run.DumpProgressReporter.MessageLogged += messages.Add;
+
+        // Act
+        run.EmulatorStateSerializer.EmulationStateDataWriter.Write();
+
+        // Assert
+        messages.Should().ContainSingle(message => message.StartsWith("No C# code was generated")
+            && message.Contains("could not be partitioned"));
+        string sourceFolder = Path.Join(dumpFolder, "spice86dumpCfgGeneratedOverrides");
+        Directory.EnumerateFiles(sourceFolder).Select(Path.GetFileName).Should().BeEquivalentTo(
+            ["CfgGeneratedOverrides.cs", GeneratedCodeManifest.FileName]);
+        File.ReadAllText(Path.Join(sourceFolder, "CfgGeneratedOverrides.cs"))
+            .Should().StartWith("// The CFG could not be partitioned");
+        Directory.EnumerateFiles(Path.Join(dumpFolder, "GeneratedProject")).Select(Path.GetFileName)
+            .Should().BeEquivalentTo(["Directory.Build.props"]);
+    }
+
+    [Fact]
     public void TwoWritesDoNotOverlap() {
         // Arrange
         using Spice86Creator creator = new("add");
