@@ -162,9 +162,8 @@ public class UnreliableRegistersTest {
         OnPreparedMachine(scenario, discovery.RunKey,
             settings => settings.CreateEmulatedCreator(JitMode.InterpretedOnly), run => {
                 foreach (RecordedCall call in replay.Calls) {
-                    if (MethodReplay.Interpret(call, run.Machine) is { } end) {
-                        interpreted.Add((call, end.After, end.LastInstruction));
-                    }
+                    (InstructionSnapshot after, SegmentedAddress last) = MethodReplay.Interpret(call, run.Machine);
+                    interpreted.Add((call, after, last));
                 }
             });
         List<ReplayedCall> calls = [];

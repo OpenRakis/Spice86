@@ -62,9 +62,10 @@ internal sealed class MethodReplay(IEnumerable<SegmentedAddress> entries) {
     }
 
     /// <summary>Runs <paramref name="call"/> in the interpreter of <paramref name="machine"/>.</summary>
-    /// <returns>The registers after the return and the address of the return, or <c>null</c> when the call
-    /// does not return within <see cref="MaxSteps"/> or stops the machine.</returns>
-    public static (InstructionSnapshot After, SegmentedAddress LastInstruction)? Interpret(RecordedCall call,
+    /// <returns>The registers after the return and the address of the return.</returns>
+    /// <exception cref="InvalidOperationException">The call stops the machine or does not return within
+    /// <see cref="MaxSteps"/> instructions.</exception>
+    public static (InstructionSnapshot After, SegmentedAddress LastInstruction) Interpret(RecordedCall call,
         Machine machine) {
         using InterruptDeliveryHold hold = machine.CfgCpu.InterruptGate.HoldDelivery();
         // A plain write tells the CPU to drop the instructions it parsed there. WriteRam does not.
@@ -86,7 +87,7 @@ internal sealed class MethodReplay(IEnumerable<SegmentedAddress> entries) {
                 return (InstructionSnapshot.Capture(state, state.IpSegmentedAddress), last.Address);
             }
         }
-        return null;
+        throw new InvalidOperationException($"The interpreted call of {call.Entry.Address} did not return.");
     }
 
     /// <summary>Runs the generated method of <paramref name="call"/> on <paramref name="machine"/>. When it
