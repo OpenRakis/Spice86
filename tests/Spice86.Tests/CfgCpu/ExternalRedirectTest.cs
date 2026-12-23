@@ -9,6 +9,7 @@ using Spice86.Shared.Emulator.Memory;
 using Spice86.Shared.Emulator.VM.Breakpoint;
 using Spice86.Shared.Utils;
 using Spice86.Tests.CpuTests.SingleStepTests;
+using Spice86.Tests.Utility;
 
 using System.Linq;
 
@@ -129,16 +130,56 @@ public sealed class ExternalRedirectTest : IDisposable {
         StartProgram(0x40, 0x43);
         _machine.Cpu.ExecuteNext();
         State.IsHalted = true;
+        int hits = 0;
         _machine.EmulatorBreakpointsManager.ToggleBreakPoint(new AddressBreakPoint(
-            BreakPointType.CPU_CYCLES, State.Cycles, (_, _) => State.IP = Target, true), true);
+            BreakPointType.CPU_CYCLES, State.Cycles, (_, _) => {
+                hits++;
+                State.IP = Target;
+            }, false), true);
 
         // Act
         _machine.Cpu.ExecuteNext();
         _machine.Cpu.ExecuteNext();
 
         // Assert
+        hits.Should().Be(1, "the breakpoint is for one cycle");
         State.IsHalted.Should().BeFalse();
         State.CX.Should().Be(1);
+    }
+
+    [Fact]
+    public void RedirectToCodeThatNothingElseReachesKeepsTheGraphPartitionable() {
+        // Arrange: inc ax / jmp 0000, and a lone jmp 0000 at the target
+        StartProgram(0x40, 0xEB, 0xFD);
+        _machine.Memory.UInt8[Segment, Target] = 0xEB;
+        _machine.Memory.UInt8[Segment, Target + 1] = 0xEE;
+        RunLoopOnce();
+
+        // Act: run the target, which joins the known loop
+        State.IP = Target;
+        RunLoopOnce();
+        RunLoopOnce();
+
+        // Assert
+        State.AX.Should().Be(2);
+        CfgBlocksTestJson.SerializePartitions(_machine.Cpu.ExecutionContextManager)
+            .Should().Contain(new SegmentedAddress(Segment, Target).ToString());
+    }
+
+    [Fact]
+    public void RedirectToKnownCodeDoesNotAddAnEntryPoint() {
+        // Arrange: inc ax / inc bx / jmp 0000
+        StartProgram(0x40, 0x43, 0xEB, 0xFC);
+        RunLoopOnce();
+
+        // Act
+        State.IP = 0x0001;
+        RunLoopOnce();
+
+        // Assert
+        State.BX.Should().Be(2);
+        _machine.Cpu.ExecutionContextManager.ExecutionContextEntryPoints.Keys
+            .Should().Equal(new SegmentedAddress(Segment, 0));
     }
 
     /// <summary>Writes the program at the segment start and an <c>inc cx</c> at the redirect target.</summary>
