@@ -83,8 +83,9 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
     public ICfgNode ToExecute() {
         ICfgNode toExecute = CfgNodeFeeder.GetLinkedCfgNodeToExecute(CurrentExecutionContext);
         if (CurrentExecutionContext.LastExecuted is null
-            && toExecute is CfgInstruction { Predecessors.Count: 0 } instruction) {
-            // No edge leads to the target of a redirect: without an entry point, the dump could not explain its block.
+            && toExecute is CfgInstruction instruction
+            && !_executionContextManager.IsReachableFromEntryPoint(instruction)) {
+            // Only a redirect leads here: without an entry point, the dump could not explain or would miss this code.
             _executionContextManager.RegisterEntryPoint(instruction);
         }
         return toExecute;
@@ -111,19 +112,14 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
     /// at the boundary, on the last node actually executed. While the CPU is halted by HLT, no node runs:
     /// cycles still advance and the CPU waits for a hardware interrupt.
     /// When CS:IP was changed since the previous call, execution resumes at the new address and a halt ends.
+    /// Each call asks for a hardware interrupt at its end, also when a breakpoint changed CS:IP during the call.
     /// </summary>
     public void ExecuteNext() {
-        if (IsRedirected) {
-            CurrentExecutionContext.ForgetExecutionFlow();
-            _state.IsHalted = false;
-        }
+        ResumeAtNewAddressIfRedirected();
         if (_state.IsHalted) {
             _emulatorBreakpointsManager.CheckCpuCycleBreakPoints();
             _state.IncCycles();
-            if (IsRedirected) {
-                // The next step resumes at the new address.
-                return;
-            }
+            ResumeAtNewAddressIfRedirected();
             DeliverExternalInterrupt();
             _addressAfterLastStep = _state.IpSegmentedAddress;
             return;
@@ -153,8 +149,12 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
         _addressAfterLastStep = _state.IpSegmentedAddress;
     }
 
-    private bool IsRedirected =>
-        _state.IP != _addressAfterLastStep.Offset || _state.CS != _addressAfterLastStep.Segment;
+    private void ResumeAtNewAddressIfRedirected() {
+        if (_state.IP != _addressAfterLastStep.Offset || _state.CS != _addressAfterLastStep.Segment) {
+            CurrentExecutionContext.ForgetExecutionFlow();
+            _state.IsHalted = false;
+        }
+    }
 
     /// <summary>
     /// Executes a single CFG node: updates CS:IP logging, runs the compiled execution,
@@ -282,7 +282,8 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
     /// <param name="toExecute">The CFG node currently being executed, which may influence interrupt and context handling.</param>
     private void HandleExternalInterrupt(ICfgNode toExecute) {
         // Before any external interrupt has a chance to execute, check if we landed in a place where context should be switched.
-        if (toExecute.CanCauseContextRestore) {
+        // A breakpoint that redirects away from an IRET ends the step before the IRET runs: it is then not the last executed node.
+        if (toExecute.CanCauseContextRestore && ReferenceEquals(toExecute, CurrentExecutionContext.LastExecuted)) {
             // We only attempt to restore contexts after IRET
             // Otherwise, we may hit via regular flow an instruction that is at the return address of an existing IRET and that is waiting to be restored, and restore it.
             _executionContextManager.RestoreExecutionContextIfNeeded(_state.IpSegmentedAddress);

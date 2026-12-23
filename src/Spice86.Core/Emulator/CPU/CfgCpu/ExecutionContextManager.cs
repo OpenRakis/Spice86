@@ -12,8 +12,11 @@ using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 using Spice86.Core.Emulator.CPU.InterruptDelivery;
 using Spice86.Core.Emulator.Function;
 using Spice86.Core.Emulator.Memory;
+using Spice86.Core.Emulator.ReverseEngineer.Graph;
 using Spice86.Shared.Emulator.Memory;
 using Spice86.Shared.Utils;
+
+using System.Linq;
 
 public class ExecutionContextManager : InstructionReplacer, IClearable {
     private readonly ILogger _loggerService;
@@ -146,7 +149,7 @@ public class ExecutionContextManager : InstructionReplacer, IClearable {
     /// interrupt handlers: these fire on external events with nondeterministic timing and may never be
     /// reached from the program's observed entry points during discovery, yet must still become
     /// generated overrides so generated code can service the interrupt. Also used for the target of a CS:IP
-    /// change from outside the CPU, when no other instruction leads to it.
+    /// change from outside the CPU, when no other entry point leads to it.
     /// </summary>
     /// <param name="node">The entry instruction to register.</param>
     public void RegisterEntryPoint(CfgInstruction node) {
@@ -156,6 +159,18 @@ public class ExecutionContextManager : InstructionReplacer, IClearable {
         }
         nodes.Add(node);
     }
+
+    /// <summary>
+    /// Whether <paramref name="node"/> is an entry point or can be reached from one. Predecessors alone do not tell:
+    /// those of a loop can all be in the loop itself.
+    /// </summary>
+    internal bool IsReachableFromEntryPoint(CfgInstruction node) =>
+        BreadthFirstSearch.Enumerate<ICfgNode>(node, reached => reached.Predecessors).Any(IsEntryPoint);
+
+    private bool IsEntryPoint(ICfgNode node) =>
+        node is CfgInstruction instruction
+        && ExecutionContextEntryPoints.TryGetValue(instruction.Address, out ISet<CfgInstruction>? nodes)
+        && nodes.Contains(instruction);
 
     public override void ReplaceInstruction(CfgInstruction oldInstruction, CfgInstruction newInstruction) {
         if (ExecutionContextEntryPoints.TryGetValue(newInstruction.Address, out ISet<CfgInstruction>? entriesAtAddress)

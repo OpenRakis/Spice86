@@ -300,9 +300,10 @@ It is not supported from a memory, I/O or interrupt breakpoint, or from a device
 When CS:IP changed:
 
 - The next instruction comes from memory at the new address. The queued node does not run. When the change was made between two steps, its breakpoints do not fire either.
-- `LastExecuted`, `NodeToExecuteNextAccordingToGraph` and `CpuFault` of the current context are cleared, so no edge links the previous instruction to the new address. When no other instruction leads to the new address, it is registered as an entry point, so that the CFG dump and the code generator can include it.
-- The execution context, the function call stack and the interrupt shadow stay as they are. A redirect out of an interrupt handler does not end the handler's context.
+- `LastExecuted`, `NodeToExecuteNextAccordingToGraph` and `CpuFault` of the current context are cleared, so no edge links the previous instruction to the new address. When no entry point leads to the new address, it is registered as one, so that the CFG dump and the code generator can include it.
+- The execution context, the function call stack and the interrupt shadow stay as they are. A redirect out of an interrupt handler does not end the handler's context, also when a breakpoint on its `iret` redirects to the return address.
 - A CPU that waits in `HLT` stops waiting (`State.IsHalted` is cleared) and runs the new instruction.
+- `ExecuteNext` asks for a hardware interrupt at its end, as always. After a redirect from a breakpoint, it asks at the new address, before the new instruction runs. A redirect between two steps is not a point where the CPU asks: the new instruction runs first, whether the CPU was in `HLT` or not. The observer passed to `HardwareInterruptGate.HoldDelivery` is called at these same points, so a tool that replays interrupts gets no call between such a redirect and the new instruction.
 
 ## End-to-End Example: Self-Modifying Code
 
