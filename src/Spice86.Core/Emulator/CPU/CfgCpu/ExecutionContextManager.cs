@@ -145,9 +145,10 @@ public class ExecutionContextManager : InstructionReplacer, IClearable {
     /// the graph exporter and the function partitioner. Used to seed emulator-installed hardware
     /// interrupt handlers: these fire on external events with nondeterministic timing and may never be
     /// reached from the program's observed entry points during discovery, yet must still become
-    /// generated overrides so generated code can service the interrupt.
+    /// generated overrides so generated code can service the interrupt. Also used for the target of a CS:IP
+    /// change from outside the CPU, when no other instruction leads to it.
     /// </summary>
-    /// <param name="node">The handler entry instruction to register.</param>
+    /// <param name="node">The entry instruction to register.</param>
     public void RegisterEntryPoint(CfgInstruction node) {
         if (!ExecutionContextEntryPoints.TryGetValue(node.Address, out ISet<CfgInstruction>? nodes)) {
             nodes = new HashSet<CfgInstruction>();

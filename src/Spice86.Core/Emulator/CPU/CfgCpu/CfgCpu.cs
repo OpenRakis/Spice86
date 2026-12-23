@@ -80,7 +80,13 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
     private ExecutionContext CurrentExecutionContext => _executionContextManager.CurrentExecutionContext;
 
     public ICfgNode ToExecute() {
-        return CfgNodeFeeder.GetLinkedCfgNodeToExecute(CurrentExecutionContext);
+        ICfgNode toExecute = CfgNodeFeeder.GetLinkedCfgNodeToExecute(CurrentExecutionContext);
+        if (CurrentExecutionContext.LastExecuted is null
+            && toExecute is CfgInstruction { Predecessors.Count: 0 } instruction) {
+            // No edge leads to the target of a redirect: without an entry point, the dump could not explain its block.
+            _executionContextManager.RegisterEntryPoint(instruction);
+        }
+        return toExecute;
     }
 
     /// <summary>
@@ -112,11 +118,11 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
         }
         if (_state.IsHalted) {
             _emulatorBreakpointsManager.CheckCpuCycleBreakPoints();
+            _state.IncCycles();
             if (IsRedirected) {
                 // The next step resumes at the new address.
                 return;
             }
-            _state.IncCycles();
             DeliverExternalInterrupt();
             _addressAfterLastStep = _state.IpSegmentedAddress;
             return;
