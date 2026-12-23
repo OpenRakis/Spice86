@@ -74,11 +74,17 @@ internal sealed partial class DosBatchExecutionEngine {
         _batchFileContexts.Clear();
     }
 
+    /// <summary>
+    /// True when a batch file other than the generated AUTOEXEC.BAT ran since <see cref="TryStart"/>.
+    /// </summary>
+    internal bool HasEnteredBatchFile { get; private set; }
+
     internal bool TryStart(out LaunchRequest launchRequest) {
         if (_loggerService.IsEnabled(LogLevel.Debug)) {
             _loggerService.LogDebug("BATCH: TryStart - beginning batch execution via AUTOEXEC.BAT");
         }
         _batchFileContexts.Clear();
+        HasEnteredBatchFile = false;
         _lastExitCode = 0;
         return TryExecuteCommandLine($"CALL {AutoExecPath}", out launchRequest);
     }
@@ -270,12 +276,6 @@ internal sealed partial class DosBatchExecutionEngine {
             argumentPart,
             resolvedToken,
             parsedCommandLine.Redirection);
-
-        if (IsBatchPath(commandExecutionContext.ResolvedCommandToken) &&
-            !DosFileExists(commandExecutionContext.ResolvedCommandToken)) {
-            _lastExitCode = 1;
-            return false;
-        }
 
         if (ResolveBatchCommandPath(commandExecutionContext.ResolvedCommandToken, out string batchCommandPath)) {
             if (_loggerService.IsEnabled(LogLevel.Debug)) {

@@ -390,6 +390,9 @@ internal sealed partial class DosBatchExecutionEngine {
         }
         BatchFileContext context = new BatchFileContext(dosPath, lines, arguments, Array.Empty<string>());
         _batchFileContexts.Push(context);
+        if (!string.Equals(dosPath, AutoExecPath, StringComparison.OrdinalIgnoreCase)) {
+            HasEnteredBatchFile = true;
+        }
         return true;
     }
 

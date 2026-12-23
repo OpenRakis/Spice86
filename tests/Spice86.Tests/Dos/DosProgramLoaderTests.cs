@@ -4,6 +4,8 @@ using FluentAssertions;
 
 using Spice86.Shared.Emulator.Errors;
 
+using System.Text;
+
 using Xunit;
 
 /// <summary>
@@ -78,10 +80,11 @@ public class DosProgramLoaderTests {
     }
 
     [Theory]
-    [InlineData("< MISSING.TXT", "redirection")]
-    [InlineData(">", "command line")]
-    public void ProgramWhoseCommandLineCannotBeAppliedIsAFailedStart(string arguments, string reason) {
-        RunFromTemporaryCDrive("HALT.COM", [HltOpcode], arguments,
+    [InlineData("HALT.COM", "< MISSING.TXT", "redirection")]
+    [InlineData("HALT.COM", ">", "command line")]
+    [InlineData("START.BAT", ">", "command line")]
+    public void ProgramWhoseCommandLineCannotBeAppliedIsAFailedStart(string fileName, string arguments, string reason) {
+        RunFromTemporaryCDrive(fileName, [HltOpcode], arguments,
             (spice86, programPath) => AssertRunReportsFailedStart(spice86, programPath, reason));
     }
 
@@ -96,15 +99,13 @@ public class DosProgramLoaderTests {
             (spice86, programPath) => AssertRunReportsFailedStart(spice86, programPath, "InsufficientMemory"));
     }
 
-    /// <summary>
-    /// A command that already carries an extension is probed by its exact name only: the FOO.EXE.BAT shadow,
-    /// which holds only a comment and would end normally, must not run when FOO.EXE is absent.
-    /// </summary>
-    [Fact]
-    public void BatchFileWhoseFirstProgramIsMissingIsAFailedStart() {
-        RunFromTemporaryCDrive("START.BAT", "FOO.EXE"u8.ToArray(), null,
-            (spice86, programPath) => AssertRunReportsFailedStart(spice86, programPath, "FOO.EXE"),
-            cDrive => File.WriteAllText(Path.Join(cDrive, "FOO.EXE.BAT"), "REM"));
+    [Theory]
+    [InlineData("FOO.EXE\r\nBAR.EXE\r\nREM", "FOO.EXE")]
+    [InlineData("FOO.BAT", "FOO.BAT")]
+    [InlineData(":TOP\r\nFOO.EXE\r\nGOTO TOP", "FOO.EXE")]
+    public void BatchFileThatStartsNoneOfItsProgramsIsAFailedStart(string script, string firstMissingProgram) {
+        RunFromTemporaryCDrive("START.BAT", Encoding.ASCII.GetBytes(script), null,
+            (spice86, programPath) => AssertRunReportsFailedStart(spice86, programPath, firstMissingProgram));
     }
 
     [Theory]
@@ -120,13 +121,12 @@ public class DosProgramLoaderTests {
     }
 
     private static void RunFromTemporaryCDrive(string fileName, byte[] content, string? arguments,
-        Action<Spice86DependencyInjection, string> assert, Action<string>? prepareCDrive = null) {
+        Action<Spice86DependencyInjection, string> assert) {
         string cDrive = Path.GetFullPath($"c_drive_{Guid.NewGuid():N}");
         Directory.CreateDirectory(cDrive);
         try {
             string programPath = Path.Join(cDrive, fileName);
             File.WriteAllBytes(programPath, content);
-            prepareCDrive?.Invoke(cDrive);
             using Spice86Creator creator = new(
                 binName: programPath,
                 maxCycles: 1000L,
