@@ -17,6 +17,8 @@ internal sealed class DosBatchProgramLoader : DosProgramLoader {
         : base(options, memory, state, int21Handler, loggerService) {
     }
 
+    protected override bool CanEndWhileLoading => true;
+
     protected override DosExecResult LoadLaunchRequest(LaunchRequest launchRequest,
         DosExecParameterBlock paramBlock) {
         if (launchRequest is BootLaunchRequest bootLaunchRequest) {

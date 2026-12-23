@@ -5,6 +5,7 @@ namespace Spice86.Core.Emulator;
 using Spice86.Core.Emulator.StateSerialization;
 using Spice86.Core.Emulator.VM;
 using Spice86.Core.Emulator.VM.Input.Recording;
+using Spice86.Shared.Emulator.Errors;
 using Spice86.Shared.Interfaces;
 
 /// <summary>
@@ -47,14 +48,25 @@ public sealed class ProgramExecutor : IDisposable {
         _executionPolicy = executionPolicy;
         _inputReplayDriver = inputReplayDriver;
         _loggerService = loggerService;
-        programBootstrapper.LoadInitialProgram();
+        StartError = programBootstrapper.LoadInitialProgram();
     }
+
+    /// <summary>
+    /// Names the initial program and says why it could not be started, or <c>null</c> when it was loaded.
+    /// <see cref="Run"/> throws when this is set.
+    /// </summary>
+    public string? StartError { get; }
 
     /// <summary>
     /// Starts the loaded program.
     /// </summary>
+    /// <exception cref="UnrecoverableException">The initial program could not be started, see <see cref="StartError"/>.</exception>
     public void Run() {
         try {
+            if (StartError is not null) {
+                throw new UnrecoverableException(StartError);
+            }
+
             if (_loggerService.IsEnabled(LogLevel.Information)) {
                 _loggerService.LogInformation("Starting the emulation loop");
             }

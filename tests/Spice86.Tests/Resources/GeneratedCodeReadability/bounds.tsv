@@ -187,8 +187,6 @@ batch_exit_inside_call_stops_all.ivt.spec	program	0	0	0	0	1	5	5	0	0	0	0	0	14	2	s
 batch_exit_inside_call_stops_all.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	138	1	-
 batch_exit_stops_execution.ivt.spec	program	0	0	0	0	1	5	5	0	0	0	0	0	14	2	serviceCalls.Dos>=1
 batch_exit_stops_execution.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	138	1	-
-batch_explicit_extension_no_suffixed_shadow.ivt.spec	program	0	0	0	0	0	0	0	0	0	0	0	0	2	0	-
-batch_explicit_extension_no_suffixed_shadow.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	105	0	-
 batch_for_bare_star.ivt.spec	program	0	0	0	0	0	0	0	0	0	0	0	0	2	0	-
 batch_for_bare_star.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	105	0	-
 batch_for_comma_semicolon_delimiters.ivt.spec	program	0	0	0	0	3	6	6	1	2	1	0	0	15	3	serviceCalls.Dos>=1

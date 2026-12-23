@@ -157,6 +157,8 @@ Spice86 -e program.exe --CpuHeavyLog \
   --version                          Display version information.
 ```
 
+In headless mode, the exit code is not 0 when the program cannot be started or when the emulation fails.
+
 ### Sound Blaster and OPL/Adlib Gold Options
 
 - SbType: Sound Blaster card type. Values: None, SB1, SB2, SBPro1, SBPro2, Sb16, GameBlaster, AdlibGold.
