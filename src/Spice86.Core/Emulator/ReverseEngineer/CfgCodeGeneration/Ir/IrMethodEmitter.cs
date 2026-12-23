@@ -81,6 +81,7 @@ internal sealed class IrMethodEmitter(
         TypedSignatures? typedSignatures) {
         IrMethod irMethod = timer.Measure("lift",
             () => _lifter.Lift(method, exitEffects, callEffects, faultReads, typedSignatures));
+        CpuValues liftedWrites = IrExitReliability.WritesOf(irMethod);
         int liftedBlocks = irMethod.Blocks.Count;
         int liftedStatements = irMethod.Blocks.Sum(block => block.Statements.Count);
         if (branchProbes is not null) {
@@ -137,7 +138,8 @@ internal sealed class IrMethodEmitter(
             IrStackSlots.ComputeNeutral(irMethod, pipeline.Ssa, entryFactSet, context.Policy);
         return new PreparedMethod(method, irMethod, pipeline.Ssa, pipeline.DosCalls,
             structured.EntryDispatch, body,
-            structured.Targets, emission, framePlan, savedPairs, entryFactSet, stackSlots);
+            structured.Targets, emission, framePlan, savedPairs, entryFactSet, stackSlots,
+            liftedWrites);
     }
 
     /// <summary>The entry facts of <paramref name="irMethod"/>'s own blocks: only entries the

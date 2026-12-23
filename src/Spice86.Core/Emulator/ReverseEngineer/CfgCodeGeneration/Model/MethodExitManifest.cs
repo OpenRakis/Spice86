@@ -1,0 +1,14 @@
+namespace Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Model;
+
+/// <summary>
+/// An instruction that ends a run of a generated method, with the registers and flags that are not proved to
+/// have the original program's values once the call of the method has returned. Every other register and flag
+/// is equal if the call started with equal registers, flags and memory.
+/// </summary>
+/// <param name="Segment">Segment of the return, or of the instruction that transfers to another
+/// method.</param>
+/// <param name="Offset">Offset of that instruction.</param>
+/// <param name="UnreliableRegisters">The registers and flags that can differ, by their names in
+/// <c>CSharpOverrideHelper</c> (<c>AX</c>, <c>AH</c>, <c>CarryFlag</c>). For a transfer they hold for the
+/// return of the call, after the methods it transfers to have run.</param>
+public sealed record MethodExitManifest(ushort Segment, ushort Offset, IReadOnlyList<string> UnreliableRegisters);

@@ -1,0 +1,202 @@
+namespace Spice86.Tests.CfgCodeGeneration;
+
+using FluentAssertions;
+
+using Spice86.Core.CLI;
+using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration;
+using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Model;
+using Spice86.Core.Emulator.ReverseEngineer.FunctionPartitioning.Model;
+using Spice86.Shared.Emulator.Memory;
+using Spice86.Tests.AsmFixtures;
+
+using Xunit;
+
+/// <summary>
+/// Runs generated methods one by one against the interpreter: each recorded call starts with the
+/// interpreter's registers and memory, and may end with other values only in the registers and flags the
+/// manifest lists as unreliable for the exit the call took.
+/// </summary>
+public class UnreliableRegistersTest {
+    /// <summary>The names the manifest gives the flags, by the names of the snapshots.</summary>
+    private static readonly Dictionary<string, string> FlagNames = new() {
+        ["CF"] = "CarryFlag", ["PF"] = "ParityFlag", ["AF"] = "AuxiliaryFlag", ["ZF"] = "ZeroFlag",
+        ["SF"] = "SignFlag", ["OF"] = "OverflowFlag", ["DF"] = "DirectionFlag"
+    };
+
+    [Theory]
+    [InlineData("idiom_typed_signature.spec")]
+    [InlineData("idiom_relaxation_abandoned_stack_slots.spec.stk")]
+    [InlineData("int_service_calls.ivt.spec")]
+    [InlineData("callstackunwind.spec")]
+    [InlineData("cc_recursive_summary.spec")]
+    [InlineData("cc_saved_registers_xchg_escape.spec")]
+    [InlineData("cc_stack_argument_interrupt_write.spec")]
+    [InlineData("cc_tail_call_refinement.spec")]
+    [InlineData("data_jump_tables_segments.spec")]
+    [InlineData("jump2.spec")]
+    [InlineData("partition_shared_tail.spec")]
+    [InlineData("redirectedreturn.spec")]
+    public void OnlyListedRegistersDifferAfterACall(string key) {
+        // Act
+        List<ReplayedCall> calls = Replay(key, AsmFidelity.Optimized);
+
+        // Assert
+        calls.Should().NotBeEmpty();
+        calls.SelectMany(call => call.UnlistedDifferences).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("cc_saved_registers_xchg_escape.spec")]
+    [InlineData("cc_recursive_summary.spec")]
+    [InlineData("jump2.spec")]
+    public void ALeftOutRegisterThatDiffersIsFound(string key) {
+        // Arrange
+        ReplayedCall call = Replay(key, AsmFidelity.Optimized).First(call => call.Different.Count > 0);
+        string leftOut = call.Unreliable.First(listed => call.Different.Any(name => Covers(listed, name)));
+
+        // Act
+        ReplayedCall withoutIt = call with { Unreliable = call.Unreliable.Except([leftOut]).ToHashSet() };
+
+        // Assert
+        withoutIt.UnlistedDifferences.Should().NotBeEmpty("{0} differs and is no longer listed", leftOut);
+    }
+
+    [Theory]
+    [InlineData("idiom_typed_signature.spec")]
+    [InlineData("cc_recursive_summary.spec")]
+    [InlineData("int_service_calls.ivt.spec")]
+    [InlineData("jump2.spec")]
+    public void NothingIsUnreliableAtAsmExact(string key) {
+        // Act
+        List<ReplayedCall> calls = Replay(key, AsmFidelity.Exact);
+
+        // Assert
+        GeneratedMethodManifest[] methods = [.. Generate(key, AsmFidelity.Exact).Methods];
+        methods.SelectMany(method => method.Exits).Should().NotBeEmpty()
+            .And.OnlyContain(exit => exit.UnreliableRegisters.Count == 0);
+        methods.SelectMany(method => method.SkippedStackWrites).Should().BeEmpty();
+        calls.Should().NotBeEmpty().And.OnlyContain(call => call.Different.Count == 0);
+    }
+
+    [Fact]
+    public void AnExitListsWhatTheMethodWritesAndNoCallerReads() {
+        // Act: compute writes AX, DX and the status flags, and its caller stores AL and DL.
+        GeneratedMethodManifest method = Generate("idiom_typed_signature.spec", AsmFidelity.Optimized).Methods
+            .Single(method => method.Name == "unknown_F000_0013_F0013");
+
+        // Assert
+        MethodExitManifest exit = method.Exits.Should().ContainSingle().Subject;
+        (exit.Segment, exit.Offset).Should().Be(((ushort)0xF000, (ushort)0x001D));
+        exit.UnreliableRegisters.Should().BeEquivalentTo(["AH", "DH", .. FlagNames.Values.Except(["DirectionFlag"])]);
+    }
+
+    [Fact]
+    public void SkippedStackWritesListTheReservedArgumentAndTheDroppedSave() {
+        // Act
+        GeneratedCodeManifest manifest =
+            Generate("idiom_relaxation_abandoned_stack_slots.spec.stk", AsmFidelity.Optimized);
+
+        // Assert: the call of callee_q reserves its argument word, and callee_q does not push BP.
+        manifest.Methods.SelectMany(method => method.SkippedStackWrites).Should().BeEquivalentTo([
+            new SkippedStackWriteManifest(0xF000, 0x0021, 0, 2),
+            new SkippedStackWriteManifest(0xF000, 0x002D, -2, 2)
+        ]);
+    }
+
+    [Fact]
+    public void ExitsSurviveAJsonRoundTrip() {
+        // Arrange
+        GeneratedMethodManifest method = new("Sample", [new MethodEntryManifest(0x1000, 0x0010)], [], [], []) {
+            Exits = [new MethodExitManifest(0x1000, 0x0020, ["AH", "CarryFlag"])],
+            SkippedStackWrites = [new SkippedStackWriteManifest(0x1000, 0x0012, -6, 6)]
+        };
+
+        // Act
+        GeneratedMethodManifest read =
+            GeneratedCodeManifest.FromJson(new GeneratedCodeManifest([method]).ToJson()).Methods[0];
+
+        // Assert
+        read.Exits.Should().BeEquivalentTo(method.Exits);
+        read.SkippedStackWrites.Should().Equal(method.SkippedStackWrites);
+    }
+
+    private static GeneratedCodeManifest Generate(string key, AsmFidelity fidelity) {
+        using AsmRunScope discovery = GeneratedScenarioCatalog.Case(key).DiscoveryScenario.Prepare();
+        return Generate(discovery, fidelity).Manifest;
+    }
+
+    private static GeneratedCSharpProgram Generate(AsmRunScope discovery, AsmFidelity fidelity) {
+        CfgPartitionedProgram program = GeneratedCodeMachineTestRunner.GenerateProgram(discovery).Program;
+        return new CfgCSharpGenerator(new GeneratorOptions {
+            Policy = discovery.Fixture.Settings.GenerationPolicy with { Fidelity = fidelity }
+        }).Generate(program);
+    }
+
+    private static List<ReplayedCall> Replay(string key, AsmFidelity fidelity) {
+        GeneratedScenarioCase scenario = GeneratedScenarioCatalog.Case(key);
+        using AsmRunScope discovery = scenario.DiscoveryScenario.Prepare();
+        GeneratedCSharpProgram generated = Generate(discovery, fidelity);
+        MethodReplay replay = new(generated.Manifest.Methods.SelectMany(method => method.Entries)
+            .Select(entry => new SegmentedAddress(entry.Segment, entry.Offset)).Distinct());
+        using (AsmRunScope scope = GeneratedCodeMachineTestRunner
+                   .WithMachineSetup(scenario.DiscoveryScenario, replay.Install).Prepare(discovery.RunKey)) {
+            AsmFixtureRunner.RunEmulated(scope, JitMode.InterpretedOnly).Dispose();
+        }
+
+        using CompiledGeneratedOverride compiled = new GeneratedOverrideCompiler().CompileSupplier(generated);
+        using AsmRunScope replayScope = scenario.DiscoveryScenario.Prepare(discovery.RunKey);
+        using AsmFixtureRun run = new(replayScope.Fixture.Settings.CreateOverrideCreator(compiled.Supplier),
+            replayScope);
+        List<ReplayedCall> calls = [];
+        foreach (RecordedCall call in replay.Calls) {
+            if (MethodReplay.Run(call, run.Machine,
+                    run.DependencyInjection.FunctionCatalogue.FunctionInformations) is { } replayed) {
+                calls.Add(new ReplayedCall(call, call.Return.DifferentRegisters(replayed.After),
+                    UnreliableAfter(call, replayed.Entries, generated.Manifest)));
+            }
+        }
+        return calls;
+    }
+
+    /// <summary>The lists of the exits the call took: the return that ended it when the last method run has
+    /// it, else every exit of that method, and every exit of the methods before it.</summary>
+    private static HashSet<string> UnreliableAfter(RecordedCall call, IReadOnlyList<SegmentedAddress> entries,
+        GeneratedCodeManifest manifest) {
+        HashSet<string> unreliable = [];
+        for (int i = 0; i < entries.Count; i++) {
+            List<MethodExitManifest> exits = [.. manifest.Methods
+                .Where(method => method.Entries.Any(entry => IsAt(entry.Segment, entry.Offset, entries[i])))
+                .SelectMany(method => method.Exits)];
+            List<MethodExitManifest> last = [.. exits
+                .Where(exit => IsAt(exit.Segment, exit.Offset, call.LastInstruction))];
+            unreliable.UnionWith((i == entries.Count - 1 && last.Count != 0 ? last : exits)
+                .SelectMany(exit => exit.UnreliableRegisters));
+        }
+        return unreliable;
+    }
+
+    private static bool IsAt(ushort segment, ushort offset, SegmentedAddress address) =>
+        new SegmentedAddress(segment, offset) == address;
+
+    /// <param name="Call">The interpreted call.</param>
+    /// <param name="Different">The registers and flags the generated method left different, as the manifest
+    /// names their narrowest differing part.</param>
+    /// <param name="Unreliable">The names the manifest lists for the exit.</param>
+    private sealed record ReplayedCall(RecordedCall Call, IReadOnlyList<string> Different,
+        IReadOnlySet<string> Unreliable) {
+        public IEnumerable<string> UnlistedDifferences => Different
+            .Where(name => !Unreliable.Any(listed => Covers(listed, name)))
+            .Select(name => $"{name} after the call of {Call.Entry.Address} that returned at {Call.LastInstruction}");
+    }
+
+    /// <summary>Whether the listed register contains the differing part: <c>EAX</c> and <c>AX</c> contain
+    /// <c>AL</c> and <c>AH</c>.</summary>
+    private static bool Covers(string listed, string part) =>
+        listed == FlagNames.GetValueOrDefault(part, part) || listed == "E" + part || part switch {
+            "EAXHigh" or "EBXHigh" or "ECXHigh" or "EDXHigh" or "ESIHigh" or "EDIHigh" or "EBPHigh" =>
+                listed == part[..3],
+            "AL" or "AH" or "BL" or "BH" or "CL" or "CH" or "DL" or "DH" =>
+                listed == part[..1] + "X" || listed == "E" + part[..1] + "X",
+            _ => false
+        };
+}
