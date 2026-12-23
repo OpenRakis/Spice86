@@ -34,6 +34,12 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
     private readonly EmulatorBreakpointsManager _emulatorBreakpointsManager;
     private readonly IPauseHandler _pauseHandler;
 
+    /// <summary>
+    /// CS:IP as the last step left it. A different CS:IP at the next step means that something outside the CPU
+    /// changed it, and that the queued node is not the one to run.
+    /// </summary>
+    private SegmentedAddress _addressAfterLastStep;
+
     public CfgCpu(IMemory memory, State state, IOPortDispatcher ioPortDispatcher, CallbackHandler callbackHandler,
         DualPic dualPic, EmulatorBreakpointsManager emulatorBreakpointsManager,
         IPauseHandler pauseHandler,
@@ -97,12 +103,22 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
     /// cold path steps a single node. <see cref="HandleExternalInterrupt"/> fires exactly once
     /// at the boundary, on the last node actually executed. While the CPU is halted by HLT, no node runs:
     /// cycles still advance and the CPU waits for a hardware interrupt.
+    /// When CS:IP was changed since the previous call, execution resumes at the new address and a halt ends.
     /// </summary>
     public void ExecuteNext() {
+        if (IsRedirected) {
+            CurrentExecutionContext.ForgetExecutionFlow();
+            _state.IsHalted = false;
+        }
         if (_state.IsHalted) {
             _emulatorBreakpointsManager.CheckCpuCycleBreakPoints();
+            if (IsRedirected) {
+                // The next step resumes at the new address.
+                return;
+            }
             _state.IncCycles();
             DeliverExternalInterrupt();
+            _addressAfterLastStep = _state.IpSegmentedAddress;
             return;
         }
 
@@ -126,7 +142,11 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
         }
 
         HandleExternalInterrupt(lastExecuted);
+        _addressAfterLastStep = _state.IpSegmentedAddress;
     }
+
+    private bool IsRedirected =>
+        _state.IP != _addressAfterLastStep.Offset || _state.CS != _addressAfterLastStep.Segment;
 
     /// <summary>
     /// Executes a single CFG node: updates CS:IP logging, runs the compiled execution,
@@ -143,7 +163,7 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
             // is paused, and the validation must then observe the redirected state.
             _pauseHandler.WaitIfPaused();
             if (_state.CS != node.Address.Segment || _state.IP != node.Address.Offset) {
-                CurrentExecutionContext.NodeToExecuteNextAccordingToGraph = null;
+                CurrentExecutionContext.ForgetExecutionFlow();
                 return false;
             }
         }
@@ -214,6 +234,7 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
         _executionContextManager.CurrentExecutionContext.FunctionHandler.Call(CallType.MACHINE, _state.IpSegmentedAddress, null, null);
         // expected return address from machine start is never defined.
         _executionContextManager.SignalNewExecutionContext(_state.IpSegmentedAddress, SegmentedAddress.ZERO);
+        _addressAfterLastStep = _state.IpSegmentedAddress;
     }
 
     public void SignalEnd() {
