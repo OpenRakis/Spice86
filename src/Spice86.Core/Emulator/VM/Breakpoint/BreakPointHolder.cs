@@ -154,13 +154,15 @@ public class BreakPointHolder {
 
     private bool TriggerBreakPointsFromList(List<BreakPoint> breakPointList, long address) {
         bool triggered = false;
-        for (int i = breakPointList.Count - 1; i >= 0; i--) {
-            BreakPoint breakPoint = breakPointList[i];
-            if (!breakPoint.Matches(address)) {
+        // Loop over a copy: an action that writes to code removes the breakpoints of the instruction it changes.
+        BreakPoint[] breakPoints = breakPointList.ToArray();
+        for (int i = breakPoints.Length - 1; i >= 0; i--) {
+            BreakPoint breakPoint = breakPoints[i];
+            if (!breakPointList.Contains(breakPoint) || !breakPoint.Matches(address)) {
                 continue;
             }
             if (breakPoint.IsRemovedOnTrigger) {
-                breakPointList.RemoveAt(i);
+                breakPointList.Remove(breakPoint);
                 UnregisterBreakPointAt(breakPoint);
             }
             // trigger it later because action might try to delete it

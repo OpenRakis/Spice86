@@ -81,7 +81,8 @@
             FontSize="14"
             ColumnPadding="30"
             FontFamily="Cascadia Code,JetBrains Mono,Monospace,monospace"
-            Document="{Binding StructureMemory}">
+            Document="{Binding StructureMemory}"
+            IsEnabled="{Binding IsPaused}">
                 <avaloniaHex:HexEditor.Columns>
                     <rendering:OffsetColumn />
                     <rendering:HexColumn />

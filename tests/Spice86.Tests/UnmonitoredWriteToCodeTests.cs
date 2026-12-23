@@ -18,6 +18,7 @@ public sealed class UnmonitoredWriteToCodeTests : IDisposable {
     private const uint LoopStart = 0xF0003;
     private const uint LoopEnd = 0xF0005;
     private const byte IncBx = 0x43;
+    private const byte IncDx = 0x42;
     private const int PatchedIteration = 5;
 
     private readonly string _programPath = Path.Join(Path.GetTempPath(), $"{Guid.NewGuid()}.bin");
@@ -104,6 +105,24 @@ public sealed class UnmonitoredWriteToCodeTests : IDisposable {
         });
 
         valueAfterWriteRam.Should().Be(0x12);
+    }
+
+    [Fact]
+    public void WriteRamFromAWriteBreakpointOnTheSameCodeTriggersItOnce() {
+        EmulatorBreakpointsManager? breakpoints = null;
+        int triggered = 0;
+
+        State state = RunLoop(LoopEnd, memory => {
+            // Added after the code ran, so the breakpoints that WriteRam removes come before this one.
+            breakpoints?.ToggleBreakPoint(new AddressBreakPoint(BreakPointType.MEMORY_WRITE, LoopStart, (_, _) => {
+                triggered++;
+                memory.WriteRam([IncDx], LoopStart);
+            }, false), true);
+            memory.UInt8[LoopStart] = IncBx;
+        }, arrange: machine => breakpoints = machine.EmulatorBreakpointsManager);
+
+        triggered.Should().Be(1);
+        (state.AX, state.BX, state.DX).Should().Be((5, 5, 0), "the monitored write ends last");
     }
 
     private State RunLoop(uint patchAddress, Action<IMemory> patch, Action<Machine>? arrange = null,
