@@ -159,26 +159,37 @@ public class EmulationStateDataWriter : EmulationStateDataIoHandler {
     }
 
     private IReadOnlyList<(string Name, SegmentedAddress Address)> WriteGeneratedCSharp(CfgCpuSnapshot cfgCpuSnapshot) {
-        // Without code to generate, the dump writes an empty result instead of aborting. It keeps the project of
-        // an earlier dump, which can hold code the user rewrote. Genuine generation failures on a full graph still
-        // propagate loudly.
+        // Genuine generation failures on a full graph propagate loudly.
         GeneratedCSharpProgram generated = cfgCpuSnapshot.PartitionedProgram is { } program
             ? _cfgCSharpDumper.Generate(program, _progress)
             : GeneratedCSharpProgram.Empty(cfgCpuSnapshot.Exported.Graph.Truncated
                 ? GeneratedCSharpProgram.TruncatedReason
                 : GeneratedCSharpProgram.PartitioningFailedReason);
-        WritePhase(DumpPhase.CodeSource, CfgGeneratedCSharpDirectory, () => _cfgCSharpDumper.Write(generated, CfgGeneratedCSharpDirectory));
         if (generated.EmptyReason is { } reason) {
-            string project = Path.GetFileName(GeneratedProjectDirectory);
-            _progress.Warning($"No C# code was generated. {reason} "
-                + $"{project} was not written. If the folder has a project, it is from an earlier dump.");
-        } else {
-            WritePhase(DumpPhase.CodeProject, GeneratedProjectDirectory, () => _cfgCSharpDumper.WriteProject(
-                generated, GeneratedProjectDirectory, ComputeExpectedChecksum()));
+            WriteEmptyCSharp(generated, reason);
+            return [];
         }
+        WritePhase(DumpPhase.CodeSource, CfgGeneratedCSharpDirectory, () => _cfgCSharpDumper.Write(generated, CfgGeneratedCSharpDirectory));
+        WritePhase(DumpPhase.CodeProject, GeneratedProjectDirectory, () => _cfgCSharpDumper.WriteProject(
+            generated, GeneratedProjectDirectory, ComputeExpectedChecksum()));
         return generated.DataSymbolLabels
             .Select(label => (label.Name, label.Address))
             .ToList();
+    }
+
+    /// <summary>Writes the result of a dump without code. It keeps the project of an earlier dump, which can
+    /// hold code the user rewrote. A write failure is only a warning, so that the rest of the dump, which does
+    /// not depend on the generated code, is still saved.</summary>
+    private void WriteEmptyCSharp(GeneratedCSharpProgram generated, string reason) {
+        try {
+            WritePhase(DumpPhase.CodeSource, CfgGeneratedCSharpDirectory, () => _cfgCSharpDumper.Write(generated, CfgGeneratedCSharpDirectory));
+        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            _progress.Warning($"{Path.GetFileName(CfgGeneratedCSharpDirectory)} could not be written, so its files can be "
+                + $"from an earlier dump: {ex.Message}");
+        }
+        string project = Path.GetFileName(GeneratedProjectDirectory);
+        _progress.Warning($"No C# code was generated. {reason} "
+            + $"{project} was not written. If the folder has a project, it is from an earlier dump.");
     }
 
     /// <summary>

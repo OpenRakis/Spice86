@@ -18,16 +18,21 @@ internal static partial class GeneratedOverrideNames {
     /// <summary>The file (without directory) holding the generated override supplier class.</summary>
     public const string SupplierFileName = SupplierClassName + ".cs";
 
-    /// <summary>Whether <paramref name="fileName"/> is a source file name the generator uses: the
-    /// supplier, a part of the override class, or a globals or tables class of a segment register or of
-    /// a known segment.</summary>
+    /// <summary>Whether <paramref name="fileName"/> is a source file name the generator uses: an
+    /// override file, or a globals or tables class of a segment register or of a known segment.</summary>
     public static bool IsGeneratedSourceFile(string fileName) =>
-        fileName == SupplierFileName
-        || (fileName.StartsWith(OverrideClassName, StringComparison.Ordinal)
-            && fileName.EndsWith(".cs", StringComparison.Ordinal))
-        || DataClassFileName().IsMatch(fileName);
+        IsOverrideSourceFile(fileName) || DataClassFileName().IsMatch(fileName);
 
-    [GeneratedRegex("^([C-G]s|Image(Minus)?[0-9A-F]{4,}|Segment[0-9A-F]{4})(Globals|Tables)\\.cs$")]
+    /// <summary>Whether <paramref name="fileName"/> is a name the generator uses for the supplier or
+    /// for a part of the override class.</summary>
+    public static bool IsOverrideSourceFile(string fileName) =>
+        fileName == SupplierFileName || OverridePartFileName().IsMatch(fileName);
+
+    [GeneratedRegex("^" + OverrideClassName
+        + @"(\.[0-9A-F]{4}(\.[0-9]+)?|\.Support\.(Wiring|Guards|Stubs(\.[0-9]+)?))?\.cs$")]
+    private static partial Regex OverridePartFileName();
+
+    [GeneratedRegex(@"^([C-G]s|Image(Minus)?[0-9A-F]{4}|Segment[0-9A-F]{4})(Globals|Tables)\.cs$")]
     private static partial Regex DataClassFileName();
 
     /// <summary>The support file (without directory) holding the class declaration, segment

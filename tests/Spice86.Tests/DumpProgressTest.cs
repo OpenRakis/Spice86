@@ -132,8 +132,7 @@ public class DumpProgressTest {
         run.ProgramExecutor.Run();
         string dumpFolder = run.EmulatorStateSerializer.EmulatorStateSerializationFolder.Folder;
         Dictionary<string, string> projectFiles = ReadFiles(Path.Join(dumpFolder, "GeneratedProject"));
-        run.Machine.CfgCpu.ExecutionContextManager.ExecutionContextEntryPoints.Clear();
-        run.FunctionCatalogue.FunctionInformations.Clear();
+        RemovePartitionRoots(run);
         List<string> messages = new();
         run.DumpProgressReporter.MessageLogged += messages.Add;
 
@@ -149,6 +148,38 @@ public class DumpProgressTest {
         File.ReadAllText(Path.Join(sourceFolder, "CfgGeneratedOverrides.cs"))
             .Should().StartWith("// The CFG could not be partitioned");
         ReadFiles(Path.Join(dumpFolder, "GeneratedProject")).Should().BeEquivalentTo(projectFiles);
+    }
+
+    [Fact]
+    public void DumpWithoutCodeSavesTheRestWhenTheSourceFolderCannotBeWritten() {
+        // Arrange: a file has the name of the generated source folder.
+        using TempFile dumpDirectory = new(nameof(DumpWithoutCodeSavesTheRestWhenTheSourceFolderCannotBeWritten));
+        using Spice86Creator creator = new("add", recordedDataDirectory: dumpDirectory.Path);
+        using Spice86DependencyInjection run = creator.Create();
+        run.ProgramExecutor.Run();
+        string dumpFolder = run.EmulatorStateSerializer.EmulatorStateSerializationFolder.Folder;
+        string sourceFolder = Path.Join(dumpFolder, "spice86dumpCfgGeneratedOverrides");
+        Directory.Delete(sourceFolder, recursive: true);
+        File.WriteAllText(sourceFolder, "not a folder");
+        RemovePartitionRoots(run);
+        List<string> messages = new();
+        List<DumpPhase> phases = new();
+        run.DumpProgressReporter.MessageLogged += messages.Add;
+        run.DumpProgressReporter.PhaseBegan += phases.Add;
+
+        // Act
+        run.EmulatorStateSerializer.EmulationStateDataWriter.Write();
+
+        // Assert
+        phases.Should().EndWith([DumpPhase.CodeSource, DumpPhase.Symbols, DumpPhase.Breakpoints]);
+        messages.Should().ContainSingle(message => message.StartsWith("spice86dumpCfgGeneratedOverrides could not be written"));
+        messages.Should().ContainSingle(message => message.StartsWith("No C# code was generated"));
+    }
+
+    /// <summary>Removes the roots the partitioner needs, so that partitioning fails.</summary>
+    private static void RemovePartitionRoots(Spice86DependencyInjection run) {
+        run.Machine.CfgCpu.ExecutionContextManager.ExecutionContextEntryPoints.Clear();
+        run.FunctionCatalogue.FunctionInformations.Clear();
     }
 
     private static Dictionary<string, string> ReadFiles(string directory) =>
