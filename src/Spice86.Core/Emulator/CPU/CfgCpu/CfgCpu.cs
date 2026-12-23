@@ -11,6 +11,7 @@ using Spice86.Core.Emulator.CPU.CfgCpu.InstructionExecutor.Expressions;
 using Spice86.Core.Emulator.CPU.CfgCpu.Linker;
 using Spice86.Core.Emulator.CPU.CfgCpu.Logging;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
+using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction.SelfModifying;
 using Spice86.Core.Emulator.CPU.Exceptions;
 using Spice86.Core.Emulator.CPU.InterruptDelivery;
 using Spice86.Core.Emulator.Devices.ExternalInput;
@@ -141,7 +142,8 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
             _executionContextManager.ExecutingNode = nextToExecute;
         }
 
-        HandleExternalInterrupt(lastExecuted);
+        // A breakpoint that changes the instruction it stops on makes another node run in place of lastExecuted.
+        HandleExternalInterrupt(CurrentExecutionContext.LastExecuted ?? lastExecuted);
         _addressAfterLastStep = _state.IpSegmentedAddress;
     }
 
@@ -152,19 +154,31 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
     /// Executes a single CFG node: updates CS:IP logging, runs the compiled execution,
     /// handles any <see cref="CpuException"/> via the instruction execution helper, increments
     /// cycles, and records last-executed / next-to-execute state. Returns <c>false</c> when a
-    /// CpuException was observed, signalling the caller to stop stepping.
+    /// CpuException was observed or a breakpoint redirected the CPU or changed the instruction, signalling
+    /// the caller to stop stepping.
     /// </summary>
     internal bool ExecuteOneNode(ICfgNode node) {
         _executionContextManager.ExecutingNode = node;
+        bool instructionChanged = false;
         if (_emulatorBreakpointsManager.HasActiveBreakpoints) {
-            _emulatorBreakpointsManager.CheckExecutionBreakPointsAt(
-                MemoryUtils.ToPhysicalAddress(node.Address.Segment, node.Address.Offset));
+            if (node is SelectorNode) {
+                // Execution breakpoints fire on the instruction it selects, which follows at the same address.
+                _emulatorBreakpointsManager.CheckCpuCycleBreakPoints();
+            } else {
+                _emulatorBreakpointsManager.CheckExecutionBreakPointsAt(
+                    MemoryUtils.ToPhysicalAddress(node.Address.Segment, node.Address.Offset));
+            }
             // Wait before validating CS:IP: a debugger can redirect execution while the CPU
             // is paused, and the validation must then observe the redirected state.
             _pauseHandler.WaitIfPaused();
             if (_state.CS != node.Address.Segment || _state.IP != node.Address.Offset) {
                 CurrentExecutionContext.ForgetExecutionFlow();
                 return false;
+            }
+            if (!node.IsLive) {
+                instructionChanged = true;
+                node = LinkChangedInstruction();
+                _executionContextManager.ExecutingNode = node;
             }
         }
 
@@ -192,7 +206,18 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
         CurrentExecutionContext.LastExecuted = node;
         CurrentExecutionContext.NodeToExecuteNextAccordingToGraph = nextToExecute;
 
-        return !faulted;
+        return !faulted && !instructionChanged;
+    }
+
+    /// <summary>
+    /// Returns the instruction now in memory at CS:IP after a breakpoint changed the one about to run. It runs in
+    /// the same step, so its breakpoints do not fire again.
+    /// </summary>
+    private CfgInstruction LinkChangedInstruction() {
+        CurrentExecutionContext.NodeToExecuteNextAccordingToGraph = null;
+        // Records the edge. The result can be a selector node, which has no choice left to make.
+        ToExecute();
+        return CfgNodeFeeder.GetInstructionFromMemoryAtIp();
     }
 
     /// <summary>
