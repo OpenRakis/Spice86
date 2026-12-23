@@ -342,7 +342,7 @@ Two artifacts are produced in the dump folder:
   - `Program.cs` forwards all your arguments to Spice86 and defaults in `--OverrideSupplierClassName`, `--UseCodeOverride true`, and the program's `--ExpectedChecksum` (so the overrides cannot run against a different binary).
   - `CfgGeneratedOverrides.cs` contains the generated overrides.
 
-When no instruction ran (for example a dump taken before the program starts) and no recorded CFG was reloaded, there is no code to generate. There is none either when the recorded CFG cannot be partitioned into functions, which is an error in Spice86. The dump then logs a warning, `CfgGeneratedOverrides.cs` holds only a comment that says why, and the generated files of an earlier dump are removed from `GeneratedProject/`. Files you added there stay.
+When no instruction ran (for example a dump taken before the program starts) and no recorded CFG was reloaded, there is no code to generate. There is none either when the recorded CFG cannot be partitioned into functions, which is an error in Spice86. The dump then logs a warning, `CfgGeneratedOverrides.cs` in `spice86dumpCfgGeneratedOverrides/` holds only a comment that says why, and `GeneratedProject/` is not written. A project of an earlier dump stays there, with your changes.
 
 Run it like a normal .NET project, passing the path to your executable:
 

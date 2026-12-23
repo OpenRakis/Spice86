@@ -159,19 +159,22 @@ public class EmulationStateDataWriter : EmulationStateDataIoHandler {
     }
 
     private IReadOnlyList<(string Name, SegmentedAddress Address)> WriteGeneratedCSharp(CfgCpuSnapshot cfgCpuSnapshot) {
-        // Without a partitioned program the dump writes an empty result instead of aborting or leaving the code
-        // of an earlier dump. Genuine generation failures on a full graph still propagate loudly.
+        // Without code to generate, the dump writes an empty result instead of aborting. It keeps the project of
+        // an earlier dump, which can hold code the user rewrote. Genuine generation failures on a full graph still
+        // propagate loudly.
         GeneratedCSharpProgram generated = cfgCpuSnapshot.PartitionedProgram is { } program
             ? _cfgCSharpDumper.Generate(program, _progress)
             : GeneratedCSharpProgram.Empty(cfgCpuSnapshot.Exported.Graph.Truncated
                 ? GeneratedCSharpProgram.TruncatedReason
                 : GeneratedCSharpProgram.PartitioningFailedReason);
         WritePhase(DumpPhase.CodeSource, CfgGeneratedCSharpDirectory, () => _cfgCSharpDumper.Write(generated, CfgGeneratedCSharpDirectory));
-        WritePhase(DumpPhase.CodeProject, GeneratedProjectDirectory, () => _cfgCSharpDumper.WriteProject(
-            generated, GeneratedProjectDirectory, ComputeExpectedChecksum()));
         if (generated.EmptyReason is { } reason) {
+            string project = Path.GetFileName(GeneratedProjectDirectory);
             _progress.Warning($"No C# code was generated. {reason} "
-                + $"{Path.GetFileName(GeneratedProjectDirectory)} has no runnable project.");
+                + $"{project} was not written. If the folder has a project, it is from an earlier dump.");
+        } else {
+            WritePhase(DumpPhase.CodeProject, GeneratedProjectDirectory, () => _cfgCSharpDumper.WriteProject(
+                generated, GeneratedProjectDirectory, ComputeExpectedChecksum()));
         }
         return generated.DataSymbolLabels
             .Select(label => (label.Name, label.Address))

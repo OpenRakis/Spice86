@@ -73,34 +73,16 @@ internal sealed class CfgCSharpDumper {
         }
     }
 
-    /// <summary>Deletes the sources, manifest, entry point and project file an earlier
-    /// <see cref="WriteProject"/> wrote. User files stay, and so does the props file next to the project:
-    /// a packaged install does not write one, so it can be the user's.</summary>
-    private static void DeleteStaleProject(string projectDirectory, GeneratedCSharpProgram generated) {
-        if (!Directory.Exists(projectDirectory)) {
-            return;
-        }
-        DeleteStaleGeneratedFiles(projectDirectory, generated);
-        File.Delete(Path.Join(projectDirectory, GeneratedCodeManifest.FileName));
-        File.Delete(Path.Join(projectDirectory, GeneratedProjectScaffolder.CsProjFileName));
-        File.Delete(Path.Join(projectDirectory, GeneratedProjectScaffolder.ProgramFileName));
-    }
-
     /// <summary>
     /// Emits a self-contained, runnable project (csproj + Program.cs + <paramref name="generated"/>'s source
     /// text as the overrides file) into <paramref name="projectDirectory"/>. Re-running overwrites the files in
-    /// place and removes the generated files of an earlier dump. An empty program emits nothing and
-    /// removes the project an earlier dump emitted.
+    /// place and removes the generated files of an earlier dump. Do not call it for an empty
+    /// program: users rewrite the generated code in this project, so a dump without code keeps it.
     /// </summary>
     /// <param name="generated">The generated program, from <see cref="Generate"/>.</param>
     /// <param name="projectDirectory">The target project folder; created if missing.</param>
     /// <param name="expectedChecksum">Uppercase SHA-256 hex of the program, baked into Program.cs.</param>
     public void WriteProject(GeneratedCSharpProgram generated, string projectDirectory, string expectedChecksum) {
-        if (generated.Files.Count == 0) {
-            DeleteStaleProject(projectDirectory, generated);
-            return;
-        }
-
         Directory.CreateDirectory(projectDirectory);
 
         string csProjPath = Path.Join(projectDirectory, GeneratedProjectScaffolder.CsProjFileName);

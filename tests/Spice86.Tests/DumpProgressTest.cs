@@ -94,8 +94,8 @@ public class DumpProgressTest {
         firstRun.ProgramExecutor.Run();
         string dumpFolder = firstRun.EmulatorStateSerializer.EmulatorStateSerializationFolder.Folder;
         string projectFolder = Path.Join(dumpFolder, "GeneratedProject");
-        string userFile = Path.Join(projectFolder, "Notes.cs");
-        File.WriteAllText(userFile, "// user notes\n");
+        File.AppendAllText(Path.Join(projectFolder, "CfgGeneratedOverrides.cs"), "// user edit\n");
+        Dictionary<string, string> projectFiles = ReadFiles(projectFolder);
         using Spice86Creator secondCreator = new("add", recordedDataDirectory: dumpDirectory.Path);
         using Spice86DependencyInjection secondRun = secondCreator.Create();
         List<string> messages = new();
@@ -109,7 +109,8 @@ public class DumpProgressTest {
         // Assert
         messages.Should().ContainSingle(message => message.StartsWith("No C# code was generated")
             && message.Contains("no instruction ran"));
-        phases.Should().EndWith([DumpPhase.Symbols, DumpPhase.Breakpoints], "the rest of the dump still runs");
+        phases.Should().EndWith([DumpPhase.CodeSource, DumpPhase.Symbols, DumpPhase.Breakpoints],
+            "no project is written and the rest of the dump still runs");
         string sourceFolder = Path.Join(dumpFolder, "spice86dumpCfgGeneratedOverrides");
         Directory.EnumerateFiles(sourceFolder).Select(Path.GetFileName).Should().BeEquivalentTo(
             ["CfgGeneratedOverrides.cs", GeneratedCodeManifest.FileName]);
@@ -119,9 +120,7 @@ public class DumpProgressTest {
             File.ReadAllText(Path.Join(sourceFolder, GeneratedCodeManifest.FileName)));
         manifest.Methods.Should().BeEmpty("the manifest of the first dump describes files that are gone");
         manifest.AddressMap.Should().BeEmpty();
-        Directory.EnumerateFiles(projectFolder).Select(Path.GetFileName).Should().BeEquivalentTo(
-            ["Notes.cs", "Directory.Build.props"],
-            "a project left by the first dump would run code this dump did not generate");
+        ReadFiles(projectFolder).Should().BeEquivalentTo(projectFiles, "users rewrite the generated code in the project");
     }
 
     [Fact]
@@ -132,6 +131,7 @@ public class DumpProgressTest {
         using Spice86DependencyInjection run = creator.Create();
         run.ProgramExecutor.Run();
         string dumpFolder = run.EmulatorStateSerializer.EmulatorStateSerializationFolder.Folder;
+        Dictionary<string, string> projectFiles = ReadFiles(Path.Join(dumpFolder, "GeneratedProject"));
         run.Machine.CfgCpu.ExecutionContextManager.ExecutionContextEntryPoints.Clear();
         run.FunctionCatalogue.FunctionInformations.Clear();
         List<string> messages = new();
@@ -148,9 +148,11 @@ public class DumpProgressTest {
             ["CfgGeneratedOverrides.cs", GeneratedCodeManifest.FileName]);
         File.ReadAllText(Path.Join(sourceFolder, "CfgGeneratedOverrides.cs"))
             .Should().StartWith("// The CFG could not be partitioned");
-        Directory.EnumerateFiles(Path.Join(dumpFolder, "GeneratedProject")).Select(Path.GetFileName)
-            .Should().BeEquivalentTo(["Directory.Build.props"]);
+        ReadFiles(Path.Join(dumpFolder, "GeneratedProject")).Should().BeEquivalentTo(projectFiles);
     }
+
+    private static Dictionary<string, string> ReadFiles(string directory) =>
+        Directory.EnumerateFiles(directory).ToDictionary(path => Path.GetFileName(path), File.ReadAllText);
 
     [Fact]
     public void TwoWritesDoNotOverlap() {
