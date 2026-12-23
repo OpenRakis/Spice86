@@ -449,6 +449,7 @@ internal sealed class GeneratedCodeMachineTestRunner {
         WriteUntypedCensus(UntypedCensusLine.Format(GoldenKey(settings), generatedProgram.UntypedMethods));
         // GeneratedCodeMetricsAssertions.WriteTightenedBounds(parts);
         GeneratedCodeMetricsAssertions.AssertInvariants(parts, generatedProgram.SourceText, methods);
+        PrintedControlTransfers.AssertInManifest(generatedProgram, compilation.SyntaxTrees, GoldenKey(settings));
         return compiler.CompileSupplier(compilation);
     }
 

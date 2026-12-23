@@ -226,7 +226,9 @@ internal sealed class CfgCSharpGenerator {
 
         progress.BeginPhase(DumpPhase.CodePrinting);
         List<PrintedMethod> methodTexts = new(plan.Methods.Count);
-        List<(MethodPlan Method, TypedSignature? Signature)> manifestMethods = new(plan.Methods.Count);
+        IrControlTransfers controlTransfers = new(context, plan);
+        List<(MethodPlan Method, TypedSignature? Signature, IReadOnlyList<ControlTransferManifest> Transfers)>
+            manifestMethods = new(plan.Methods.Count);
         List<(SegmentedAddress Address, int Bytes)> droppedStackSlots = [];
         for (int i = 0; i < prepared.Length; i++) {
             PreparedMethod preparedMethod = prepared[i];
@@ -239,7 +241,8 @@ internal sealed class CfgCSharpGenerator {
                 .Select(save => (save.Site, save.Bytes)));
             List<MethodInstructionLine> instructionLines =
                 methodEmitter.Print(methodWriter, analyzed, analysis, timer);
-            manifestMethods.Add((preparedMethod.Method, analyzed.Signature));
+            manifestMethods.Add((preparedMethod.Method, analyzed.Signature,
+                controlTransfers.Of(preparedMethod)));
             bool support = program.Inputs.ProgramImages.IsSupportCode(preparedMethod.Method.Nodes
                 .OfType<CfgInstruction>()
                 .Select(instruction => instruction.Address.Linear)
@@ -322,15 +325,17 @@ internal sealed class CfgCSharpGenerator {
         };
     }
 
-    /// <summary>The manifest of the printed program: every method with its entries and typed signature, and
-    /// the probe sites present in <paramref name="methodTexts"/>.</summary>
+    /// <summary>The manifest of the printed program: every method with its entries, typed signature and
+    /// control transfers, and the probe sites present in <paramref name="methodTexts"/>.</summary>
     private static GeneratedCodeManifest BuildManifest(
-        List<(MethodPlan Method, TypedSignature? Signature)> methods, BranchProbeSites? branchProbes,
+        List<(MethodPlan Method, TypedSignature? Signature, IReadOnlyList<ControlTransferManifest> Transfers)> methods,
+        BranchProbeSites? branchProbes,
         IEnumerable<string> methodTexts, List<AddressMapEntryManifest> addressMap) {
         ILookup<string, BranchProbeSite> sitesByMethod =
             (branchProbes?.SitesIn(methodTexts) ?? []).ToLookup(site => site.Method);
         List<GeneratedMethodManifest> manifestMethods = new(methods.Count);
-        foreach ((MethodPlan method, TypedSignature? signature) in methods) {
+        foreach ((MethodPlan method, TypedSignature? signature,
+                IReadOnlyList<ControlTransferManifest> transfers) in methods) {
             manifestMethods.Add(new GeneratedMethodManifest(
                 method.MethodName,
                 method.Entries.Select(entry =>
@@ -338,7 +343,9 @@ internal sealed class CfgCSharpGenerator {
                 ManifestValues(signature?.Parameters),
                 ManifestValues(signature?.Outputs),
                 sitesByMethod[method.MethodName].Select(site => new ProbeSiteManifest(site.Id, site.Kind,
-                    site.Address?.Segment, site.Address?.Offset, site.Text)).ToList()));
+                    site.Address?.Segment, site.Address?.Offset, site.Text)).ToList()) {
+                Transfers = transfers
+            });
         }
         return new GeneratedCodeManifest(manifestMethods) { AddressMap = addressMap };
     }
