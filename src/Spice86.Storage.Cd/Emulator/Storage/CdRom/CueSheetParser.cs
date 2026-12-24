@@ -42,6 +42,10 @@ public sealed class CueSheetParser {
             } else if (line.StartsWith("POSTGAP ", StringComparison.OrdinalIgnoreCase)) {
                 string msfPart = line.Substring("POSTGAP ".Length).Trim();
                 currentPostgap = MsfToFrames(msfPart);
+                // POSTGAP follows the INDEX lines of its track.
+                foreach (CueEntry entry in entries.Where(e => e.TrackNumber == currentTrackNumber)) {
+                    entry.Postgap = currentPostgap;
+                }
             } else if (line.StartsWith("INDEX ", StringComparison.OrdinalIgnoreCase)) {
                 ParseIndexLine(line, currentFile, currentFileType, currentTrackMode, currentTrackNumber, currentPregap, currentPostgap, entries);
             }
