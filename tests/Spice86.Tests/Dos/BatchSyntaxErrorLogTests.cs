@@ -81,6 +81,8 @@ public sealed class BatchSyntaxErrorLogTests : IDisposable {
     [InlineData("for %c in (A) >>OUT.TXT game.exe")]
     [InlineData("FOR")]
     [InlineData("FOR C IN (A) DO GAME.EXE")]
+    [InlineData("FOR % IN (A) DO GAME.EXE")]
+    [InlineData("FOR %% IN (A) DO GAME.EXE")]
     [InlineData("FOR %C (A) DO GAME.EXE")]
     [InlineData("FOR %C IN A DO GAME.EXE")]
     [InlineData("FOR %C IN (A DO GAME.EXE")]
