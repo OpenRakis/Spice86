@@ -396,6 +396,10 @@ internal static class GeneratedCodeMetricsCollector {
             DistinctGotoTargetsPerMethod += GotoTargets.Count;
         }
 
+        /// <summary>The parameters of <paramref name="node"/> that hold the entry value of a status
+        /// flag: the entry assignment copies them to a flag, or a caller passes a flag for them. A
+        /// parameter the method assigns is a register local that starts with the entry value, so its
+        /// reads are local reads and it is left out.</summary>
         private HashSet<string> StatusFlagBoundParameters(SyntaxNode node) {
             HashSet<string> names = new(StringComparer.Ordinal);
             SemanticModel model = _models[node.SyntaxTree];
@@ -426,6 +430,9 @@ internal static class GeneratedCodeMetricsCollector {
                     }
                 }
             }
+            names.ExceptWith(node.DescendantNodes().OfType<IdentifierNameSyntax>()
+                .Where(IsAssignmentTarget)
+                .Select(target => target.Identifier.ValueText));
             return names;
         }
 
@@ -672,11 +679,11 @@ internal static class GeneratedCodeMetricsCollector {
         }
 
         /// <summary>Whether <paramref name="node"/> names a flag the IR actually reads: a status
-        /// flag name that is not a generated flag use, or a typed flag parameter that is not the
-        /// entry assignment to its flag and not a member name (<c>r.carryFlag</c> reads a
+        /// flag name or a typed flag parameter that is not a generated flag use. A parameter also
+        /// must not be the entry assignment to its flag or a member name (<c>r.carryFlag</c> reads a
         /// service call result tuple, not the CPU flag). A generic <c>flagN</c> name counts only
-        /// when it binds to a parameter: a promoted flag local of the same shape is a local, not
-        /// a flag read.</summary>
+        /// when <see cref="StatusFlagBoundParameters"/> has it: a promoted flag local of the same
+        /// shape is a local, not a flag read.</summary>
         private bool IsCountedFlagName(IdentifierNameSyntax node) {
             string name = node.Identifier.ValueText;
             bool flagName = TypedFlagParameterNames.Contains(name)
@@ -685,7 +692,7 @@ internal static class GeneratedCodeMetricsCollector {
                 && !IsFlagParameterEntryAssignment(node)
                 && (node.Parent is not MemberAccessExpressionSyntax memberAccess
                     || memberAccess.Name != node);
-            return (StatusFlagNames.Contains(name) && !IsGeneratedFlagUse(node)) || typedParameterRead;
+            return (StatusFlagNames.Contains(name) || typedParameterRead) && !IsGeneratedFlagUse(node);
         }
 
         public override void VisitCheckedExpression(CheckedExpressionSyntax node) {
@@ -756,10 +763,10 @@ internal static class GeneratedCodeMetricsCollector {
             && assignment.Left is IdentifierNameSyntax flag
             && StatusFlagNames.Contains(flag.Identifier.ValueText);
 
-        /// <summary>Whether <paramref name="node"/> is a flag name the typed-signature surface
-        /// prints without a matching IR flag read: a flag output in a <c>return</c>, a flag
-        /// argument of a typed call's <c>() => f(...)</c> lambda, or a flag argument of an
-        /// <c>_Asm</c> entry wrapper's call.</summary>
+        /// <summary>Whether <paramref name="node"/> is a flag or flag parameter name the
+        /// typed-signature surface prints without a matching IR flag read: a flag output in a
+        /// <c>return</c>, a flag argument of a typed call's <c>() => f(...)</c> lambda, or a
+        /// flag argument of an <c>_Asm</c> entry wrapper's call.</summary>
         private static bool IsGeneratedFlagUse(IdentifierNameSyntax node) =>
             node.Ancestors().Any(ancestor => ancestor switch {
                 ReturnStatementSyntax or SimpleLambdaExpressionSyntax or ParenthesizedLambdaExpressionSyntax => true,

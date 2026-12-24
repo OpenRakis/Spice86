@@ -599,6 +599,8 @@ control_break_roundtrip.a20.ivt.spec	program	0	0	0	1	9	14	6	4	4	10	0	0	28	1	serv
 control_break_roundtrip.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	136	1	-
 convention_conditional_flag_input.spec	program	0	0	0	0	9	13	7	1	1	2	0	0	30	2	-
 convention_conditional_flag_input.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	7	0	-
+convention_flag_parameters.spec	program	0	0	0	0	16	22	17	2	2	4	0	0	54	3	-
+convention_flag_parameters.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	11	0	-
 convention_landing_outputs.spec	program	0	0	0	0	10	27	18	2	2	4	0	0	67	0	AluCalls<=0 AluCalls+Casts<=0 AluCalls+StatusFlagReads<=0 BreakStatements<=0 CheckExternalEvents<=9 CompoundAssignments<=0 ContinueStatements<=0 DistinctGotoTargets<=0 DoLoops<=0 FailAsUntested<=0 FlagAssignments<=0 ForLoops<=0 GlobalAccesses>=8 GotoStatements<=0 IfStatements<=0 Labels<=0 Lines<=171 LocationAccesses>=8 MemoryAccesses<=8 MethodVariables<=2 Methods<=15 RawMemoryAccesses<=0 SavedPairs<=0 StackCalls<=0 StatusFlagReads<=0 TryStatements<=0 TupleSwaps<=0 UncheckedExpressions<=0 VerifySpeculativeEntryOrFail<=0 Warnings<=0 WhileTrueLoops<=0
 convention_landing_outputs.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	21	0	AluCalls<=0 AluCalls+Casts<=0 AluCalls+StatusFlagReads<=0 BreakStatements<=0 CheckExternalEvents<=0 CompoundAssignments<=0 ContinueStatements<=0 DistinctGotoTargets<=0 DoLoops<=0 FailAsUntested<=0 FlagAssignments<=0 ForLoops<=0 GotoStatements<=0 IfStatements<=0 Labels<=0 Lines<=90 MemoryAccesses<=0 MethodVariables<=0 Methods<=1 RawMemoryAccesses<=0 SavedPairs<=0 StackCalls<=0 StatusFlagReads<=0 TryStatements<=0 TupleSwaps<=0 UncheckedExpressions<=0 VerifySpeculativeEntryOrFail<=0 Warnings<=0 WhileTrueLoops<=0
 convention_resolved_calls.spec	program	0	0	4	0	56	68	51	4	5	7	0	0	229	3	deviceCalls.Pit>=1

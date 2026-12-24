@@ -1751,6 +1751,19 @@ internal static class AsmFixtureCatalog {
         });
     }
 
+    /// <summary>Runs convention_flag_parameters: the stored results prove a routine passes its CF
+    /// input on to its callee, and a routine that sometimes clears CF reads the right value.</summary>
+    public static AsmFixture ConventionFlagParameters() {
+        return ResultFixture(new AsmRunSettings { BinName = "convention_flag_parameters", MaxCycles = 1000 }, result => {
+            result.Memory.UInt16[0x2000, 0x0200].Should().Be(0x11, "the callee adds the caller's stc");
+            result.Memory.UInt16[0x2000, 0x0202].Should().Be(0x10, "the callee adds the caller's clc");
+            result.Memory.UInt8[0x2000, 0x0204].Should().Be(1, "cx=0: the first setc reads the caller's stc");
+            result.Memory.UInt8[0x2000, 0x0205].Should().Be(1, "cx=0: the second setc reads the caller's stc");
+            result.Memory.UInt8[0x2000, 0x0206].Should().Be(0, "cx=0: setc reads the caller's clc");
+            result.Memory.UInt8[0x2000, 0x0207].Should().Be(0, "cx=1: the routine clears CF");
+        });
+    }
+
     /// <summary>Runs convention_return_outputs: the stored results prove a return exit keeps the
     /// flags and writes callers (and redirected-return landings) observe and drops the rest. The
     /// strict gate proves s6_si_dead's promoted SI local is still written back at its ret: no

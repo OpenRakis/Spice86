@@ -56,6 +56,51 @@ public class GeneratedCodeMetricsCollectorTest {
     }
 
     [Fact]
+    public void CountsFlagParameterReadsButNotTheOnesACallPassesOn() {
+        // Arrange: Typed reads its flag parameter in the condition and passes it on to Other.
+        string members = """
+            public ushort Typed(ushort word1, bool flag1) {
+                CarryFlag = flag1;
+                if (flag1) { word1++; }
+                AX = NearCall(0xF000, 0x0010, () => Other(word1, flag1));
+                return AX;
+            }
+            public ushort Other(ushort word1, bool flag1) => word1;
+            public Action Typed_Asm() {
+                AX = Typed(AX, CarryFlag);
+                return NearRet();
+            }
+            """;
+
+        // Act
+        GeneratedCodeMetrics metrics = CollectFromMembers(members);
+
+        // Assert
+        metrics.StatusFlagReads.Should().Be(1);
+    }
+
+    [Fact]
+    public void DoesNotCountReadsOfAnAssignedFlagParameter() {
+        // Arrange: the parameter is assigned, so it is a register local with an entry value.
+        string members = """
+            public void Typed(ushort word1, bool flag1) {
+                if (word1 != 0) { flag1 = false; }
+                AL = (byte)(flag1 ? 1 : 0);
+            }
+            public Action Typed_Asm() {
+                Typed(CX, CarryFlag);
+                return NearRet();
+            }
+            """;
+
+        // Act
+        GeneratedCodeMetrics metrics = CollectFromMembers(members);
+
+        // Assert
+        metrics.StatusFlagReads.Should().Be(0);
+    }
+
+    [Fact]
     public void CountsStackPushAndPopCalls() {
         // Arrange
         string body = """
@@ -850,8 +895,12 @@ public class GeneratedCodeMetricsCollectorTest {
         return compilation;
     }
 
-    private static GeneratedCodeMetrics CollectFromMethodBody(string body) {
-        GeneratedCompilation compilation = CompileMethodBody(body);
+    private static GeneratedCodeMetrics CollectFromMethodBody(string body) => CollectFrom(body, "");
+
+    private static GeneratedCodeMetrics CollectFromMembers(string members) => CollectFrom("", members);
+
+    private static GeneratedCodeMetrics CollectFrom(string body, string members) {
+        GeneratedCompilation compilation = CompileMethodBody(body, members);
         using MemoryStream stream = compilation.PeStream;
         return GeneratedCodeMetricsCollector.Collect("test", compilation);
     }
