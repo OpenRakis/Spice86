@@ -1572,7 +1572,7 @@ internal static class AsmFixtureCatalog {
                     result.Memory.UInt16[0x2000, 0x602].Should().Be(0x2000, $"{binName}: start sets SS to 0x2000");
                     result.Memory.UInt16[0x2000, 0x600].Should().Be(0x1000, $"{binName}: the stack is balanced at the end");
                 });
-            case "call_to_next_instruction":
+            case "code_after_call_runs_twice":
                 return ResultRegionFixture(new AsmRunSettings { BinName = binName }, ResultRegion(0x43,
                     (0x40, 1, 0x02), (0x41, 1, 0x02), (0x42, 1, 0x02)));
             case "into_both_outcomes":

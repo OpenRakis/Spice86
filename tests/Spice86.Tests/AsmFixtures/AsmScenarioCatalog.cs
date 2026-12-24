@@ -959,7 +959,7 @@ internal static class AsmScenarioCatalog {
                 .WithUncomparedRam(0x20FFA, 2,
                     "the IRQ 0 frame's pushed return IP: on a back edge the generated loop header checks events after its first instruction, one instruction later than the interpreter delivers, so the frame returns to the next instruction"),
             PartitionScenario("interrupt_call_pushed_flags").WithGeneratedCodeChecks(GeneratedCodeFeatureChecks.InterruptCallPushedFlags),
-            PartitionScenario("call_to_next_instruction"),
+            PartitionScenario("code_after_call_runs_twice"),
             PartitionScenario("into_both_outcomes", AsmScenarioEngineAssertions.IntoBothOutcomes),
             AsmScenario.FromFixture("int9_keeps_interrupted_flags",
                     AsmFixtureCatalog.Int9KeepsInterruptedFlags)
