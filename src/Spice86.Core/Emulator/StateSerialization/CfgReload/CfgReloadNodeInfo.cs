@@ -21,4 +21,10 @@ internal sealed record CfgReloadNodeInfo {
     /// <c>_speculativeCounter</c> reconstruct correctly from contained nodes.
     /// </summary>
     [JsonPropertyName("speculative")] public bool? Speculative { get; init; }
+
+    /// <summary>
+    /// The addresses a return instruction went to as a jump, as <c>segment:offset</c> strings sorted
+    /// ordinally; omitted when empty. Optional: dumps written before this field existed carry none.
+    /// </summary>
+    [JsonPropertyName("returnJumpTargets")] public string[]? ReturnJumpTargets { get; init; }
 }

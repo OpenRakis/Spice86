@@ -72,6 +72,9 @@ internal sealed class CfgNodeReconstructor {
         NullifySignatureAndUseValue(parsed, storedBytes);
 
         parsed.MaxSuccessorsCount = nodeInfo.MaxSucc;
+        foreach (string target in nodeInfo.ReturnJumpTargets ?? []) {
+            parsed.ReturnJumpTargets.Add(ReloadAddressParser.ParseOrThrow(target, "return jump target"));
+        }
         return parsed;
     }
 

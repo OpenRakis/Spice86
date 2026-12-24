@@ -34,8 +34,8 @@ public class FunctionHandlerReturnTrackingTest {
         context.FunctionHandler.Call(callType, firstEntry, ReturnAddress(0x0101), null, "first");
         context.FunctionHandler.Call(callType, secondEntry, ReturnAddress(0x0201), null, "second");
         context.FunctionHandler.Call(callType, thirdEntry, ReturnAddress(0x0301), null, "third");
-        // The callee pushed extra data, so the stack no longer sits at any frame's post-call level.
-        context.State.SP = (ushort)(context.State.SP - 2);
+        // The callee dropped the frames above the match, so the stack no longer sits at any frame's post-call level.
+        context.State.SP = (ushort)(context.State.SP + 2);
         WriteReturnAddressOnStack(context, callType, ReturnAddress(0x0201));
 
         context.FunctionHandler.Ret(callType, null);

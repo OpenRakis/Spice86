@@ -47,6 +47,12 @@ public sealed class CfgInstruction : CfgNode {
     /// </summary>
     public CorrespondingCall? CurrentCorrespondingCall { get; set; }
 
+    /// <summary>
+    /// The addresses this return instruction went to while no tracked call matched it, so it was used as a
+    /// jump. The same instruction can also have returned a call to one of these addresses.
+    /// </summary>
+    public ISet<SegmentedAddress> ReturnJumpTargets { get; } = new HashSet<SegmentedAddress>();
+
     private InstructionNode? _instructionAst;
     private IVisitableAstNode? _executionAst;
 

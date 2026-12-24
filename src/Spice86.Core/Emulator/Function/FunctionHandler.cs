@@ -213,7 +213,7 @@ public class FunctionHandler {
         }
 
         FunctionCallStackMatch? returnMatch = _callerStack.FindReturnMatch(actualReturnAddress);
-        if (returnMatch is { } deeperMatch) {
+        if (returnMatch is { } deeperMatch && !IsStackBelowFrameOf(deeperMatch.FunctionCall)) {
             SetCorrespondingCall(ret, currentFunctionCall.Initiator, InstructionSuccessorType.CallToMisalignedReturn);
             HandleReturn(returnCallType, currentFunctionCall, false, true, actualReturnAddress);
             _callerStack.PopThrough(deeperMatch);
@@ -221,7 +221,7 @@ public class FunctionHandler {
             return;
         }
 
-        ClearCorrespondingCall(ret);
+        RecordReturnJump(ret, actualReturnAddress);
         HandleReturn(returnCallType, currentFunctionCall, false, true, actualReturnAddress);
         LogVerboseReturn(returnCallType, currentFunctionCall);
     }
@@ -232,9 +232,12 @@ public class FunctionHandler {
         }
     }
 
-    private static void ClearCorrespondingCall(CfgInstruction? ret) {
+    private static void RecordReturnJump(CfgInstruction? ret, SegmentedAddress? target) {
         if (ret is not null && ret.IsReturn) {
             ret.CurrentCorrespondingCall = null;
+            if (target is not null) {
+                ret.ReturnJumpTargets.Add(target.Value);
+            }
         }
     }
 
@@ -350,6 +353,11 @@ public class FunctionHandler {
 
 
     private SegmentedAddress CurrentStackAddress => new(_state.SS, _state.SP);
+
+    /// <summary>Whether the return address of <paramref name="call"/> is still on the stack after a return from
+    /// the current stack address, so that return cannot be the one of the call.</summary>
+    private bool IsStackBelowFrameOf(FunctionCall call) =>
+        _state.SS == call.StackAddressAfterCall.Segment && _state.SP < call.StackAddressAfterCall.Offset;
 
     private void LogUnalignedReturn(FunctionCall currentFunctionCall, FunctionInformation currentFunctionInformation,
         CallType returnCallType, SegmentedAddress? expectedReturnAddress,

@@ -49,6 +49,7 @@ public class CfgGraphReloadTest {
         ["selfmodifycall"],
         ["selfmodifyterminator"],
         ["lockprefix"],
+        ["return_jump_shared_return"],
     ];
 
     /// <summary>
