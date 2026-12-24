@@ -6,6 +6,7 @@ using Spice86.Shared.Interfaces;
 using Spice86.Shared.Utils;
 
 using System.Diagnostics;
+using System.Linq;
 using System.Text;
 
 /// <summary>
@@ -79,27 +80,21 @@ public class GdbCommandRegisterHandler {
     /// <param name="commandContent">The content of the command specifying the values of all registers in hex format.</param>
     /// <returns>OK, or an error when a register is missing or CS:IP cannot hold a value. An error changes no register.</returns>
     public string WriteAllRegisters(string commandContent) {
-        try {
-            if (commandContent.Length % 2 != 0 || commandContent.Length < RegisterCount * HexDigitsPerRegister) {
-                return RefuseWrite(commandContent);
-            }
-            byte[] data = ConvertUtils.HexToByteArray(commandContent);
-            if (!CanWrite(ProgramCounterIndex, ReadValue(data, ProgramCounterIndex))
-                || !CanWrite(CodeSegmentIndex, ReadValue(data, CodeSegmentIndex))) {
-                return RefuseWrite(commandContent);
-            }
-            // From the last register to the first: $pc must win over CS, which has a higher index.
-            for (int i = RegisterCount - 1; i >= 0; i--) {
-                SetRegisterValue(i, ReadValue(data, i));
-            }
-
-            return _gdbIo.GenerateResponse("OK");
-        } catch (FormatException nfe) {
-            if (_loggerService.IsEnabled(LogLevel.Error)) {
-                _loggerService.LogError(nfe, "Register write requested but could not understand the request {CommandContent}", commandContent);
-            }
-            return _gdbIo.GenerateUnsupportedResponse();
+        if (commandContent.Length % 2 != 0 || commandContent.Length < RegisterCount * HexDigitsPerRegister
+            || !IsHex(commandContent)) {
+            return RefuseWrite(commandContent);
         }
+        byte[] data = ConvertUtils.HexToByteArray(commandContent);
+        if (!CanWrite(ProgramCounterIndex, ReadValue(data, ProgramCounterIndex))
+            || !CanWrite(CodeSegmentIndex, ReadValue(data, CodeSegmentIndex))) {
+            return RefuseWrite(commandContent);
+        }
+        // From the last register to the first: $pc must win over CS, which has a higher index.
+        for (int i = RegisterCount - 1; i >= 0; i--) {
+            SetRegisterValue(i, ReadValue(data, i));
+        }
+
+        return _gdbIo.GenerateResponse("OK");
     }
 
     /// <summary>
@@ -109,21 +104,23 @@ public class GdbCommandRegisterHandler {
     /// <returns>OK, or an error when the command is malformed or CS:IP cannot hold the value. An error changes no register.</returns>
     public string WriteRegister(string commandContent) {
         string[] split = commandContent.Split("=");
-        if (split.Length != 2 || split[1].Length != HexDigitsPerRegister) {
+        if (split.Length != 2 || split[0].Length is 0 or > HexDigitsPerRegister
+            || split[1].Length != HexDigitsPerRegister || !split.All(IsHex)) {
             return RefuseWrite(commandContent);
         }
-        try {
-            int registerIndex = ParseRegisterIndex(split[0]);
-            uint registerValue = ConvertUtils.Swap32(ConvertUtils.ParseHex32(split[1]));
-            if (!CanWrite(registerIndex, registerValue)) {
-                return RefuseWrite(commandContent);
-            }
-            SetRegisterValue(registerIndex, registerValue);
-            return _gdbIo.GenerateResponse("OK");
-        } catch (Exception e) when (e is FormatException or OverflowException) {
+        int registerIndex = ParseRegisterIndex(split[0]);
+        uint registerValue = ConvertUtils.Swap32(ConvertUtils.ParseHex32(split[1]));
+        if (!CanWrite(registerIndex, registerValue)) {
             return RefuseWrite(commandContent);
         }
+        SetRegisterValue(registerIndex, registerValue);
+        return _gdbIo.GenerateResponse("OK");
     }
+
+    /// <summary>
+    /// The number parsers also accept white space and a 0x prefix, which are not valid in a packet.
+    /// </summary>
+    private static bool IsHex(string text) => text.All(char.IsAsciiHexDigit);
 
     private string RefuseWrite(string commandContent) {
         if (_loggerService.IsEnabled(LogLevel.Error)) {
