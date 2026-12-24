@@ -202,8 +202,9 @@ internal sealed partial class DosBatchExecutionEngine {
 
         if (ConsumeKeyword(ref working, "ERRORLEVEL")) {
             string errorLevelExpression = TrimLeadingEqualsAndWhitespace(working);
-            if (!TryExtractFirstToken(errorLevelExpression, out string levelToken, out string commandPart)) {
-                return false;
+            if (!TryExtractFirstToken(errorLevelExpression, out string levelToken, out string commandPart)
+                || commandPart.Length == 0) {
+                return SkipInvalidLine("IF", arguments, inheritedRedirection);
             }
 
             if (!int.TryParse(levelToken, out int threshold)) {
@@ -225,7 +226,7 @@ internal sealed partial class DosBatchExecutionEngine {
 
         if (ConsumeKeyword(ref working, "EXIST")) {
             if (!TryExtractFirstToken(working, out string fileToken, out string commandPart)) {
-                return false;
+                return SkipInvalidLine("IF", arguments, inheritedRedirection);
             }
 
             bool exists = DoesFileExist(fileToken);
@@ -243,13 +244,21 @@ internal sealed partial class DosBatchExecutionEngine {
 
         int compareIndex = working.IndexOf("==", StringComparison.Ordinal);
         if (compareIndex < 0) {
-            return false;
+            return SkipInvalidLine("IF", arguments, inheritedRedirection);
         }
 
         string left = working[..compareIndex].Trim();
         string rightAndCommand = working[(compareIndex + 2)..].TrimStart();
+        if (rightAndCommand.Length == 0) {
+            return SkipInvalidLine("IF", arguments, inheritedRedirection);
+        }
+
         if (!TryExtractIfComparisonToken(rightAndCommand, out string rightToken, out string commandSegment)) {
             return false;
+        }
+
+        if (commandSegment.Length == 0) {
+            return SkipInvalidLine("IF", arguments, inheritedRedirection);
         }
 
         bool equals = string.Equals(left, rightToken, StringComparison.Ordinal);
@@ -262,6 +271,14 @@ internal sealed partial class DosBatchExecutionEngine {
             return ApplyInheritedRedirection(inheritedRedirection, launched, ref launchRequest);
         }
 
+        return false;
+    }
+
+    /// <summary>
+    /// Skips an IF or FOR line that COMMAND.COM rejects with a syntax error.
+    /// </summary>
+    private bool SkipInvalidLine(string command, string arguments, CommandRedirection redirection) {
+        WarnSyntaxError(AppendRedirection(command + arguments, redirection));
         return false;
     }
 
@@ -304,8 +321,9 @@ internal sealed partial class DosBatchExecutionEngine {
         }
 
         string working = arguments.TrimStart();
-        if (!TryExtractFirstToken(working, out string variableToken, out string restAfterVariable)) {
-            return false;
+        if (!TryExtractFirstToken(working, out string variableToken, out string restAfterVariable)
+            || variableToken[0] != '%') {
+            return SkipInvalidLine("FOR", arguments, commandRedirection);
         }
 
         if (!TryGetForVariable(variableToken, out char variableName)) {
@@ -316,28 +334,28 @@ internal sealed partial class DosBatchExecutionEngine {
         if (afterIn.StartsWith("IN(", StringComparison.OrdinalIgnoreCase)) {
             afterIn = afterIn[2..];
         } else if (!ConsumeKeyword(ref afterIn, "IN")) {
-            return false;
+            return SkipInvalidLine("FOR", arguments, commandRedirection);
         }
 
         string inSegment = afterIn.TrimStart();
         if (inSegment.Length < 2 || inSegment[0] != '(') {
-            return false;
+            return SkipInvalidLine("FOR", arguments, commandRedirection);
         }
 
         int closeParen = FindClosingParenthesisOutsideQuotes(inSegment);
         if (closeParen < 0) {
-            return false;
+            return SkipInvalidLine("FOR", arguments, commandRedirection);
         }
 
         string listSegment = inSegment[1..closeParen];
         string afterList = inSegment[(closeParen + 1)..].TrimStart();
         if (!ConsumeKeyword(ref afterList, "DO")) {
-            return false;
+            return SkipInvalidLine("FOR", arguments, commandRedirection);
         }
 
         string commandTemplate = afterList.TrimStart();
         if (string.IsNullOrWhiteSpace(commandTemplate)) {
-            return false;
+            return SkipInvalidLine("FOR", arguments, commandRedirection);
         }
 
         string[] listValues = ParseForList(listSegment);
