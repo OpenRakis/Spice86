@@ -533,9 +533,8 @@ internal sealed partial class DosBatchExecutionEngine {
             i++;
         }
 
-        string commandWithoutRedirection = commandBuilder.ToString();
-        parsedCommandLine = new ParsedCommandLine(commandWithoutRedirection, redirectionBuilder.Build());
-        return !string.IsNullOrWhiteSpace(commandWithoutRedirection);
+        parsedCommandLine = new ParsedCommandLine(commandBuilder.ToString(), redirectionBuilder.Build());
+        return true;
     }
 
     private static bool IsRedirectionStart(string commandLine, int index) {
