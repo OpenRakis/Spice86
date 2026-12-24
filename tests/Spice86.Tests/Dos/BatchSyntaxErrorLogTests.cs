@@ -67,6 +67,23 @@ public sealed class BatchSyntaxErrorLogTests : IDisposable {
     [InlineData("GAME.EXE > > OUT.TXT")]
     [InlineData("GAME.EXE |")]
     [InlineData("GAME.EXE | > OUT.TXT")]
+    [InlineData("IF")]
+    [InlineData("IF NOT")]
+    [InlineData("IF A=A GAME.EXE")]
+    [InlineData("IF A==")]
+    [InlineData("IF A==A")]
+    [InlineData("IF A==B")]
+    [InlineData("IF ERRORLEVEL")]
+    [InlineData("IF ERRORLEVEL 1")]
+    [InlineData("IF EXIST")]
+    [InlineData("IF A=A GAME.EXE > OUT.TXT")]
+    [InlineData("FOR")]
+    [InlineData("FOR C IN (A) DO GAME.EXE")]
+    [InlineData("FOR %C (A) DO GAME.EXE")]
+    [InlineData("FOR %C IN A DO GAME.EXE")]
+    [InlineData("FOR %C IN (A DO GAME.EXE")]
+    [InlineData("FOR %C IN (A) GAME.EXE")]
+    [InlineData("FOR %C IN (A) DO")]
     public void LineWithASyntaxErrorIsSkippedWithAWarning(string line) {
         bool launched = _engine.TryExecuteCommandLine(line, out _);
 
@@ -78,6 +95,13 @@ public sealed class BatchSyntaxErrorLogTests : IDisposable {
     [InlineData("> OUT.TXT", false)]
     [InlineData("", false)]
     [InlineData("GAME.EXE > OUT.TXT", true)]
+    [InlineData("IF A==B GAME.EXE", false)]
+    [InlineData("IF A==A GAME.EXE", true)]
+    [InlineData("IF ERRORLEVEL 1 GAME.EXE", false)]
+    [InlineData("IF EXIST NONE.TXT GAME.EXE", false)]
+    [InlineData("IF NOT EXIST NONE.TXT", false)]
+    [InlineData("FOR %C IN () DO GAME.EXE", false)]
+    [InlineData("FOR %C IN (A) DO GAME.EXE", true)]
     public void ValidLineLogsNoWarning(string line, bool expectedLaunch) {
         bool launched = _engine.TryExecuteCommandLine(line, out _);
 
