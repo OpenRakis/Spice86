@@ -218,10 +218,9 @@ internal sealed partial class DosBatchExecutionEngine {
 
         string[] pipelineSegments = Array.Empty<string>();
         bool hasPipe = ContainsPipeOutsideQuotes(commandLine);
-        if (hasPipe && !TrySplitPipelineSegments(commandLine, out pipelineSegments)) {
-            if (_loggerService.IsEnabled(LogLevel.Warning)) {
-                _loggerService.LogWarning("BATCH: Failed to split pipeline segments for: {CommandLine}", commandLine);
-            }
+        if (hasPipe && (!TrySplitPipelineSegments(commandLine, out pipelineSegments)
+            || !Array.TrueForAll(pipelineSegments, IsValidPipelineSegment))) {
+            WarnSyntaxError(commandLine);
             return false;
         }
 
@@ -233,9 +232,7 @@ internal sealed partial class DosBatchExecutionEngine {
         }
 
         if (!TryParseCommandLine(commandLine, out ParsedCommandLine parsedCommandLine)) {
-            if (_loggerService.IsEnabled(LogLevel.Trace)) {
-                _loggerService.LogTrace("BATCH: TryParseCommandLine failed for: {CommandLine}", commandLine);
-            }
+            WarnSyntaxError(commandLine);
             return false;
         }
 
@@ -309,6 +306,12 @@ internal sealed partial class DosBatchExecutionEngine {
         launchRequest = new ProgramLaunchRequest(commandExecutionContext.ResolvedCommandToken,
             commandExecutionContext.ArgumentPart, commandExecutionContext.Redirection);
         return true;
+    }
+
+    private void WarnSyntaxError(string commandLine) {
+        if (_loggerService.IsEnabled(LogLevel.Warning)) {
+            _loggerService.LogWarning("BATCH: Skipped a line with a syntax error: {CommandLine}", commandLine);
+        }
     }
 
     private bool TryExecuteKnownCommand(CommandExecutionContext commandExecutionContext,

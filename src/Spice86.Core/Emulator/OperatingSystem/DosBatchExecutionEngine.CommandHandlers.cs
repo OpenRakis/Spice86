@@ -178,13 +178,6 @@ internal sealed partial class DosBatchExecutionEngine {
         generatedCommands = Array.Empty<string>();
         temporaryDosFiles = Array.Empty<string>();
 
-        for (int i = 0; i < pipelineSegments.Length; i++) {
-            string segment = pipelineSegments[i].Trim();
-            if (!IsValidPipelineSegment(segment)) {
-                return false;
-            }
-        }
-
         int intermediateFileCount = pipelineSegments.Length - 1;
         List<string> tempFiles = new(intermediateFileCount);
         for (int i = 0; i < intermediateFileCount; i++) {
