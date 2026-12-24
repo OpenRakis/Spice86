@@ -1,6 +1,7 @@
 namespace Spice86.Tests.AsmFixtures;
 
 using Spice86.Core.Emulator.CPU;
+using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Instruction;
 using Spice86.Core.Emulator.CPU.CfgCpu.Linker;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 using Spice86.Core.Emulator.CPU.InterruptDelivery;
@@ -90,7 +91,6 @@ internal sealed class MethodReplay(IEnumerable<SegmentedAddress> entries) {
         // SP at the entry of each open call made since the entry of this one.
         Stack<ushort> openCalls = new();
         for (int step = 0; step < MaxSteps && state is { IsRunning: true, IsHalted: false }; step++) {
-            ushort stackBefore = state.SP;
             machine.CfgCpu.ExecuteNext();
             CfgInstruction? last =
                 machine.CfgCpu.ExecutionContextManager.CurrentExecutionContext.LastExecuted as CfgInstruction;
@@ -101,7 +101,7 @@ internal sealed class MethodReplay(IEnumerable<SegmentedAddress> entries) {
                     exit = null;
                 }
             }
-            if (last is { IsCall: true } && (short)(state.SP - stackBefore) < 0) {
+            if (last is { IsCall: true } && !IsSkippedInto(last, state)) {
                 openCalls.Push(state.SP);
             }
             while (openCalls.TryPeek(out ushort entryStack) && (short)(state.SP - entryStack) > 0) {
@@ -142,6 +142,11 @@ internal sealed class MethodReplay(IEnumerable<SegmentedAddress> entries) {
         }
         return InstructionSnapshot.Capture(state, state.IpSegmentedAddress);
     }
+
+    /// <summary>Whether <paramref name="call"/> is an <c>into</c> that just ran without an interrupt.</summary>
+    private static bool IsSkippedInto(CfgInstruction call, State state) =>
+        call.DisplayAst.Operation == InstructionOperation.INTO
+        && state.IpSegmentedAddress == call.NextInMemoryAddress32.ToSegmentedAddress();
 
     private static State Restore(RecordedCall call, Machine machine) {
         machine.Memory.WriteRam(call.Memory);
