@@ -143,10 +143,10 @@ internal sealed class MethodReplay(IEnumerable<SegmentedAddress> entries) {
         return InstructionSnapshot.Capture(state, state.IpSegmentedAddress);
     }
 
-    /// <summary>Whether <paramref name="call"/> is an <c>into</c> that just ran without an interrupt.</summary>
+    /// <summary>Whether <paramref name="call"/> is an <c>into</c> that just ran without an interrupt. The interrupt
+    /// does not change the overflow flag it depends on.</summary>
     private static bool IsSkippedInto(CfgInstruction call, State state) =>
-        call.DisplayAst.Operation == InstructionOperation.INTO
-        && state.IpSegmentedAddress == call.NextInMemoryAddress32.ToSegmentedAddress();
+        call.DisplayAst.Operation == InstructionOperation.INTO && !state.OverflowFlag;
 
     private static State Restore(RecordedCall call, Machine machine) {
         machine.Memory.WriteRam(call.Memory);
