@@ -220,8 +220,7 @@ internal sealed partial class DosBatchExecutionEngine {
         bool hasPipe = ContainsPipeOutsideQuotes(commandLine);
         if (hasPipe && (!TrySplitPipelineSegments(commandLine, out pipelineSegments)
             || !Array.TrueForAll(pipelineSegments, IsValidPipelineSegment))) {
-            WarnSyntaxError(commandLine);
-            return false;
+            return SkipInvalidLine(commandLine);
         }
 
         if (hasPipe && pipelineSegments.Length > 1) {
@@ -232,8 +231,7 @@ internal sealed partial class DosBatchExecutionEngine {
         }
 
         if (!TryParseCommandLine(commandLine, out ParsedCommandLine parsedCommandLine)) {
-            WarnSyntaxError(commandLine);
-            return false;
+            return SkipInvalidLine(commandLine);
         }
 
         string preprocessedLine = parsedCommandLine.CommandLineWithoutRedirection;
@@ -245,6 +243,7 @@ internal sealed partial class DosBatchExecutionEngine {
         }
 
         CommandExecutionContext commandExecutionContext = new(
+            commandLine,
             preprocessedLine,
             argumentPart,
             commandToken,
@@ -266,6 +265,7 @@ internal sealed partial class DosBatchExecutionEngine {
         }
 
         commandExecutionContext = new(
+            commandLine,
             preprocessedLine,
             argumentPart,
             resolvedToken,
@@ -308,10 +308,15 @@ internal sealed partial class DosBatchExecutionEngine {
         return true;
     }
 
-    private void WarnSyntaxError(string commandLine) {
+    /// <summary>
+    /// Skips a line that COMMAND.COM rejects with a syntax error.
+    /// </summary>
+    /// <returns>False: the line launches nothing.</returns>
+    private bool SkipInvalidLine(string commandLine) {
         if (_loggerService.IsEnabled(LogLevel.Warning)) {
             _loggerService.LogWarning("BATCH: Skipped a line with a syntax error: {CommandLine}", commandLine);
         }
+        return false;
     }
 
     private bool TryExecuteKnownCommand(CommandExecutionContext commandExecutionContext,

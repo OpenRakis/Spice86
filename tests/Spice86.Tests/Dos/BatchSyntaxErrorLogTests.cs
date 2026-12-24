@@ -77,6 +77,8 @@ public sealed class BatchSyntaxErrorLogTests : IDisposable {
     [InlineData("IF ERRORLEVEL 1")]
     [InlineData("IF EXIST")]
     [InlineData("IF A=A GAME.EXE > OUT.TXT")]
+    [InlineData("if  a=a GAME.EXE >OUT.TXT")]
+    [InlineData("for %c in (A) >>OUT.TXT game.exe")]
     [InlineData("FOR")]
     [InlineData("FOR C IN (A) DO GAME.EXE")]
     [InlineData("FOR %C (A) DO GAME.EXE")]
