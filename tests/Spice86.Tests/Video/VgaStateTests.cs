@@ -3,6 +3,7 @@ namespace Spice86.Tests.Video;
 using FluentAssertions;
 
 using Spice86.Core.Emulator.Devices.Video;
+using Spice86.Core.Emulator.InterruptHandlers.VGA;
 using Spice86.Core.Emulator.IOPorts;
 using Spice86.Core.Emulator.Memory;
 using Spice86.Core.Emulator.VM;
@@ -118,6 +119,48 @@ public sealed class VgaStateTests {
         // Assert
         SelectPlanarMode(ports);
         ReadPlanes(machine, VideoMemoryStart + 0x100).Should().Equal(0x11, 0x22, 0x33, 0x44);
+    }
+
+    [Fact]
+    public void LinearModeAddressesWrapAtTheEndOfTheVideoMemory() {
+        // Arrange
+        using Spice86Creator creator = new("externalint");
+        using Spice86DependencyInjection dependencyInjection = creator.Create();
+        Machine machine = dependencyInjection.Machine;
+        VgaBios vgaBios = (VgaBios)machine.VideoInt10Handler;
+        const ushort mode640x480x256 = 0x101;
+        const int lineLength = 640;
+        const ushort lineAfterTheEnd = VideoMemory.BankCount * VideoMemory.BankSize / lineLength + 1;
+        const int wrappedPixel = lineAfterTheEnd * lineLength % VideoMemory.BankSize;
+        vgaBios.VbeSetMode(mode640x480x256);
+
+        // Act
+        vgaBios.WriteDot(0x2A, 0, lineAfterTheEnd);
+
+        // Assert
+        machine.Memory.UInt8[VideoMemoryStart + wrappedPixel].Should().Be(0x2A);
+    }
+
+    [Fact]
+    public void RestoreGivesBackTheSuperVgaModeAndItsBank() {
+        // Arrange
+        using Spice86Creator creator = new("externalint");
+        using Spice86DependencyInjection dependencyInjection = creator.Create();
+        Machine machine = dependencyInjection.Machine;
+        const ushort mode640x400x256 = 0x100;
+        const ushort lastBank = VideoMemory.BankCount - 1;
+        VgaBios vgaBios = (VgaBios)machine.VideoInt10Handler;
+        vgaBios.VbeSetMode(mode640x400x256);
+        vgaBios.VbeWindowControl(0, lastBank);
+        machine.Memory.UInt8[VideoMemoryStart + 0xFFFF] = 0x5A;
+        VgaState captured = machine.VgaCard.CaptureState();
+
+        // Act
+        vgaBios.SetVideoMode(0x13);
+        machine.VgaCard.RestoreState(captured);
+
+        // Assert
+        machine.Memory.UInt8[VideoMemoryStart + 0xFFFF].Should().Be(0x5A);
     }
 
     [Fact]

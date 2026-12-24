@@ -40,6 +40,11 @@ public interface IVideoState {
     public AttributeControllerRegisters AttributeControllerRegisters { get; }
 
     /// <summary>
+    ///     Contains the Super VGA registers.
+    /// </summary>
+    public SuperVgaRegisters SuperVgaRegisters { get; }
+
+    /// <summary>
     ///     Whether any VGA register write has occurred since the last reset.
     ///     Set by <see cref="VgaIoPortHandler"/> on port writes; cleared by <see cref="Renderer"/> at frame start.
     /// </summary>

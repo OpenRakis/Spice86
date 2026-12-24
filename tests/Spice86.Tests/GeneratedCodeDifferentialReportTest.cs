@@ -240,7 +240,7 @@ public sealed class GeneratedCodeDifferentialReportTest {
     private static VgaState BuildVgaState(byte[] vram) {
         DacState dac = new(new byte[768], 0, 0, 0, 0, 0, false, 0);
         VgaRegistersState registers = new(0, new byte[5], 0, new byte[0x19], 0, new byte[9], 0,
-            new byte[0x15], false, 0, 0, 0, 0, 0, 0, dac);
+            new byte[0x15], false, 0, 0, 0, 0, 0, 0, false, 0, dac);
         return new VgaState(registers, new VideoMemoryState(vram, new byte[4]));
     }
 

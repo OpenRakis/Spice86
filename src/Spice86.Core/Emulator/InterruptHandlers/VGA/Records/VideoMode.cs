@@ -10,6 +10,7 @@ namespace Spice86.Core.Emulator.InterruptHandlers.VGA.Records;
 /// <param name="CrtControllerRegisterValues">The default crt controller register values</param>
 /// <param name="AttributeControllerRegisterValues">The default attribute controller register values</param>
 /// <param name="GraphicsControllerRegisterValues">The default graphics controller register values</param>
+/// <param name="IsLinear256Color">Whether this is a Super VGA 256-color mode with linear video memory</param>
 public record struct VideoMode(
     VgaMode VgaMode,
     byte PixelMask,
@@ -18,5 +19,6 @@ public record struct VideoMode(
     byte MiscellaneousRegisterValue,
     byte[] CrtControllerRegisterValues,
     byte[] AttributeControllerRegisterValues,
-    byte[] GraphicsControllerRegisterValues
+    byte[] GraphicsControllerRegisterValues,
+    bool IsLinear256Color = false
 );

@@ -14,6 +14,23 @@ using Spice86.Shared.Interfaces;
 ///     A wrapper class for the video card that implements the IMemoryDevice interface.
 /// </summary>
 public class VideoMemory : IVideoMemory, IStatefulDevice<VideoMemoryState> {
+    /// <summary>
+    ///     Size of the part of the video memory that the CPU sees through the Super VGA window.
+    /// </summary>
+    public const int BankSize = 64 * 1024;
+
+    /// <summary>
+    ///     Number of banks of <see cref="BankSize"/> bytes on the card. Standard VGA modes use the first four.
+    /// </summary>
+    public const int BankCount = 8;
+
+    /// <summary>
+    ///     Number of bytes that the standard VGA modes can address.
+    /// </summary>
+    public const int StandardSize = 4 * BankSize;
+
+    // The standard VGA modes address 64 KiB in each plane, and higher addresses wrap.
+    private const uint StandardPlaneAddressMask = 0xFFFF;
     private readonly byte[] _latches;
     private readonly IVideoState _state;
     private readonly ILogger _logger;
@@ -28,7 +45,7 @@ public class VideoMemory : IVideoMemory, IStatefulDevice<VideoMemoryState> {
     public VideoMemory(IVideoState state, ILogger logger) {
         _state = state;
         Size = 128 * 1024; // This covers the 128kb of video memory address space from 0xA0000 to 0xBFFFF
-        VRam = new byte[4 * 64 * 1024];
+        VRam = new byte[BankCount * BankSize];
         Planes = new PlaneAccessor(VRam);
         _latches = new byte[4];
         _logger = logger;
@@ -297,13 +314,21 @@ public class VideoMemory : IVideoMemory, IStatefulDevice<VideoMemoryState> {
         }
     }
 
+    private uint DecodeChain4Offset(uint offset) {
+        if (_state.SuperVgaRegisters.IsLinear256ColorMode) {
+            uint windowOffset = offset % BankSize;
+            return (_state.SuperVgaRegisters.WindowBank * (uint)BankSize + windowOffset) / 4;
+        }
+        return offset & StandardPlaneAddressMask & ~3u;
+    }
+
     private (byte plane, uint offset) DecodeReadAddress(uint address) {
         byte plane;
         uint offset = address - _state.GraphicsControllerRegisters.MiscellaneousGraphicsRegister.BaseAddress;
         // read chain 4 memory
         if (_state.SequencerRegisters.MemoryModeRegister.Chain4Mode) {
             plane = (byte)(offset & 3);
-            offset &= ~3u;
+            offset = DecodeChain4Offset(offset);
         }
         // read odd/even memory
         else if (_state.SequencerRegisters.MemoryModeRegister.OddEvenMode) {
@@ -316,12 +341,13 @@ public class VideoMemory : IVideoMemory, IStatefulDevice<VideoMemoryState> {
             } else if (_state.GeneralRegisters.MiscellaneousOutput.EvenPageSelect) {
                 offset &= 0xFFFE;
             } else {
-                offset |= 1;
+                offset = (offset | 1) & StandardPlaneAddressMask;
             }
         }
         // read planar memory
         else {
             plane = _state.GraphicsControllerRegisters.ReadMapSelectRegister.PlaneSelect;
+            offset &= StandardPlaneAddressMask;
         }
 
         return (plane, offset);
@@ -334,7 +360,7 @@ public class VideoMemory : IVideoMemory, IStatefulDevice<VideoMemoryState> {
         if (_state.SequencerRegisters.MemoryModeRegister.Chain4Mode) {
             // write to which plane?
             planes = (byte)(1 << (int)(offset & 3));
-            offset &= ~3u;
+            offset = DecodeChain4Offset(offset);
         }
         // odd/even memory
         else if (_state.SequencerRegisters.MemoryModeRegister.OddEvenMode) {
@@ -348,13 +374,14 @@ public class VideoMemory : IVideoMemory, IStatefulDevice<VideoMemoryState> {
             } else if (_state.GeneralRegisters.MiscellaneousOutput.EvenPageSelect) {
                 offset &= 0xFFFE;
             } else {
-                offset |= 1;
+                offset = (offset | 1) & StandardPlaneAddressMask;
             }
         }
         // planar memory
         else {
             // write to all planes
             planes = 0b1111;
+            offset &= StandardPlaneAddressMask;
         }
 
         return (planes, offset);

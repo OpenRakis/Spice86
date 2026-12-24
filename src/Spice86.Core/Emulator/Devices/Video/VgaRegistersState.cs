@@ -29,6 +29,8 @@ using Spice86.Core.Emulator.Devices.Video.Registers;
 /// <param name="CgaBitsPerPixel">Bits per pixel of the CGA mode the video BIOS set, 0 outside of CGA modes.</param>
 /// <param name="CgaModeControl">CGA mode control register (port 3D8h).</param>
 /// <param name="CgaColorSelect">CGA color select register (port 3D9h).</param>
+/// <param name="IsLinear256ColorMode">Whether a Super VGA 256-color mode is set.</param>
+/// <param name="WindowBank">Super VGA bank of 64 KiB that the CPU sees at A0000h.</param>
 /// <param name="Dac">State of the DAC.</param>
 public sealed record VgaRegistersState(
     byte SequencerAddress,
@@ -46,4 +48,6 @@ public sealed record VgaRegistersState(
     byte CgaBitsPerPixel,
     byte CgaModeControl,
     byte CgaColorSelect,
+    bool IsLinear256ColorMode,
+    byte WindowBank,
     DacState Dac);

@@ -407,4 +407,15 @@ public interface IVgaFunctionality {
     ///    Notifies when the video mode has changed.
     /// </summary>
     event EventHandler<VideoModeChangedEventArgs> VideoModeChanged;
+
+    /// <summary>
+    ///     Gets the 64 KiB bank of video memory that the CPU sees at the start of the graphics segment.
+    /// </summary>
+    byte GetWindowBank();
+
+    /// <summary>
+    ///     Selects the 64 KiB bank of video memory that the CPU sees at the start of the graphics segment.
+    /// </summary>
+    /// <returns><see langword="false"/>, without a change, when the current mode has no such bank.</returns>
+    bool TrySetWindowBank(ushort bank);
 }
