@@ -63,12 +63,17 @@ internal sealed class MethodReplay(IEnumerable<SegmentedAddress> entries) {
     }
 
     /// <summary>Runs <paramref name="call"/> in the interpreter of <paramref name="machine"/>.</summary>
-    /// <returns>The registers after the return and the last instruction of <paramref name="exits"/> that ran, or
-    /// <see langword="null"/> when none did.</returns>
+    /// <param name="call">The call to repeat.</param>
+    /// <param name="code">The addresses of the instructions of the called method.</param>
+    /// <param name="exits">The addresses the manifest lists as exits of the called method.</param>
+    /// <param name="machine">The machine to run on.</param>
+    /// <returns>The registers after the return and the last of <paramref name="exits"/> that ran outside the calls
+    /// made since the entry, which can be recursive, or <see langword="null"/> when none did or when the method
+    /// itself returned at an address that is not listed.</returns>
     /// <exception cref="InvalidOperationException">The call stops the machine or does not return within
     /// <see cref="MaxSteps"/> instructions.</exception>
     public static (InstructionSnapshot After, SegmentedAddress? Exit) Interpret(RecordedCall call,
-        IReadOnlySet<SegmentedAddress> exits, Machine machine) {
+        IReadOnlySet<SegmentedAddress> code, IReadOnlySet<SegmentedAddress> exits, Machine machine) {
         using InterruptDeliveryHold hold = machine.CfgCpu.InterruptGate.HoldDelivery();
         // A plain write tells the CPU to drop the instructions it parsed there. WriteRam does not.
         byte[] ram = machine.Memory.ReadRam();
@@ -82,12 +87,25 @@ internal sealed class MethodReplay(IEnumerable<SegmentedAddress> entries) {
         context.LastExecuted = null;
         context.NodeToExecuteNextAccordingToGraph = null;
         SegmentedAddress? exit = null;
+        // SP at the entry of each open call made since the entry of this one.
+        Stack<ushort> openCalls = new();
         for (int step = 0; step < MaxSteps && state is { IsRunning: true, IsHalted: false }; step++) {
+            ushort stackBefore = state.SP;
             machine.CfgCpu.ExecuteNext();
             CfgInstruction? last =
                 machine.CfgCpu.ExecutionContextManager.CurrentExecutionContext.LastExecuted as CfgInstruction;
-            if (last is not null && exits.Contains(last.Address)) {
-                exit = last.Address;
+            if (last is not null && openCalls.Count == 0) {
+                if (exits.Contains(last.Address)) {
+                    exit = last.Address;
+                } else if (last.IsReturn && code.Contains(last.Address)) {
+                    exit = null;
+                }
+            }
+            if (last is { IsCall: true } && (short)(state.SP - stackBefore) < 0) {
+                openCalls.Push(state.SP);
+            }
+            while (openCalls.TryPeek(out ushort entryStack) && (short)(state.SP - entryStack) > 0) {
+                openCalls.Pop();
             }
             if (IsAbove(state.SP, call) && last is { IsReturn: true }) {
                 return (InstructionSnapshot.Capture(state, state.IpSegmentedAddress), exit);

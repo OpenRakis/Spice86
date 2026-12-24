@@ -236,6 +236,7 @@ internal sealed class CfgCSharpGenerator {
         IrExitReliability reliability = new(context, transfers, analysis.TypedSignatures);
         List<(MethodPlan Method, TypedSignature? Signature)> manifestMethods = new(plan.Methods.Count);
         List<(SegmentedAddress Address, int Bytes)> droppedStackSlots = [];
+        List<(SegmentedAddress Address, int ArgumentBytes)> stackSpaceCallSites = [];
         List<IReadOnlyList<SkippedStackWriteManifest>> skippedStackWrites = new(plan.Methods.Count);
         for (int i = 0; i < prepared.Length; i++) {
             PreparedMethod preparedMethod = prepared[i];
@@ -247,7 +248,8 @@ internal sealed class CfgCSharpGenerator {
             List<(SegmentedAddress Address, int Bytes)> droppedByMethod =
                 [.. analyzed.RemovedSaves.Select(save => (save.Site, save.Bytes))];
             droppedStackSlots.AddRange(droppedByMethod);
-            skippedStackWrites.Add(SkippedStackWrites(preparedMethod, analysis.StackArguments.SpaceCallSites,
+            stackSpaceCallSites.AddRange(analyzed.StackSpaceCallSites);
+            skippedStackWrites.Add(SkippedStackWrites(preparedMethod, analyzed.StackSpaceCallSites,
                 droppedByMethod));
             List<MethodInstructionLine> instructionLines =
                 methodEmitter.Print(methodWriter, analyzed, analysis, timer);
@@ -330,7 +332,7 @@ internal sealed class CfgCSharpGenerator {
             DataSymbolLabels = DataSymbolLabels(prepared, analysis.GlobalClasses),
             Manifest = new GeneratedCodeManifest(methodManifests) { AddressMap = addressMap },
             FramelessServiceCallSites = framelessServiceCallSites,
-            StackSpaceCallSites = [.. analysis.StackArguments.SpaceCallSites],
+            StackSpaceCallSites = stackSpaceCallSites,
             DroppedStackSlotSites = droppedStackSlots
         };
     }
@@ -374,15 +376,10 @@ internal sealed class CfgCSharpGenerator {
     /// another method is listed.</summary>
     private static IReadOnlyList<SkippedStackWriteManifest> SkippedStackWrites(PreparedMethod method,
         IEnumerable<(SegmentedAddress Address, int ArgumentBytes)> stackSpaceCallSites,
-        IEnumerable<(SegmentedAddress Address, int Bytes)> droppedStackSlots) {
-        HashSet<SegmentedAddress> calls = [.. method.Method.Nodes
-            .OfType<CfgInstruction>()
-            .Where(instruction => instruction.IsCall)
-            .Select(call => call.Address)];
-        return [.. FramelessServiceCallSites([method])
+        IEnumerable<(SegmentedAddress Address, int Bytes)> droppedStackSlots) =>
+        [.. FramelessServiceCallSites([method])
             .Select(address => (Address: address, SpOffset: -InterruptFrameBytes, Bytes: InterruptFrameBytes))
             .Concat(stackSpaceCallSites
-                .Where(site => calls.Contains(site.Address))
                 .Select(site => (site.Address, SpOffset: 0, Bytes: site.ArgumentBytes)))
             .Concat(droppedStackSlots
                 .Select(slot => (slot.Address, SpOffset: -slot.Bytes, slot.Bytes)))
@@ -391,7 +388,6 @@ internal sealed class CfgCSharpGenerator {
             .ThenBy(write => write.Address.Offset)
             .Select(write => new SkippedStackWriteManifest(write.Address.Segment, write.Address.Offset,
                 write.SpOffset, write.Bytes))];
-    }
 
     private static List<MethodValueManifest> ManifestValues(IReadOnlyList<TypedParameter>? values) =>
         (values ?? []).Select(value => new MethodValueManifest(value.Name, value.Type, value.Register)).ToList();

@@ -78,6 +78,16 @@ public class UnreliableRegistersTest {
         withoutIt.UnlistedDifferences.Should().NotBeEmpty("{0} differs and is no longer listed", leftOut);
     }
 
+    [Fact]
+    public void AMissingExitIsFoundWhenARecursiveCallTookAnother() {
+        // Act: r5_even(4) and its recursive call r5_even(2) return at 00D6, the innermost r5_even(0) at 00DB.
+        List<ReplayedCall> calls = Replay("cc_recursive_summary.spec", AsmFidelity.Optimized, leftOutExit: 0x00D6);
+
+        // Assert: the innermost call returned first.
+        calls.Where(call => call.Entry == new SegmentedAddress(0xF000, 0x00BD))
+            .Select(call => call.Exit?.Offset).Should().Equal(0x00DB, null, null);
+    }
+
     [Theory]
     [InlineData("idiom_typed_signature.spec")]
     [InlineData("cc_recursive_summary.spec")]
@@ -167,7 +177,10 @@ public class UnreliableRegistersTest {
         }).Generate(program);
     }
 
-    private static List<ReplayedCall> Replay(string key, AsmFidelity fidelity) {
+    /// <param name="key">The scenario.</param>
+    /// <param name="fidelity">The fidelity of the generated code.</param>
+    /// <param name="leftOutExit">The offset of an exit to remove from the manifest.</param>
+    private static List<ReplayedCall> Replay(string key, AsmFidelity fidelity, ushort? leftOutExit = null) {
         GeneratedScenarioCase scenario = GeneratedScenarioCatalog.Case(key);
         using AsmRunScope discovery = scenario.DiscoveryScenario.Prepare();
         GeneratedCSharpProgram generated = Generate(discovery, fidelity);
@@ -182,10 +195,12 @@ public class UnreliableRegistersTest {
         OnPreparedMachine(scenario, discovery.RunKey,
             settings => settings.CreateEmulatedCreator(JitMode.InterpretedOnly), run => {
                 foreach (RecordedCall call in replay.Calls) {
-                    Dictionary<SegmentedAddress, MethodExitManifest> exits =
-                        ExitsOf(call.Entry.Address, generated.Manifest);
-                    (InstructionSnapshot after, SegmentedAddress? exit) =
-                        MethodReplay.Interpret(call, exits.Keys.ToHashSet(), run.Machine);
+                    GeneratedMethodManifest method = MethodAt(call.Entry.Address, generated.Manifest);
+                    Dictionary<SegmentedAddress, MethodExitManifest> exits = method.Exits
+                        .Where(exit => exit.Offset != leftOutExit)
+                        .ToDictionary(exit => new SegmentedAddress(exit.Segment, exit.Offset));
+                    (InstructionSnapshot after, SegmentedAddress? exit) = MethodReplay.Interpret(call,
+                        CodeOf(method, generated.Manifest), exits.Keys.ToHashSet(), run.Machine);
                     interpreted.Add((call, after, exit is { } address ? exits[address] : null));
                 }
             });
@@ -218,14 +233,19 @@ public class UnreliableRegistersTest {
         }
     }
 
-    /// <summary>The exits of the method that starts at <paramref name="entry"/>, by address.</summary>
+    private static HashSet<SegmentedAddress> CodeOf(GeneratedMethodManifest method, GeneratedCodeManifest manifest) =>
+        manifest.AddressMap
+            .Where(entry => entry.Method == method.Name)
+            .Select(entry => entry.Address.Split(':'))
+            .Select(parts => new SegmentedAddress(Convert.ToUInt16(parts[0], 16), Convert.ToUInt16(parts[1], 16)))
+            .ToHashSet();
+
+    /// <summary>The method that starts at <paramref name="entry"/>.</summary>
     /// <exception cref="InvalidOperationException">Several methods start there, such as variants of self-modified
     /// code, so the replay does not know which one ran.</exception>
-    private static Dictionary<SegmentedAddress, MethodExitManifest> ExitsOf(SegmentedAddress entry,
-        GeneratedCodeManifest manifest) =>
+    private static GeneratedMethodManifest MethodAt(SegmentedAddress entry, GeneratedCodeManifest manifest) =>
         manifest.Methods
-            .Single(method => method.Entries.Any(start => new SegmentedAddress(start.Segment, start.Offset) == entry))
-            .Exits.ToDictionary(exit => new SegmentedAddress(exit.Segment, exit.Offset));
+            .Single(method => method.Entries.Any(start => new SegmentedAddress(start.Segment, start.Offset) == entry));
 
     /// <param name="Entry">The entry of the called method.</param>
     /// <param name="Exit">The exit of that method the call took, or <see langword="null"/> when the manifest
