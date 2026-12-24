@@ -206,7 +206,7 @@ internal sealed class CfgCSharpGenerator {
 
         progress.BeginPhase(DumpPhase.CodeProgramAnalysis);
         ProgramAnalysis analysis = ProgramAnalysis.Compute(prepared, context, effectBuilder,
-            program.Inputs.ProgramImages, progress, parallelOptions);
+            program.Inputs.ProgramImages, progress, parallelOptions, null);
 
         // Without conventions the prepared methods of the first round, with universal call, exit and
         // fault effects, are final.

@@ -900,6 +900,7 @@ internal static class AsmScenarioCatalog {
                 .WithGeneratedCodeChecks(GeneratedCodeFeatureChecks.CcCallsKeepStackOffsetStk),
             PartitionScenario("cc_stack_offset_joins"),
             PartitionScenario("cc_tail_call_refinement"),
+            PartitionScenario("cc_recursive_tail_calls"),
             PartitionScenario("cc_untyped_call_passthrough").WithGeneratedCodeChecks(GeneratedCodeFeatureChecks.CcUntypedCallPassthrough),
             PartitionScenario("dataflow_stack_save_restore").WithGeneratedCodeChecks(GeneratedCodeFeatureChecks.DataflowStackSaveRestore),
             PartitionScenario("dataflow_flag_definitions"),

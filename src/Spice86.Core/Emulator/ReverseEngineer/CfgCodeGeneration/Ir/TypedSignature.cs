@@ -13,6 +13,10 @@ internal sealed class TypedSignature {
     /// <summary>The parameters, one per input, in <see cref="IrCallingConventions"/> describe order.</summary>
     public required List<TypedParameter> Parameters { get; init; }
 
+    /// <summary>The bytes the parameters cover.</summary>
+    public CpuValues ParameterMask =>
+        Parameters.Aggregate(CpuValues.None, (mask, parameter) => mask | parameter.Mask);
+
     /// <summary>The outputs, one per changed value callers read, in describe order.</summary>
     public required List<TypedParameter> Outputs { get; init; }
 

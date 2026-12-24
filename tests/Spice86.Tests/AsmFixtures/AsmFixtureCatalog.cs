@@ -1237,6 +1237,11 @@ internal static class AsmFixtureCatalog {
                     result.Memory.UInt16[0x2000, 0x602].Should().Be(0x2000, $"{binName}: start sets SS to 0x2000");
                     result.Memory.UInt16[0x2000, 0x600].Should().Be(0x1000, $"{binName}: the stack is balanced at the end");
                 });
+            case "cc_recursive_tail_calls":
+                return ResultRegionFixture(new AsmRunSettings { BinName = binName }, ResultRegion(0x52,
+                    (0x40, 2, 0x0010), (0x42, 2, 0x001B), (0x44, 2, 0x0041), (0x46, 2, 0x0211),
+                    (0x48, 2, 0x0317), (0x4A, 2, 0x0011), (0x4C, 2, 0x0017), (0x4E, 2, 0x0011),
+                    (0x50, 2, 0x0017)));
             case "cc_tail_call_refinement":
                 return ResultFixture(new AsmRunSettings { BinName = binName, MaxCycles = 10000 }, result => {
                     result.Memory.UInt16[0x2000, 0x40].Should().Be(0x1234,

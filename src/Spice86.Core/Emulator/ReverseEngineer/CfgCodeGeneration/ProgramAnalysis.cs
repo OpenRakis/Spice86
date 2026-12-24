@@ -26,10 +26,11 @@ internal sealed record ProgramAnalysis(IrSegmentSummaries SegmentSummaries, IrCa
     /// <summary>Runs the program-wide analyses of <paramref name="methods"/> in dependency order:
     /// segment summaries, the code and observed conventions, typed signatures, then the globals
     /// classification over the final segment values. Each analysis is reported as a step of
-    /// <paramref name="progress"/> before it starts.</summary>
+    /// <paramref name="progress"/> before it starts. <paramref name="previousSignatures"/> limits the
+    /// typed signatures of a later preparation round, see <see cref="TypedSignatures.Compute"/>.</summary>
     public static ProgramAnalysis Compute(IReadOnlyList<PreparedMethod> methods, CfgGeneratorContext context,
         HardwareInterruptEffectBuilder effectBuilder, ProgramImages images, DumpProgressReporter progress,
-        ParallelOptions parallelOptions) {
+        ParallelOptions parallelOptions, TypedSignatures? previousSignatures) {
         progress.Step(1, PartCount, "segment summaries");
         IrSegmentSummaries summaries = IrSegmentSummaries.Compute(methods, context, effectBuilder);
         Action<int> codeRound = round =>
@@ -50,7 +51,8 @@ internal sealed record ProgramAnalysis(IrSegmentSummaries SegmentSummaries, IrCa
         // run over no method, which is their "nothing typed" result.
         IReadOnlyList<PreparedMethod> typedCandidates = context.Policy.UsesConventions ? methods : [];
         progress.Step(4, PartCount, "typed signatures");
-        TypedSignatures signatures = TypedSignatures.Compute(typedCandidates, conventions);
+        TypedSignatures signatures = TypedSignatures.Compute(typedCandidates, conventions,
+            previousSignatures);
         progress.Step(5, PartCount, "globals classification");
         GlobalAccessClassification classes = GlobalAccessClassification.Build(
             methods.Select(method => (method.IrMethod,

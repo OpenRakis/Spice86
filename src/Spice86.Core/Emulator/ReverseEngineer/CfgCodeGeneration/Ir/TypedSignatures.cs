@@ -36,6 +36,7 @@ using System.Runtime.CompilerServices;
 /// </summary>
 internal sealed class TypedSignatures {
     private readonly Dictionary<string, TypedSignature> _byMethodName;
+    private readonly HashSet<string> _lost = [];
 
     private TypedSignatures(Dictionary<string, TypedSignature> byMethodName) {
         _byMethodName = byMethodName;
@@ -75,9 +76,13 @@ internal sealed class TypedSignatures {
 
     /// <summary>Computes the typed signature of every eligible method of <paramref name="methods"/>:
     /// one entry that returns, every exit a <c>ret</c> / <c>retf</c> of the same distance and popped
-    /// byte count or an abort, no <c>int</c> or callback, and at least one input or output.</summary>
+    /// byte count or an abort, no <c>int</c> or callback, and at least one input or output.
+    /// <paramref name="previous"/> holds the signatures the methods were prepared under. A signature can
+    /// feed back on itself: typed calls to a method pass its parameters as operands, which changes the
+    /// outputs its callers seem to read. So a method that had a signature there may only drop
+    /// parameters, and a method that lost its signature stays untyped.</summary>
     public static TypedSignatures Compute(IReadOnlyList<PreparedMethod> methods,
-        IrCallingConventions conventions) {
+        IrCallingConventions conventions, TypedSignatures? previous) {
         List<UntypedMethod> untyped = new(methods.Count);
         Dictionary<string, TypedSignature> byName = new(methods.Count);
         foreach ((string name, TypedSignature? signature) in methods
@@ -87,8 +92,14 @@ internal sealed class TypedSignatures {
         }
         TypedSignatures signatures = new(byName);
         signatures.RefineSignatures(methods, conventions);
-        while (signatures.ResolveTailCalls(untyped)) {
+        while (signatures.ResolveTailCalls(untyped)
+                || previous is not null && signatures.DropLostSignatures(previous, untyped)) {
             signatures.RefineSignatures(methods, conventions);
+        }
+        if (previous is not null) {
+            signatures._lost.UnionWith(previous._lost);
+            signatures._lost.UnionWith(previous._byMethodName.Keys
+                .Where(name => !signatures._byMethodName.ContainsKey(name)));
         }
         signatures.Untyped = untyped.DistinctBy(method => method.MethodName).ToList();
         signatures.AssignNames(methods);
@@ -128,6 +139,22 @@ internal sealed class TypedSignatures {
             _byMethodName.Remove(drop.MethodName);
         }
         untyped.AddRange(drops);
+        return drops.Count > 0;
+    }
+
+    /// <summary>Drops every signature <paramref name="previous"/> already lost, and every one with a
+    /// parameter it did not have there. Returns whether any signature was dropped.</summary>
+    private bool DropLostSignatures(TypedSignatures previous, List<UntypedMethod> untyped) {
+        List<string> drops = _byMethodName
+            .Where(entry => previous._lost.Contains(entry.Key)
+                || previous.Of(entry.Key) is { } before
+                    && (entry.Value.ParameterMask & ~before.ParameterMask) != CpuValues.None)
+            .Select(entry => entry.Key)
+            .ToList();
+        foreach (string name in drops) {
+            _byMethodName.Remove(name);
+            untyped.Add(new UntypedMethod(name, UntypedReason.SignatureLost, null));
+        }
         return drops.Count > 0;
     }
 

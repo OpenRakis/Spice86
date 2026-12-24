@@ -10,6 +10,7 @@ using Spice86.Core.Emulator.InterruptHandlers.Common.Contracts;
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Ast;
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Ir;
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Ir.Memory;
+using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Ir.Ssa;
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Model;
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Model.Plan;
 using Spice86.Core.Emulator.ReverseEngineer.FunctionPartitioning.Model;
@@ -25,10 +26,6 @@ using System.Linq;
 /// that runs until the prepared set is consistent with the conventions it computes.
 /// </summary>
 internal sealed class RoundTwoPreparation {
-    /// <summary>The preparation cap: a fixpoint that did not converge after this many rounds is
-    /// reported as a failure rather than prepared forever.</summary>
-    private const int MaxPreparationRounds = 8;
-
     /// <summary>Prepares a second time every method whose round-two effects shrink the first
     /// round's universal demand, then re-prepares methods until the consumed facts cover what
     /// the recomputed conventions demand. <paramref name="prepared"/> is updated in place;
@@ -107,12 +104,15 @@ internal sealed class RoundTwoPreparation {
             // cover: a demand that was killed by a universal call effect now passes through the
             // summary. The soundness condition is on the consumed facts, not on printed sets:
             // every exit and summarized call must read and may write a superset of what the final
-            // conventions demand of it. A method that violates it is prepared again with the
-            // union of what every round demanded; the unions only grow over a finite lattice, so
-            // this terminates - the round cap is a bug detector, not a tolerance.
+            // conventions demand of it. A method that violates it is prepared again. Every fact it
+            // consumes moves in one direction over a finite set: the read and may-write sets take
+            // the union of what every round demanded, a dropped summary stays dropped, a segment
+            // entry fact a round no longer proved does not come back, and a typed signature only
+            // drops parameters until the method is untyped for good. A round without such a move is
+            // consistent and ends the loop, so it needs no round limit.
             progress.Detail("Preparation round 2");
             ProgramAnalysis current = ProgramAnalysis.Compute(prepared, context, effectBuilder,
-                programImages, progress, parallelOptions);
+                programImages, progress, parallelOptions, null);
             int rounds = 2;
             while (true) {
                 List<(int Index, UsedFacts Facts, string Reason)> violated = ConsumeViolations(prepared, used,
@@ -121,12 +121,6 @@ internal sealed class RoundTwoPreparation {
                 if (violated.Count == 0) {
                     analysis = current;
                     break;
-                }
-                if (rounds >= MaxPreparationRounds) {
-                    throw new InvalidOperationException(
-                        $"Round-two conventions did not converge in {rounds} rounds: "
-                        + string.Join("; ", violated.Select(violation =>
-                            $"{prepared[violation.Index].Method.MethodName}: {violation.Reason}")));
                 }
                 rounds++;
                 foreach ((int index, UsedFacts facts, _) in violated) {
@@ -144,7 +138,7 @@ internal sealed class RoundTwoPreparation {
                 });
                 progress.Detail($"Preparation round {rounds}");
                 current = ProgramAnalysis.Compute(prepared, context, effectBuilder,
-                    programImages, progress, parallelOptions);
+                    programImages, progress, parallelOptions, current.TypedSignatures);
             }
             if (verify) {
                 VerifyObservedExitReads(prepared, analysis.ObservedConventions,
@@ -161,7 +155,7 @@ internal sealed class RoundTwoPreparation {
     /// was given, the reads and may-write every summarized call was given, and the segment entry
     /// facts the method's entry versions resolved through. Rounds after the second widen these
     /// with anything the recomputed conventions demand of them; the entry facts are replaced by
-    /// what the recomputed summaries still prove.</summary>
+    /// what the recomputed summaries still prove, without the facts an earlier round lost.</summary>
     private sealed class UsedFacts {
         public Dictionary<ICfgNode, CpuValues> ExitReads { get; } = new();
         public Dictionary<ICfgNode, CpuValues> CallReads { get; } = new();
@@ -169,6 +163,8 @@ internal sealed class RoundTwoPreparation {
         public Dictionary<ICfgNode, IrEffects> CallSummaries { get; } = new();
         public Dictionary<ICfgNode, CpuValues> FaultReads { get; } = new();
         public Dictionary<ICfgNode, IrSegmentEntryFact> EntryFacts { get; } = new();
+        public HashSet<(ICfgNode Entry, IrSsaValue Register)> LostKnownValues { get; } = [];
+        public HashSet<(ICfgNode Entry, IrSsaValue Register)> LostEqualities { get; } = [];
     }
 
     /// <summary>The segment entry facts the summaries prove at the entries of
@@ -397,7 +393,8 @@ internal sealed class RoundTwoPreparation {
     /// <summary>Whether any consumed entry value of <paramref name="prepared"/> is no longer
     /// proved by <paramref name="summaries"/>: the consumed set is then invalid and the method
     /// is prepared again. The used set is replaced by the values the summaries prove now, grown
-    /// or shrunk, so the next round consumes exactly what holds.</summary>
+    /// or shrunk, except that a register that lost its value or equality at an entry does not get
+    /// one there again.</summary>
     private static bool EntryFactsChanged(PreparedMethod prepared, UsedFacts facts,
         IrSegmentSummaries summaries, out string reason) {
         reason = "";
@@ -406,22 +403,35 @@ internal sealed class RoundTwoPreparation {
         }
         IReadOnlyDictionary<ICfgNode, IrSegmentEntryFact> proved =
             EntryFactsOf(prepared, summaries);
+        IrSegmentEntryFact nothing = new(new Dictionary<IrSsaValue, ushort>(),
+            new Dictionary<IrSsaValue, IrSsaValue>());
         List<string> lost = [];
-        foreach ((ICfgNode node, IrSegmentEntryFact consumed) in facts.EntryFacts) {
-            if (!proved.TryGetValue(node, out IrSegmentEntryFact? current)
-                || !IrSegmentFacts.FactEquals(consumed, current)) {
+        foreach (ICfgNode node in facts.EntryFacts.Keys.Union(proved.Keys).ToList()) {
+            IrSegmentEntryFact current = proved.GetValueOrDefault(node, nothing);
+            IrSegmentEntryFact consumed = facts.EntryFacts.GetValueOrDefault(node, current);
+            IrSegmentEntryFact kept = new(
+                WithoutLost(node, consumed.KnownValues, current.KnownValues, facts.LostKnownValues),
+                WithoutLost(node, consumed.EqualTo, current.EqualTo, facts.LostEqualities));
+            if (!IrSegmentFacts.FactEquals(consumed, kept)) {
                 lost.Add(node.Address.ToString());
             }
-        }
-        facts.EntryFacts.Clear();
-        foreach ((ICfgNode node, IrSegmentEntryFact fact) in proved) {
-            facts.EntryFacts[node] = fact;
+            facts.EntryFacts[node] = kept;
         }
         if (lost.Count == 0) {
             return false;
         }
         reason = $"entry segment values at {string.Join(", ", lost)} are no longer proved";
         return true;
+    }
+
+    /// <summary>The entries of <paramref name="proved"/> whose register is not in
+    /// <paramref name="lost"/>, after adding the registers whose <paramref name="consumed"/> entry
+    /// <paramref name="proved"/> does not hold.</summary>
+    private static IReadOnlyDictionary<IrSsaValue, T> WithoutLost<T>(ICfgNode node,
+        IReadOnlyDictionary<IrSsaValue, T> consumed, IReadOnlyDictionary<IrSsaValue, T> proved,
+        HashSet<(ICfgNode Entry, IrSsaValue Register)> lost) {
+        lost.UnionWith(consumed.Where(pair => !proved.Contains(pair)).Select(pair => (node, pair.Key)));
+        return proved.Where(pair => !lost.Contains((node, pair.Key))).ToDictionary();
     }
 
     /// <summary>The effects to give the method's call statements in a second prepare round: the
