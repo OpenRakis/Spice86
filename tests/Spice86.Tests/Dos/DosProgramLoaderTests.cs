@@ -2,6 +2,7 @@ namespace Spice86.Tests.Dos;
 
 using FluentAssertions;
 
+using Spice86.Core.Emulator.Errors;
 using Spice86.Shared.Emulator.Errors;
 
 using System.Text;
@@ -120,13 +121,46 @@ public class DosProgramLoaderTests {
         });
     }
 
+    /// <summary>
+    /// COMMAND.COM searches for the program before it opens the redirections.
+    /// </summary>
+    [Theory]
+    [InlineData("FOO.EXE")]
+    [InlineData("FOO.BAT")]
+    public void MissingProgramDoesNotOverwriteItsOutputRedirection(string missingProgram) {
+        byte[] script = Encoding.ASCII.GetBytes($"ECHO KEEP> OUT.TXT\r\n{missingProgram} > OUT.TXT");
+
+        RunFromTemporaryCDrive("START.BAT", script, null, (spice86, programPath) => {
+            AssertRunReportsFailedStart(spice86, programPath, missingProgram);
+            string outputFile = Path.Join(Path.GetDirectoryName(programPath), "OUT.TXT");
+            File.ReadAllText(outputFile).Should().Contain("KEEP");
+        });
+    }
+
+    [Fact]
+    public void BatchFileThatLoopsAroundMissingProgramsAfterAProgramRanIsAFailedRun() {
+        byte[] script = Encoding.ASCII.GetBytes("END.COM\r\n:TOP\r\nFOO.EXE | BAR.EXE\r\nGOTO TOP");
+
+        RunFromTemporaryCDrive("START.BAT", script, null, (spice86, programPath) => {
+            string cDrive = Path.GetDirectoryName(programPath) ?? string.Empty;
+            Action run = spice86.ProgramExecutor.Run;
+
+            spice86.ProgramExecutor.StartError.Should().BeNull("END.COM was loaded");
+            run.Should().Throw<InvalidVMOperationException>().Which.Message.Should().Contain("FOO.EXE");
+            Directory.GetFiles(cDrive, "*.TMP").Should().BeEmpty("the temporary file of the pipe must be deleted");
+        }, ("END.COM", [0xB8, 0x00, 0x4C, 0xCD, 0x21]));
+    }
+
     private static void RunFromTemporaryCDrive(string fileName, byte[] content, string? arguments,
-        Action<Spice86DependencyInjection, string> assert) {
+        Action<Spice86DependencyInjection, string> assert, params (string Name, byte[] Content)[] otherFiles) {
         string cDrive = Path.GetFullPath($"c_drive_{Guid.NewGuid():N}");
         Directory.CreateDirectory(cDrive);
         try {
             string programPath = Path.Join(cDrive, fileName);
             File.WriteAllBytes(programPath, content);
+            foreach ((string name, byte[] otherContent) in otherFiles) {
+                File.WriteAllBytes(Path.Join(cDrive, name), otherContent);
+            }
             using Spice86Creator creator = new(
                 binName: programPath,
                 maxCycles: 1000L,

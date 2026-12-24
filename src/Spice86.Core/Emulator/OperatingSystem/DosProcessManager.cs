@@ -16,6 +16,7 @@ using Spice86.Core.Emulator.OperatingSystem.Structures;
 using Spice86.Core.Emulator.ReverseEngineer;
 using Spice86.Core.Emulator.ReverseEngineer.DataStructure.Array;
 using Spice86.Shared.Emulator.Dos;
+using Spice86.Shared.Emulator.Errors;
 using Spice86.Shared.Emulator.Memory;
 using Spice86.Shared.Interfaces;
 using Spice86.Shared.Utils;
@@ -832,7 +833,14 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
 
     private bool ResumeBatchExecutionFromRoot() {
         bool hasLaunchRequest = _batchExecutionEngine.TryContinue(LastChildReturnCode, out LaunchRequest launchRequest);
-        return TryLoadNextBatchProgram(hasLaunchRequest, ref launchRequest, out _);
+        if (TryLoadNextBatchProgram(hasLaunchRequest, ref launchRequest, out string? firstFailure, out int failureCount)) {
+            return true;
+        }
+        if (failureCount == MaxConsecutiveBatchLoadFailures) {
+            throw new UnrecoverableException(
+                $"The batch file was stopped after {failureCount} programs in a row could not be loaded. The first failure: {firstFailure}");
+        }
+        return false;
     }
 
     /// <summary>
@@ -843,15 +851,17 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
     /// <returns><c>false</c> when no program was loaded.</returns>
     internal bool TryLoadStartupProgram(out LaunchRequest launchRequest, out string? firstFailure) {
         bool hasLaunchRequest = _batchExecutionEngine.TryStart(out launchRequest);
-        return TryLoadNextBatchProgram(hasLaunchRequest, ref launchRequest, out firstFailure);
+        return TryLoadNextBatchProgram(hasLaunchRequest, ref launchRequest, out firstFailure, out _);
     }
 
     /// <summary>
     /// Goes on with the next batch line when a program cannot be loaded, as COMMAND.COM does.
+    /// Drops the rest of the batch file after <see cref="MaxConsecutiveBatchLoadFailures"/> failures.
     /// </summary>
-    private bool TryLoadNextBatchProgram(bool hasLaunchRequest, ref LaunchRequest launchRequest, out string? firstFailure) {
+    private bool TryLoadNextBatchProgram(bool hasLaunchRequest, ref LaunchRequest launchRequest,
+        out string? firstFailure, out int failureCount) {
         firstFailure = null;
-        int failureCount = 0;
+        failureCount = 0;
         while (hasLaunchRequest) {
             string? failure = LoadBatchProgramFromRoot(launchRequest);
             if (failure is null) {
@@ -864,6 +874,7 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
             firstFailure ??= failure;
             failureCount++;
             if (failureCount == MaxConsecutiveBatchLoadFailures) {
+                _batchExecutionEngine.HandleExit();
                 return false;
             }
             hasLaunchRequest = _batchExecutionEngine.TryContinue(LastChildReturnCode, out launchRequest);
@@ -874,6 +885,11 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
 
     /// <returns>Why the program could not be loaded, or <c>null</c> when it was loaded.</returns>
     private string? LoadBatchProgramFromRoot(LaunchRequest launchRequest) {
+        // COMMAND.COM searches for the program first, so a missing program does not overwrite its output file.
+        if (launchRequest is ProgramLaunchRequest program && !TryReadProgramFile(program.ProgramName, out _, out _)) {
+            return FailBatchLoad(launchRequest, DosErrorCode.FileNotFound);
+        }
+
         if (!_batchExecutionEngine.ApplyRedirectionForLaunch(launchRequest)) {
             SetBatchLoadErrorCode(DosErrorCode.PathNotFound);
             return $"a redirection of {DescribeLaunch(launchRequest)} could not be applied";
@@ -885,8 +901,12 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
         }
 
         _batchExecutionEngine.RestoreStandardHandlesAfterLaunch();
-        SetBatchLoadErrorCode(result.ErrorCode);
-        return $"loading {DescribeLaunch(launchRequest)} failed with DOS error {result.ErrorCode}";
+        return FailBatchLoad(launchRequest, result.ErrorCode);
+    }
+
+    private string FailBatchLoad(LaunchRequest launchRequest, DosErrorCode errorCode) {
+        SetBatchLoadErrorCode(errorCode);
+        return $"loading {DescribeLaunch(launchRequest)} failed with DOS error {errorCode}";
     }
 
     private void SetBatchLoadErrorCode(DosErrorCode errorCode) {
