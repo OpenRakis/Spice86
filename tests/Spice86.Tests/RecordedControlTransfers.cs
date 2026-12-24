@@ -2,6 +2,7 @@ namespace Spice86.Tests;
 
 using FluentAssertions;
 
+using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Instruction;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Instruction.ControlFlow;
 using Spice86.Core.Emulator.CPU.CfgCpu.ControlFlowGraph;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
@@ -69,6 +70,9 @@ internal static class RecordedControlTransfers {
     private static bool IsTwoWayJump(ICfgNode node) =>
         node is CfgInstruction { IsJump: true, StaticSuccessorAddresses.Count: > 1 };
 
+    private static bool IsInto(CfgInstruction instruction) =>
+        instruction.DisplayAst.Operation == InstructionOperation.INTO;
+
     private static IEnumerable<(Edge Edge, ICfgNode Target)> EdgesOf(ICfgNode source) {
         if (source is not CfgInstruction instruction) {
             return source.Successors.Select(target =>
@@ -88,10 +92,12 @@ internal static class RecordedControlTransfers {
             return ControlTransferKind.CpuFault;
         }
         if (source.IsCall) {
-            if (isNext) {
-                return ControlTransferKind.CallContinuation;
+            // The called method can start at the instruction after the call. An INTO that is not taken goes there
+            // too, but does not call it.
+            if (type == InstructionSuccessorType.Normal && !(isNext && IsInto(source))) {
+                return null;
             }
-            return type == InstructionSuccessorType.Normal ? null : ControlTransferKind.CallReturnedElsewhere;
+            return isNext ? ControlTransferKind.CallContinuation : ControlTransferKind.CallReturnedElsewhere;
         }
         if (type != InstructionSuccessorType.Normal) {
             return null;

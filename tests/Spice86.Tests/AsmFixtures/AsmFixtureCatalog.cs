@@ -1780,6 +1780,17 @@ internal static class AsmFixtureCatalog {
         return MemoryFixture(settings, expectedMemory);
     }
 
+    /// <summary>Runs call_next_instruction: a call to the instruction after it, which pops the return address.</summary>
+    public static AsmFixture CallNextInstruction() {
+        byte[] expectedMemory = new byte[0x02];
+        expectedMemory[0x00] = 0x17; // the address of next
+        AsmRunSettings settings = new() {
+            BinName = "call_next_instruction",
+            MaxCycles = 1000
+        };
+        return MemoryFixture(settings, expectedMemory);
+    }
+
     /// <summary>Runs stalestackframes: a push/ret jump at a stale frame's level links no call, both iterations and both markers complete.</summary>
     public static AsmFixture StaleStackFrames() {
         byte[] expectedMemory = new byte[0x12];

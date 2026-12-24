@@ -36,6 +36,9 @@ public class ControlTransferManifestTest {
     // The same inside one function.
     [InlineData("sameretloop.spec", "unknown_F000_0013_F0013",
         ControlTransferKind.ReturnElsewhere, 0x0022, "unknown_F000_0013_F0013", 0x0013, true)]
+    // The handler of a divide error returns to the instruction that faulted.
+    [InlineData("convention_resolved_calls.spec", "unknown_F000_0162_F0162",
+        ControlTransferKind.ReturnElsewhere, 0x0169, "unknown_F000_014E_F014E", 0x014E, true)]
     // An invalid LOCK prefix faults into the handler of interrupt 6.
     [InlineData("lockprefix.spec", ProgramStart,
         ControlTransferKind.CpuFault, 0x0040, "unknown_F000_005A_F005A", 0x005A, true)]
