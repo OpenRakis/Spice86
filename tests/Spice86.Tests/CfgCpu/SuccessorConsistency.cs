@@ -86,8 +86,8 @@ internal static class SuccessorConsistency {
                     $"Instruction {instruction.Id} lists {successor.Id} under type {type} but it is not a successor.");
             }
         }
-        // Only the observed edge from a call to the instruction after it can have several types.
-        foreach (ICfgNode successor in instruction.Successors.Where(s => !instruction.IsCall
+        // Only the observed edge from a call that reaches the instruction after it directly can have several types.
+        foreach (ICfgNode successor in instruction.Successors.Where(s => !instruction.CallReachesNextInMemoryDirectly
             || s.Address != instruction.NextInMemoryAddress32.ToSegmentedAddress()
             || instruction.SpeculativelyWiredSuccessors.Contains(s))) {
             int typeCount = instruction.SuccessorsPerType.Values.Count(bucket => bucket.Contains(successor));

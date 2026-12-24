@@ -27,6 +27,9 @@ public sealed class CfgInstruction : CfgNode {
     /// <summary>True when this instruction is a CALL.</summary>
     public bool IsCall => Kind.HasFlag(InstructionKind.Call);
 
+    /// <summary>True when this instruction is a call that can also fall through to the next instruction (INTO).</summary>
+    public bool IsConditionalCall => Kind.HasFlag(InstructionKind.Call | InstructionKind.Conditional);
+
     /// <summary>True when this instruction is a JMP (any form).</summary>
     public bool IsJump => Kind.HasFlag(InstructionKind.Jump);
 
@@ -141,6 +144,28 @@ public sealed class CfgInstruction : CfgNode {
     /// <inheritdoc />
     /// </summary>
     public Dictionary<InstructionSuccessorType, ISet<ICfgNode>> SuccessorsPerType { get; } = new();
+
+    /// <summary>
+    /// True once this call has had a <see cref="InstructionSuccessorType.Normal"/> edge to the instruction after it
+    /// in memory: an INTO that fell through, or a call that targets that instruction. Only then can the return of
+    /// the call add a second type to the edge. Kept as a flag because the linker reads it at every return.
+    /// </summary>
+    public bool CallReachesNextInMemoryDirectly { get; private set; }
+
+    /// <summary>
+    /// Adds <paramref name="successor"/> to the successors of the given <paramref name="type"/>.
+    /// </summary>
+    internal void AddSuccessorOfType(InstructionSuccessorType type, ICfgNode successor) {
+        if (!SuccessorsPerType.TryGetValue(type, out ISet<ICfgNode>? successorsForType)) {
+            successorsForType = new HashSet<ICfgNode>();
+            SuccessorsPerType[type] = successorsForType;
+        }
+        successorsForType.Add(successor);
+        if (type == InstructionSuccessorType.Normal && IsCall
+            && successor.Address == NextInMemoryAddress32.ToSegmentedAddress()) {
+            CallReachesNextInMemoryDirectly = true;
+        }
+    }
 
     /// <summary>
     /// Successors whose edge from this node was wired speculatively (created by the explorer while the

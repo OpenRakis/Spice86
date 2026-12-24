@@ -1,6 +1,5 @@
 namespace Spice86.Core.Emulator.ReverseEngineer.FunctionPartitioning;
 
-using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Instruction;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Instruction.ControlFlow;
 using Spice86.Core.Emulator.CPU.CfgCpu.ControlFlowGraph;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
@@ -90,7 +89,7 @@ internal sealed class CfgPartitionEdgeCollector {
     /// <paramref name="target"/>: the target is then code of this activation, not the entry of a callee.
     /// </summary>
     private static bool IsIntoFallthroughToContinuation(CfgInstruction instruction, ICfgNode target) =>
-        instruction is { IsCall: true, ExecutionAst: IfElseNode }
+        instruction.IsConditionalCall
         && target.Address == instruction.NextInMemoryAddress32.ToSegmentedAddress()
         && instruction.SuccessorsPerType.TryGetValue(InstructionSuccessorType.CallToReturn, out ISet<ICfgNode>? continuations)
         && continuations.Contains(target);

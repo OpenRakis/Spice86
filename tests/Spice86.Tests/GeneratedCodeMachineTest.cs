@@ -463,8 +463,8 @@ public sealed class GeneratedCodeMachineTest {
     /// <summary>An <c>into</c> that ran with one outcome only fails as untested when the other one happens.
     /// The input byte of each section is 0 during discovery; the seeded value flips its overflow flag.</summary>
     [Theory]
-    [InlineData(0x20056, 0x7F, "*Untested interrupt at F000:0093*")]
-    [InlineData(0x20057, 0x01, "*Untested fallthrough at F000:00A1*")]
+    [InlineData(0x20056, 0x7F, "*Untested interrupt at F000:00A9*")]
+    [InlineData(0x20057, 0x01, "*Untested fallthrough at F000:00B7*")]
     public void UnobservedIntoOutcomeFailsAsUntested(uint inputAddress, byte input, string expectedMessage) {
         // Arrange
         AsmFixture fixture = AsmFixtureCatalog.Partition("into_both_outcomes");
@@ -484,6 +484,21 @@ public sealed class GeneratedCodeMachineTest {
         act.Should().Throw<Spice86.Core.Emulator.Errors.InvalidVMOperationException>()
             .WithInnerException<Spice86.Shared.Emulator.Errors.UnrecoverableException>()
             .WithMessage(expectedMessage);
+    }
+
+    /// <summary>The fallthrough of an <c>into</c> is code of its own method, so an address that method transfers to
+    /// is not a landing discovery observed for the interrupt.</summary>
+    [Fact]
+    public void DetoursOfIntoSkipTransfersAfterItsFallthrough() {
+        // Arrange
+        AsmFixture fixture = AsmFixtureCatalog.Partition("into_both_outcomes");
+
+        // Act
+        GeneratedCSharpProgram generatedProgram = new GeneratedCodeMachineTestRunner().GenerateProgramAndSource(new AsmRunScope(fixture));
+
+        // Assert
+        GeneratedSourceFile wiring = generatedProgram.Files.Single(file => file.Name == GeneratedOverrideNames.SupportWiringFileName);
+        wiring.Text.Should().NotContain("DefineDetoursBeforeReturn(new(biosSegment, 0x00FA)");
     }
 
     /// <summary>A CPU fault whose handler irets to an address discovery did not observe that fault

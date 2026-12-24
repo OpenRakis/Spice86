@@ -89,7 +89,7 @@ public class NodeLinker : InstructionReplacer {
 
     private void AttachNewLink(InstructionSuccessorType linkToNextType, CfgInstruction current, ICfgNode next) {
         AttachToNext(current, next);
-        RecordSuccessorType(current, linkToNextType, next);
+        current.AddSuccessorOfType(linkToNextType, next);
         // Edges the explorer wires to a still-speculative target carry a speculative type guess; record
         // their provenance so a later observed link can override the type. Observed links (target not
         // speculative) create real edges and are never marked.
@@ -98,25 +98,19 @@ public class NodeLinker : InstructionReplacer {
         }
     }
 
-    private static void RecordSuccessorType(CfgInstruction current, InstructionSuccessorType linkToNextType, ICfgNode next) {
-        if (!current.SuccessorsPerType.TryGetValue(linkToNextType, out ISet<ICfgNode>? successorsForType)) {
-            successorsForType = new HashSet<ICfgNode>();
-            current.SuccessorsPerType[linkToNextType] = successorsForType;
-        }
-        successorsForType.Add(next);
-    }
-
     /// <summary>
     /// Records that execution followed an existing edge as <paramref name="linkToNextType"/>. The first observed
-    /// type replaces the guess of a speculatively wired edge. The edge from a call to the instruction after it
-    /// carries every observed type: an INTO reaches it by the interrupt's return and by the fallthrough. Every
-    /// other edge keeps its first observed type, which saves a lookup each time execution follows it.
+    /// type replaces the guess of a speculatively wired edge. A call can reach the instruction after it both
+    /// directly (an INTO falls through, or the call targets that instruction) and by its return: that edge carries
+    /// both types. Every other edge keeps its first observed type, so an ordinary call pays no lookup when it returns.
     /// </summary>
     private static void RecordObservedSuccessorType(CfgInstruction current, InstructionSuccessorType linkToNextType, ICfgNode next) {
         if (current.SpeculativelyWiredSuccessors.Count > 0 && current.SpeculativelyWiredSuccessors.Remove(next)) {
             RetypeSuccessor(current, linkToNextType, next);
-        } else if (current.IsCall && next.Address == current.NextInMemoryAddress32.ToSegmentedAddress()) {
-            RecordSuccessorType(current, linkToNextType, next);
+        } else if (current.IsCall
+            && (linkToNextType == InstructionSuccessorType.Normal || current.CallReachesNextInMemoryDirectly)
+            && next.Address == current.NextInMemoryAddress32.ToSegmentedAddress()) {
+            current.AddSuccessorOfType(linkToNextType, next);
         }
     }
 
@@ -125,7 +119,7 @@ public class NodeLinker : InstructionReplacer {
         foreach (ISet<ICfgNode> bucket in current.SuccessorsPerType.Values) {
             bucket.Remove(next);
         }
-        RecordSuccessorType(current, linkToNextType, next);
+        current.AddSuccessorOfType(linkToNextType, next);
     }
 
     private ICfgNode ResolveSuccessorConflict(InstructionSuccessorType linkToNextType, CfgInstruction current, ICfgNode next, ICfgNode shouldBeNext) {
@@ -204,14 +198,9 @@ public class NodeLinker : InstructionReplacer {
     private void ReplaceSuccessorsPerType(CfgInstruction oldInstruction, CfgInstruction newInstruction) {
         // Merge the SuccessorsPerType with the new instruction
         foreach (KeyValuePair<InstructionSuccessorType, ISet<ICfgNode>> oldEntry in oldInstruction.SuccessorsPerType) {
-            if (!newInstruction.SuccessorsPerType.TryGetValue(oldEntry.Key, out ISet<ICfgNode>? successorsForType)) {
-                // No key => replace with new
-                successorsForType = oldEntry.Value;
-            } else {
-                // Key => merge the sets
-                successorsForType = new HashSet<ICfgNode>(successorsForType.Concat(oldEntry.Value));
+            foreach (ICfgNode successor in oldEntry.Value) {
+                newInstruction.AddSuccessorOfType(oldEntry.Key, successor);
             }
-            newInstruction.SuccessorsPerType[oldEntry.Key] = successorsForType;
         }
         // Carry the speculative-wiring provenance too, so the replacement instruction keeps the ability
         // to have those edges re-typed by a later observed link.

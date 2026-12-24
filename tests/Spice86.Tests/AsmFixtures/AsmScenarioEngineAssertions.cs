@@ -288,14 +288,17 @@ internal static class AsmScenarioEngineAssertions {
     }
 
     /// <summary>into_both_outcomes: the into in the div handler has an edge type for each outcome, and the
-    /// second fault of the div does not mark it as faulting.</summary>
+    /// second fault of the div does not mark it as faulting. The dumped calls of the into hold its handler only.</summary>
     public static void IntoBothOutcomes(AsmRunScope scope, Machine machine) {
         CfgInstruction? into = machine.CfgCpu.CfgNodeFeeder.InstructionsFeeder.CurrentInstructions
-            .GetAtAddress(new SegmentedAddress(0xF000, 0x00DB));
+            .GetAtAddress(new SegmentedAddress(0xF000, 0x00F1));
 
         Assert.NotNull(into);
         into.SuccessorsPerType.Keys.Should().BeEquivalentTo(
             [InstructionSuccessorType.Normal, InstructionSuccessorType.CallToReturn]);
+
+        ExecutionAddresses executionAddresses = new ExecutionAddressesExtractor(machine.CfgCpu, new ExecutionAddresses()).Extract();
+        executionAddresses.CallsFromTo[into.Address.Linear].Should().Equal(new SegmentedAddress(0xF000, 0x00D1));
     }
 
     /// <summary>divfaultloop: the fault handler's retried division rewires the fault edges, checked

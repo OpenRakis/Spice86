@@ -92,6 +92,39 @@ public sealed class SuccessorConsistencyTest : SpeculativeTestBase {
     }
 
     [Fact]
+    public void EdgeToInstructionAfterCallKeepsFirstTypeWhenOnlyReturnsReachIt() {
+        // Arrange
+        CfgInstruction from = CreateObservedInto(A);
+        CfgInstruction to = CreateObservedNode(from.NextInMemoryAddress32.ToSegmentedAddress());
+
+        // Act
+        NodeLinker.Link(InstructionSuccessorType.CallToReturn, from, to);
+        NodeLinker.Link(InstructionSuccessorType.CallToMisalignedReturn, from, to);
+
+        // Assert
+        from.SuccessorsPerType.Keys.Should().Equal(InstructionSuccessorType.CallToReturn);
+        SuccessorConsistency.AssertConsistent(from);
+    }
+
+    [Fact]
+    public void ReplacingACallKeepsItsEdgeOpenForTheReturnType() {
+        // Arrange: the call reached the instruction after it directly, then a new instruction replaces the call.
+        CfgInstruction replaced = CreateObservedInto(A);
+        CfgInstruction to = CreateObservedNode(replaced.NextInMemoryAddress32.ToSegmentedAddress());
+        NodeLinker.Link(InstructionSuccessorType.Normal, replaced, to);
+        CfgInstruction replacement = Parser.ParseInstructionAt(A);
+
+        // Act
+        NodeLinker.ReplaceInstruction(replaced, replacement);
+        NodeLinker.Link(InstructionSuccessorType.CallToReturn, replacement, to);
+
+        // Assert
+        replacement.SuccessorsPerType[InstructionSuccessorType.Normal].Should().Equal(to);
+        replacement.SuccessorsPerType[InstructionSuccessorType.CallToReturn].Should().Equal(to);
+        SuccessorConsistency.AssertConsistent(replacement);
+    }
+
+    [Fact]
     public void EdgeToSelectorAfterCallKeepsEveryObservedType() {
         // Arrange: the interrupt returned to one variant of the code after the into.
         CfgInstruction from = CreateObservedInto(A);

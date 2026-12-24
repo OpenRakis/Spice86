@@ -3,7 +3,7 @@
 ; so the instruction after it is reached by the return of the interrupt and by
 ; the fallthrough.
 ; DS = SS = 2000h, ES = 0. Results: 40h = runs of the counting handler,
-; 42h-4Ah = one count or value per section, 56h and 57h = inputs of the
+; 42h-4Bh = one count or value per section, 56h and 57h = inputs of the
 ; sections with one outcome (always 0 here; a test seeds them to take the other one).
 use16
 
@@ -46,6 +46,14 @@ start:
     mov [es:0*4+2], cs
     call dividing
     call dividing
+; section 7: two handlers, and the method goes on with a return to a pushed address
+    mov al, 7Fh
+    call into_then_pushed_return
+    mov word [es:4*4], other_handler
+    mov al, 7Fh
+    call into_then_pushed_return
+    mov al, 0
+    call into_then_pushed_return
     mov word [ss:600h], sp
     mov word [ss:602h], ss
     hlt
@@ -123,6 +131,21 @@ div_handler:
     add al, 1
     into
     inc byte [4Ah]
+    iret
+
+into_then_pushed_return:
+    add al, 1
+    into
+    mov bx, pushed_target
+    push bx
+    ret
+
+pushed_target:
+    inc byte [4Bh]
+    ret
+
+other_handler:
+    inc word [40h]
     iret
 
     rb 65520-$

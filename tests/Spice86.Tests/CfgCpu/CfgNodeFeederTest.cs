@@ -128,6 +128,49 @@ public class CfgNodeFeederTest : IDisposable {
     }
 
     [Fact]
+    public void RepeatedFaultDoesNotMarkTheNextLink() {
+        // Arrange: the edge from the first instruction exists, so its second fault links nothing.
+        (CfgNodeFeeder cfgNodeFeeder, ExecutionContext executionContext) = CreateCfgNodeFeeder();
+        WriteMovAx(ZeroAddress, DefaultValue);
+        WriteMovBx(EndOfMov0Address, DefaultValue);
+        WriteMovCx(EndOfMov0Address + 3, DefaultValue);
+        SimulateExecution(cfgNodeFeeder, executionContext);
+        cfgNodeFeeder.GetLinkedCfgNodeToExecute(executionContext);
+        executionContext.CpuFault = true;
+        ICfgNode movBx = cfgNodeFeeder.GetLinkedCfgNodeToExecute(executionContext);
+        executionContext.LastExecuted = movBx;
+        _state.IP = (ushort)(EndOfMov0Address.Offset + 3);
+
+        // Act
+        cfgNodeFeeder.GetLinkedCfgNodeToExecute(executionContext);
+
+        // Assert
+        Assert.Equal([InstructionSuccessorType.Normal], AssertIsMovWithOpcode(movBx, MovBxOpcode).SuccessorsPerType.Keys);
+    }
+
+    [Fact]
+    public void RepeatedFaultWithNewHandlerIsLinkedAsFault() {
+        // Arrange: the first instruction already has its fallthrough, then faults to a handler never seen before.
+        (CfgNodeFeeder cfgNodeFeeder, ExecutionContext executionContext) = CreateCfgNodeFeeder();
+        SegmentedAddress handler = EndOfMov0Address + 3;
+        WriteMovAx(ZeroAddress, DefaultValue);
+        WriteMovBx(EndOfMov0Address, DefaultValue);
+        WriteMovCx(handler, DefaultValue);
+        CfgInstruction movAx = AssertIsMovWithOpcode(SimulateExecution(cfgNodeFeeder, executionContext), MovAxOpcode);
+        cfgNodeFeeder.GetLinkedCfgNodeToExecute(executionContext);
+        movAx.IncreaseMaxSuccessorsCount(handler);
+        executionContext.CpuFault = true;
+        _state.IP = handler.Offset;
+
+        // Act
+        ICfgNode movCx = cfgNodeFeeder.GetLinkedCfgNodeToExecute(executionContext);
+
+        // Assert
+        Assert.Equal([movCx], movAx.SuccessorsPerType[InstructionSuccessorType.CpuFault]);
+        Assert.False(executionContext.CpuFault);
+    }
+
+    [Fact]
     public void MovAxChangedToMovBx() {
         // Arrange
         (CfgNodeFeeder cfgNodeFeeder, ExecutionContext executionContext) = CreateCfgNodeFeeder();

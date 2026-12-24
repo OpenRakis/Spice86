@@ -19,4 +19,8 @@ public enum InstructionKind {
 
     /// <summary>Instruction encodes an invalid opcode.</summary>
     Invalid = 1 << 3,
+
+    /// <summary>Added to <see cref="Call"/> when the call depends on a condition and execution otherwise goes on
+    /// with the next instruction (INTO).</summary>
+    Conditional = 1 << 4,
 }

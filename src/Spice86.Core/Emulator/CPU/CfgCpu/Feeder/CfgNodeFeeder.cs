@@ -55,17 +55,18 @@ public class CfgNodeFeeder {
         DiscoveryQueue.Drain();
         ICfgNode toExecute = DetermineToExecute(executionContext);
         ICfgNode? lastExecuted = executionContext.LastExecuted;
+        // Reset the mark even when nothing is linked: it is about the last executed node only, and would
+        // otherwise type a later edge of another node.
+        bool cpuFault = executionContext.CpuFault;
+        executionContext.CpuFault = false;
         if (lastExecuted is not { CanHaveMoreSuccessors: true }) {
             return toExecute;
         }
 
         // Node can still have successors, try to register the link in the graph
-        InstructionSuccessorType type = executionContext.CpuFault
+        InstructionSuccessorType type = cpuFault
             ? InstructionSuccessorType.CpuFault
             : InstructionSuccessorType.Normal;
-        // Reset it
-        executionContext.CpuFault = false;
-
         return _nodeLinker.Link(type, lastExecuted, toExecute);
     }
 

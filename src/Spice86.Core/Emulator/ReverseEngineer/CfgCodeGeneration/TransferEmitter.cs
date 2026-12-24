@@ -186,9 +186,12 @@ internal sealed class TransferEmitter(CfgGeneratorContext context) {
         DetoursBeforeReturnList([calleePartition], continuation);
 
     /// <summary>The union of detours before return of all observed target partitions at one
-    /// indirect call or interrupt site, keyed by the site's expected return address.</summary>
+    /// indirect call or interrupt site, keyed by the site's expected return address. The fallthrough of an
+    /// <c>into</c> is no target: it runs after the interrupt call, not inside it.</summary>
     public DetourBeforeReturnListNode? ObservedDetoursBeforeReturnList(CfgInstruction instruction, CallContinuation continuation) =>
         DetoursBeforeReturnList(context.GetSuccessorEdges(instruction, InstructionSuccessorType.Normal)
+            .Where(edge => !instruction.IsConditionalCall
+                || edge.Target.Address != instruction.NextInMemoryAddress32.ToSegmentedAddress())
             .Select(edge => context.GetPartition(edge.Target)), continuation);
 
     private DetourBeforeReturnListNode? DetoursBeforeReturnList(IEnumerable<CfgCodePartition> calleePartitions, CallContinuation continuation) {

@@ -16,7 +16,8 @@ public class ExecutionAddressesExtractor(CfgCpu cfgCpu, ExecutionAddresses previ
                 FillResultWithSuccessorsOfType(InstructionSuccessorType.Normal, instruction, true,
                     previousAddresses.JumpsFromTo);
             } else if (instruction.IsCall) {
-                FillResultWithSuccessorsOfType(InstructionSuccessorType.Normal, instruction, false,
+                // The next instruction can be the target of a call, but for an INTO it is the fallthrough.
+                FillResultWithSuccessorsOfType(InstructionSuccessorType.Normal, instruction, instruction.IsConditionalCall,
                     previousAddresses.CallsFromTo);
             } else if (instruction.IsReturn) {
                 FillResultWithSuccessorsOfType(InstructionSuccessorType.Normal, instruction, false,
