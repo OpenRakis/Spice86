@@ -51,6 +51,9 @@ public class CfgNodeFeeder {
     public CfgInstruction GetInstructionFromMemoryAtIp() =>
         InstructionsFeeder.GetInstructionFromMemory(_state.IpSegmentedAddress);
 
+    /// <summary>Makes <paramref name="node"/> the first node of its block, as an entry point must be.</summary>
+    internal void StartBlockAt(ICfgNode node) => _nodeLinker.StartBlockAt(node);
+
     public ICfgNode GetLinkedCfgNodeToExecute(ExecutionContext executionContext) {
         DiscoveryQueue.Drain();
         ICfgNode toExecute = DetermineToExecute(executionContext);
