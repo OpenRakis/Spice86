@@ -8,7 +8,7 @@ using Spice86.Shared.Emulator.Memory;
 using Spice86.Shared.Utils;
 
 /// <summary>
-///    Represents the VGA ROM.
+///    Represents the VGA ROM: the fonts and the VBE window function.
 /// </summary>
 public class VgaRom : IMemoryDevice {
     private const int BaseAddress = Segment << 4;
@@ -17,6 +17,14 @@ public class VgaRom : IMemoryDevice {
     ///     The segment of the video BIOS.
     /// </summary>
     public const int Segment = 0xC000;
+
+    /// <summary>
+    ///     Offset of the VBE window function, which programs can call in place of INT 10h AX=4F05h.
+    /// </summary>
+    public const ushort WindowFunctionOffset = 0x10;
+
+    // mov ax,4F05h / int 10h / retf
+    private static readonly byte[] WindowFunctionCode = [0xB8, 0x05, 0x4F, 0xCD, 0x10, 0xCB];
 
     private readonly byte[] _storage;
     private readonly ILogger _logger;
@@ -40,6 +48,8 @@ public class VgaRom : IMemoryDevice {
         VgaFont8Address2 = new SegmentedAddress(Segment, (ushort)(VgaFont8Address.Offset + font8.Length / 2));
         VgaFont14Address = new SegmentedAddress(Segment, (ushort)(VgaFont8Address.Offset + font8.Length));
         VgaFont16Address = new SegmentedAddress(Segment, (ushort)(VgaFont14Address.Offset + font14.Length));
+
+        WindowFunctionCode.CopyTo(_storage, WindowFunctionOffset);
 
         // Copy the fonts into the storage.
         font8.CopyTo(_storage, 64);

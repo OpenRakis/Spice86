@@ -56,6 +56,9 @@ public sealed class VgaRomTests {
         // Arrange
         VgaRom rom = new(NullLogger.Instance);
         const int baseAddress = VgaRom.Segment << 4;
+        byte[] header = new byte[64];
+        byte[] windowFunction = [0xB8, 0x05, 0x4F, 0xCD, 0x10, 0xCB];
+        windowFunction.CopyTo(header, VgaRom.WindowFunctionOffset);
 
         // Act
         byte[] contents = rom.GetSlice(baseAddress, (int)rom.Size).ToArray();
@@ -65,7 +68,7 @@ public sealed class VgaRomTests {
         rom.VgaFont8Address2.Offset.Should().Be((ushort)(64 + Fonts.VgaFont8.Length / 2));
         rom.VgaFont14Address.Offset.Should().Be((ushort)(64 + Fonts.VgaFont8.Length));
         rom.VgaFont16Address.Offset.Should().Be((ushort)(64 + Fonts.VgaFont8.Length + Fonts.VgaFont14.Length));
-        contents.Take(64).Should().OnlyContain(value => value == 0);
+        contents.Take(64).Should().Equal(header);
         contents.Skip(64).Should().Equal(Fonts.VgaFont8.Concat(Fonts.VgaFont14).Concat(Fonts.VgaFont16));
     }
 

@@ -118,7 +118,7 @@
         cmp     dx, 2
         jne     fail
 
-; Fill the visible banks, then let the BIOS draw the last pixel
+; Fill the visible banks, then let the BIOS draw the last pixel, in bank 3, from bank 0
         xor     dx, dx
 fill_bank:
         call    set_bank
@@ -131,6 +131,9 @@ fill_bank:
         inc     dx
         cmp     dx, 4
         jne     fill_bank
+        xor     dx, dx
+        call    set_bank
+        jne     fail
         mov     ax, 0C2Ah
         mov     bh, 0
         mov     cx, 639
@@ -140,8 +143,9 @@ fill_bank:
 ; Test 7: drawing through the BIOS keeps the bank of the program
         mov     byte [test_number], 7
         call    get_bank
-        cmp     dx, 3
         jne     fail
+        or      dx, dx
+        jnz     fail
 
         xor     bl, bl
         jmp     report
