@@ -30,7 +30,7 @@ public class FunctionCallStackTest {
         stack.Push(olderCall);
         stack.Push(newerCall);
 
-        FunctionCallStackMatch? match = stack.FindReturnMatch(ReturnAddress(0x0200));
+        FunctionCallStackMatch? match = stack.FindReturnMatch(ReturnAddress(0x0200), StackAddress(0x0200));
 
         match.Should().NotBeNull();
         match.Value.FunctionCall.Should().Be(newerCall);
@@ -47,7 +47,7 @@ public class FunctionCallStackTest {
         stack.Push(firstCall);
         stack.Push(secondCall);
         stack.Push(thirdCall);
-        FunctionCallStackMatch? match = stack.FindReturnMatch(ReturnAddress(0x0201));
+        FunctionCallStackMatch? match = stack.FindReturnMatch(ReturnAddress(0x0201), StackAddress(0x0200));
 
         match.Should().NotBeNull();
         FunctionCallStackMatch nonNullMatch = match.Value;
@@ -66,11 +66,39 @@ public class FunctionCallStackTest {
         stack.Push(firstCall);
         stack.Push(secondCall);
 
-        FunctionCallStackMatch? match = stack.FindReturnMatch(ReturnAddress(0x0301));
+        FunctionCallStackMatch? match = stack.FindReturnMatch(ReturnAddress(0x0301), StackAddress(0x0200));
 
         match.Should().BeNull();
         stack.Count.Should().Be(2);
         stack.Current.Should().Be(secondCall);
+    }
+
+    [Fact]
+    public void FindReturnMatchSkipsFrameAboveStackAddress() {
+        // Two stacks in one segment wait at the same return address. The return happens on the lower
+        // stack, so the frame of the higher one is still in place.
+        FunctionCallStack stack = new();
+        FunctionCall lowerStackCall = CreateCall(0x1000, 0x0100, 0x0200);
+        stack.Push(lowerStackCall);
+        stack.Push(CreateCall(0x1000, 0x0200, 0x0200));
+
+        FunctionCallStackMatch? match = stack.FindReturnMatch(ReturnAddress(0x0200), StackAddress(0x0100));
+
+        match.Should().NotBeNull();
+        match.Value.FunctionCall.Should().Be(lowerStackCall);
+    }
+
+    [Theory]
+    [InlineData(0x2000, 0x0300, false)]
+    [InlineData(0x4000, 0x0100, true)]
+    public void FindReturnMatchComparesLinearAddressesAcrossStackSegments(ushort segment, ushort offset, bool expectMatch) {
+        // The frame is at 3000:0200. A lower offset in a higher segment is above it.
+        FunctionCallStack stack = new();
+        stack.Push(CreateCall(0x1000, 0x0200, 0x0200));
+
+        FunctionCallStackMatch? match = stack.FindReturnMatch(ReturnAddress(0x0200), new SegmentedAddress(segment, offset));
+
+        match.HasValue.Should().Be(expectMatch);
     }
 
     [Fact]
@@ -159,6 +187,10 @@ public class FunctionCallStackTest {
             ReturnAddress(expectedReturnOffset),
             new SegmentedAddress(0x3000, stackOffset),
             null);
+    }
+
+    private static SegmentedAddress StackAddress(ushort offset) {
+        return new SegmentedAddress(0x3000, offset);
     }
 
     private static SegmentedAddress ReturnAddress(ushort offset) {

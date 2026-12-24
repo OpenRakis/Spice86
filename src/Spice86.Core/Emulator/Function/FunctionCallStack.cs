@@ -55,17 +55,21 @@ public sealed class FunctionCallStack {
 
     /// <summary>
     /// Finds the first tracked call whose expected return address matches the observed return address.
+    /// A candidate is rejected when the observed stack address is below its frame in memory: its return
+    /// address is still on the stack, so the return cannot be the one of that call.
+    /// Rejected candidates do not stop the scan.
     /// </summary>
     /// <param name="actualReturnAddress">The observed return address.</param>
+    /// <param name="stackAddress">The observed stack address at return time.</param>
     /// <returns>The matching call stack frame.</returns>
-    public FunctionCallStackMatch? FindReturnMatch(SegmentedAddress? actualReturnAddress) {
+    public FunctionCallStackMatch? FindReturnMatch(SegmentedAddress? actualReturnAddress, SegmentedAddress stackAddress) {
         if (actualReturnAddress == null) {
             return null;
         }
 
         for (int index = _calls.Count - 1; index >= 0; index--) {
             FunctionCall functionCall = _calls[index];
-            if (actualReturnAddress.Equals(functionCall.ExpectedReturnAddress)) {
+            if (actualReturnAddress.Equals(functionCall.ExpectedReturnAddress) && !IsBelowFrameOf(stackAddress, functionCall)) {
                 return new FunctionCallStackMatch(index, functionCall, index == Count - 1);
             }
         }
@@ -92,6 +96,9 @@ public sealed class FunctionCallStack {
 
         return null;
     }
+
+    private static bool IsBelowFrameOf(SegmentedAddress stackAddress, FunctionCall call) =>
+        stackAddress.Linear < call.StackAddressAfterCall.Linear;
 
     private bool HasNewerFrameAbove(int index) {
         FunctionCall candidate = _calls[index];

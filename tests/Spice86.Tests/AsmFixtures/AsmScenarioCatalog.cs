@@ -672,6 +672,8 @@ internal static class AsmScenarioCatalog {
             AsmScenario.FromFixture("return_jump_same_function", AsmFixtureCatalog.ReturnJumpSameFunction).WithGeneratedCodeChecks(GeneratedCodeFeatureChecks.ReturnJumpSameFunction),
             AsmScenario.FromFixture("return_jump_other_function", AsmFixtureCatalog.ReturnJumpOtherFunction),
             AsmScenario.FromFixture("return_jump_shared_return", AsmFixtureCatalog.ReturnJumpSharedReturn),
+            AsmScenario.FromFixture("return_jump_top_level", AsmFixtureCatalog.ReturnJumpTopLevel),
+            AsmScenario.FromFixture("return_jump_interrupt32", AsmFixtureCatalog.ReturnJumpInterrupt32),
             AsmScenario.FromFixture("return_jump_in_recursion", AsmFixtureCatalog.ReturnJumpInRecursion),
             // stack_esp_high_bits proves the stack helpers write only the low 16 bits of ESP:
             // the mov esp write of the high half must survive push/pop and 16-bit and 32-bit

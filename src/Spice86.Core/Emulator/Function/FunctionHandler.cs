@@ -143,7 +143,7 @@ public class FunctionHandler {
             CallType.NEAR16 => new SegmentedAddress(_state.CS, memory.UInt16[stackPhysicalAddress]),
             CallType.NEAR32 => new SegmentedAddress(_state.CS, (ushort)memory.UInt32[stackPhysicalAddress]),
             CallType.FAR16 or CallType.INTERRUPT or CallType.EXTERNAL_INTERRUPT => memory.SegmentedAddress16[stackPhysicalAddress],
-            CallType.FAR32 => memory.SegmentedAddress32[stackPhysicalAddress].ToSegmentedAddress(),
+            CallType.FAR32 or CallType.INTERRUPT32 => memory.SegmentedAddress32[stackPhysicalAddress].ToSegmentedAddress(),
             CallType.MACHINE => null,
             _ => throw new ArgumentOutOfRangeException(nameof(returnCallType), returnCallType, "Unknown CallType")
         };
@@ -171,6 +171,7 @@ public class FunctionHandler {
             if (_loggerService.IsEnabled(LogLevel.Warning)) {
                 _loggerService.LogWarning("Returning but no call was done before!!. Instruction is {Instruction}", ret);
             }
+            RecordReturnJump(ret, PeekReturnAddressOnMachineStack(returnCallType));
             return;
         }
         FunctionCall currentFunctionCall = currentFunctionCallOrNull.Value;
@@ -212,8 +213,8 @@ public class FunctionHandler {
             return;
         }
 
-        FunctionCallStackMatch? returnMatch = _callerStack.FindReturnMatch(actualReturnAddress);
-        if (returnMatch is { } deeperMatch && !IsStackBelowFrameOf(deeperMatch.FunctionCall)) {
+        FunctionCallStackMatch? returnMatch = _callerStack.FindReturnMatch(actualReturnAddress, CurrentStackAddress);
+        if (returnMatch is { } deeperMatch) {
             SetCorrespondingCall(ret, currentFunctionCall.Initiator, InstructionSuccessorType.CallToMisalignedReturn);
             HandleReturn(returnCallType, currentFunctionCall, false, true, actualReturnAddress);
             _callerStack.PopThrough(deeperMatch);
@@ -353,11 +354,6 @@ public class FunctionHandler {
 
 
     private SegmentedAddress CurrentStackAddress => new(_state.SS, _state.SP);
-
-    /// <summary>Whether the return address of <paramref name="call"/> is still on the stack after a return from
-    /// the current stack address, so that return cannot be the one of the call.</summary>
-    private bool IsStackBelowFrameOf(FunctionCall call) =>
-        _state.SS == call.StackAddressAfterCall.Segment && _state.SP < call.StackAddressAfterCall.Offset;
 
     private void LogUnalignedReturn(FunctionCall currentFunctionCall, FunctionInformation currentFunctionInformation,
         CallType returnCallType, SegmentedAddress? expectedReturnAddress,

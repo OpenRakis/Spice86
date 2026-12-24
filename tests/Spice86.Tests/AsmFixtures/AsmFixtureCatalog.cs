@@ -1785,6 +1785,34 @@ internal static class AsmFixtureCatalog {
         return MemoryFixture(settings, expectedMemory);
     }
 
+    /// <summary>Runs return_jump_top_level: a ret jumps to the instruction after a finished call in the code
+    /// that starts the program, while no call is open.</summary>
+    public static AsmFixture ReturnJumpTopLevel() {
+        byte[] expectedMemory = new byte[0x06];
+        expectedMemory[0x00] = 0x03; // runs of start_top
+        expectedMemory[0x02] = 0x01; // runs of leaf
+        expectedMemory[0x05] = 0x01; // high byte of the final SP, 0x100
+        AsmRunSettings settings = new() {
+            BinName = "return_jump_top_level",
+            MaxCycles = 1000
+        };
+        return MemoryFixture(settings, expectedMemory);
+    }
+
+    /// <summary>Runs return_jump_interrupt32: an iretd jumps to the instruction after a finished call of its
+    /// own function.</summary>
+    public static AsmFixture ReturnJumpInterrupt32() {
+        byte[] expectedMemory = new byte[0x06];
+        expectedMemory[0x00] = 0x03; // runs of loop_top
+        expectedMemory[0x02] = 0x01; // runs of leaf
+        expectedMemory[0x05] = 0x01; // high byte of the final SP, 0x100
+        AsmRunSettings settings = new() {
+            BinName = "return_jump_interrupt32",
+            MaxCycles = 1000
+        };
+        return MemoryFixture(settings, expectedMemory);
+    }
+
     /// <summary>Runs return_jump_in_recursion: a ret jumps to the address where an outer run of the
     /// function still expects its own call to return.</summary>
     public static AsmFixture ReturnJumpInRecursion() {

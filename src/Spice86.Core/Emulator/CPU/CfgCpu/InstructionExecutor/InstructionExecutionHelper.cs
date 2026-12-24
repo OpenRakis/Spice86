@@ -166,7 +166,7 @@ public class InstructionExecutionHelper {
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void HandleInterruptRet32(CfgInstruction instruction) {
-        CurrentFunctionHandler.Ret(CallType.INTERRUPT, instruction);
+        CurrentFunctionHandler.Ret(CallType.INTERRUPT32, instruction);
         _returnOperationsHelper.InterruptRet32();
     }
 

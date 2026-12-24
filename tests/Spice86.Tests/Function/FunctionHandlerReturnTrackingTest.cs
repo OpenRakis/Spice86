@@ -168,6 +168,40 @@ public class FunctionHandlerReturnTrackingTest {
     }
 
     [Fact]
+    public void ReturnToOpenDeeperCallAddressIsRecordedAsJumpAndKeepsFrames() {
+        // Arrange: a recursive call, then a push and ret to the address where the outer call returns.
+        TestContext context = CreateContext();
+        CfgInstruction retInstruction = CreateInstruction(0x3000, 0xC3, InstructionKind.Return);
+        context.FunctionHandler.Call(CallType.NEAR16, EntryAddress(0x2000), ReturnAddress(0x1003), null, "outer");
+        context.State.SP = (ushort)(context.State.SP - 2);
+        context.FunctionHandler.Call(CallType.NEAR16, EntryAddress(0x2100), ReturnAddress(0x2003), null, "inner");
+        context.State.SP = (ushort)(context.State.SP - 2);
+        WriteReturnAddressOnStack(context, CallType.NEAR16, ReturnAddress(0x1003));
+
+        // Act
+        context.FunctionHandler.Ret(CallType.NEAR16, retInstruction);
+
+        // Assert
+        retInstruction.CurrentCorrespondingCall.Should().BeNull();
+        retInstruction.ReturnJumpTargets.Should().Equal(ReturnAddress(0x1003));
+        context.FunctionHandler.DumpCallStack().Should().Contain("outer").And.Contain("inner");
+    }
+
+    [Fact]
+    public void ReturnWithoutTrackedCallIsRecordedAsJump() {
+        // Arrange
+        TestContext context = CreateContext();
+        CfgInstruction retInstruction = CreateInstruction(0x3000, 0xC3, InstructionKind.Return);
+        WriteReturnAddressOnStack(context, CallType.NEAR16, ReturnAddress(0x4000));
+
+        // Act
+        context.FunctionHandler.Ret(CallType.NEAR16, retInstruction);
+
+        // Assert
+        retInstruction.ReturnJumpTargets.Should().Equal(ReturnAddress(0x4000));
+    }
+
+    [Fact]
     public void StackMatchedDeeperFramePopsThroughItWithRedirectedCorrespondingCall() {
         // Arrange: two near calls, then the stack back at the outer frame's post-call level and a
         // return address that frame does not expect.
