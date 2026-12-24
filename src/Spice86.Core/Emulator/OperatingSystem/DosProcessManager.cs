@@ -503,6 +503,14 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
         return true;
     }
 
+    private bool CanOpenProgramFile(string programName) {
+        if (!_driveManager.TryOpenRead(programName, out _, out Stream? fileStream) || fileStream is null) {
+            return false;
+        }
+        fileStream.Dispose();
+        return true;
+    }
+
     private DosExecResult HandleExeFileLoading(DosExecParameterBlock paramBlock,
         string commandTail, DosExecLoadType loadType, ushort environmentSegment,
         ushort callerIP, ushort callerCS, ushort parentPspSegment, string hostPath,
@@ -886,7 +894,7 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
     /// <returns>Why the program could not be loaded, or <c>null</c> when it was loaded.</returns>
     private string? LoadBatchProgramFromRoot(LaunchRequest launchRequest) {
         // COMMAND.COM searches for the program first, so a missing program does not overwrite its output file.
-        if (launchRequest is ProgramLaunchRequest program && !TryReadProgramFile(program.ProgramName, out _, out _)) {
+        if (launchRequest is ProgramLaunchRequest program && !CanOpenProgramFile(program.ProgramName)) {
             return FailBatchLoad(launchRequest, DosErrorCode.FileNotFound);
         }
 
