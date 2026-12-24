@@ -106,9 +106,10 @@ public class ControlTransferManifestTest {
         // Act
         GeneratedCodeManifest manifest = Generate(AsmFixtureCatalog.RetJumpToCallContinuationShared());
 
-        // Assert
-        manifest.Methods.Single(method => method.Name == "unknown_F000_0037_F0037").Transfers.Should().Equal(
-            new ControlTransferManifest(ControlTransferKind.ReturnElsewhere, 0xF000, 0x0039,
+        // Assert: the called method has a jump to the returning one, which is never taken and not listed.
+        manifest.Methods.Single(method => method.Name == "unknown_F000_0032_F0032").Transfers.Should().BeEmpty();
+        manifest.Methods.Single(method => method.Name == "unknown_F000_003B_F003B").Transfers.Should().Equal(
+            new ControlTransferManifest(ControlTransferKind.ReturnElsewhere, 0xF000, 0x003D,
                 "unknown_F000_001D_F001D", 0xF000, 0x0023));
     }
 

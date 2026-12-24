@@ -3,7 +3,7 @@ use16
 
 ; A push and ret used as a jump to the instruction after a call, where the ret is in another method than
 ; the call. tail is shared by caller and other, so it is a method of its own. leaf, which the call runs,
-; never goes to tail.
+; never goes to tail: its jump there is never taken, and the generator proves it.
 ;
 ; Counters live in low RAM (segment 0). DS = 0 throughout.
 
@@ -35,6 +35,8 @@ other:
     jmp tail
 
 leaf:
+    xor ax, ax
+    jnz tail                        ; never taken
     inc word [0x02]
     ret
 

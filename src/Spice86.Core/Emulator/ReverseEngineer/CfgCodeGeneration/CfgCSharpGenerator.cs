@@ -230,7 +230,7 @@ internal sealed class CfgCSharpGenerator {
 
         progress.BeginPhase(DumpPhase.CodePrinting);
         List<PrintedMethod> methodTexts = new(plan.Methods.Count);
-        IrControlTransfers controlTransfers = new(context, plan);
+        IrControlTransfers controlTransfers = new(context, prepared);
         List<(PreparedMethod Method, IReadOnlyList<ControlTransferManifest> Transfers)> transfers =
             [.. prepared.Select(method => (method, controlTransfers.Of(method)))];
         IrExitReliability reliability = new(context, transfers, analysis.TypedSignatures);

@@ -638,6 +638,7 @@ internal sealed class GeneratedCodeMachineTestRunner {
             new CfgCSharpGenerator(collectCensuses: true, verify: true, printAsmComments: false,
                 scope.Fixture.Settings.GenerationPolicy).Generate(program);
         AssertAddressMapCoversEveryInstruction(program, generatedProgram);
+        RecordedControlTransfers.AssertInManifest(program, generatedProgram.Manifest, GoldenKey(scope.Fixture.Settings));
         GeneratedCodeMetricsAssertions.AssertEventCheckFollowsInterruptEnablingInstructions(
             GoldenKey(scope.Fixture.Settings), program, generatedProgram);
         IrLiftCheck.Check(program, GoldenKey(scope.Fixture.Settings));
