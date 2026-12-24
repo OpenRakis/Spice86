@@ -155,8 +155,7 @@ public sealed class ExternalRedirectTest : IDisposable {
     public void RedirectToCodeThatNothingElseReachesKeepsTheGraphPartitionable() {
         // Arrange: inc ax / jmp 0000, and a lone jmp 0000 at the target
         StartProgram(0x40, 0xEB, 0xFD);
-        _machine.Memory.UInt8[Segment, Target] = 0xEB;
-        _machine.Memory.UInt8[Segment, Target + 1] = 0xEE;
+        WriteCode(Target, 0xEB, 0xEE);
         RunLoopOnce();
 
         // Act: run the target, which joins the known loop
@@ -176,9 +175,7 @@ public sealed class ExternalRedirectTest : IDisposable {
     public void RedirectToALoopThatNothingElseReachesKeepsItInTheDump(byte[] loop) {
         // Arrange: inc ax / inc bx / jmp 0000, and the loop at the target
         StartProgram(0x40, 0x43, 0xEB, 0xFC);
-        for (ushort offset = 0; offset < loop.Length; offset++) {
-            _machine.Memory.UInt8[Segment, (ushort)(Target + offset)] = loop[offset];
-        }
+        WriteCode(Target, loop);
         RunLoopOnce();
 
         // Act: run the loop, then leave it with another redirect
@@ -283,14 +280,59 @@ public sealed class ExternalRedirectTest : IDisposable {
             .Should().Equal(new SegmentedAddress(Segment, 0));
     }
 
+    [Fact]
+    public void RedirectTargetStaysInTheDumpWhenTheCodeThatLedToItWasNeverRunAndIsOverwritten() {
+        // Arrange: jz 0004 / jmp 0000 / 0004: jmp 0010. The jz is not taken, so only a guess leads to the target.
+        StartProgram(0x74, 0x02, 0xEB, 0xFC, 0xEB, 0x0A);
+        RunLoopOnce();
+        State.IP = Target;
+        _machine.Cpu.ExecuteNext();
+
+        // Act: 0004 becomes inc bx / jmp 0000, and the jz is taken
+        WriteCode(0x0004, 0x43, 0xEB, 0xF9);
+        State.IP = 0;
+        State.ZeroFlag = true;
+        RunLoopOnce();
+
+        // Assert
+        State.BX.Should().Be(1);
+        CfgBlocksTestJson.SerializePartitions(_machine.Cpu.ExecutionContextManager)
+            .Should().Contain(new SegmentedAddress(Segment, Target).ToString());
+    }
+
+    [Fact]
+    public void RedirectIntoABlockRunsAnInstructionThatIsLaterOverwrittenBeforeTheTarget() {
+        // Arrange: inc ax / inc bx / inc cx / jmp 0000. The redirect skips inc bx, which never ran.
+        StartProgram(0x40, 0x43, 0x41, 0xEB, 0xFB);
+        _machine.Cpu.ExecuteNext();
+        State.IP = 0x0002;
+        RunLoopOnce();
+
+        // Act: inc bx becomes dec bx. It runs once alone, then in the loop.
+        WriteCode(0x0001, 0x4B);
+        State.IP = 0x0001;
+        _machine.Cpu.ExecuteNext();
+        State.IP = 0;
+        RunLoopOnce();
+
+        // Assert
+        State.AX.Should().Be(2);
+        State.BX.Should().Be(0xFFFE, "dec bx ran twice");
+        State.CX.Should().Be(2);
+    }
+
     /// <summary>Writes the program at the segment start and an <c>inc cx</c> at the redirect target.</summary>
     private void StartProgram(params byte[] code) {
-        for (ushort offset = 0; offset < code.Length; offset++) {
-            _machine.Memory.UInt8[Segment, offset] = code[offset];
-        }
-        _machine.Memory.UInt8[Segment, Target] = 0x41;
+        WriteCode(0, code);
+        WriteCode(Target, 0x41);
         State.IpSegmentedAddress = new SegmentedAddress(Segment, 0);
         _machine.Cpu.SignalEntry();
+    }
+
+    private void WriteCode(ushort start, params byte[] code) {
+        for (ushort offset = 0; offset < code.Length; offset++) {
+            _machine.Memory.UInt8[Segment, (ushort)(start + offset)] = code[offset];
+        }
     }
 
     /// <summary>Raises IRQ 0 with interrupts enabled. The handler is an <c>iret</c>.</summary>

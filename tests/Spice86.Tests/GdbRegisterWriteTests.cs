@@ -8,8 +8,6 @@ using Spice86.Core.Emulator.CPU;
 using Spice86.Core.Emulator.Gdb;
 using Spice86.Shared.Emulator.Memory;
 
-using System.Linq;
-
 using Xunit;
 
 public sealed class GdbRegisterWriteTests {
@@ -73,19 +71,90 @@ public sealed class GdbRegisterWriteTests {
     }
 
     [Theory]
+    [InlineData("8=F0FF1000")] // $pc one byte above FFFF:FFFF
+    [InlineData("8=00001100")]
+    [InlineData("8=FFFFFFFF")]
+    [InlineData("A=00000100")] // $cs above FFFF
+    [InlineData("8=4523010")]
+    [InlineData("8=452301000")]
+    [InlineData("8=4523010G")]
+    [InlineData("8=")]
+    [InlineData("8")]
+    [InlineData("")]
+    [InlineData("G=45230100")]
+    [InlineData("123456789=45230100")]
+    public void WriteRegister_RefusesWhatItCannotWriteAndChangesNothing(string command) {
+        AssertRefusedWithoutAnyChange(handler => handler.WriteRegister(command));
+    }
+
+    [Theory]
     [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(60)]
-    [InlineData(62)]
-    public void WriteAllRegisters_RefusesAnIncompletePayloadAndChangesNothing(int byteCount) {
+    [InlineData(2)]
+    [InlineData(120)]
+    [InlineData(124)]
+    [InlineData(127)]
+    [InlineData(129)]
+    public void WriteAllRegisters_RefusesAnIncompletePayloadAndChangesNothing(int digitCount) {
+        AssertRefusedWithoutAnyChange(handler => handler.WriteAllRegisters(new string('0', digitCount)));
+    }
+
+    [Theory]
+    [InlineData(8, "F0FF1000")]
+    [InlineData(8, "FFFFFFFF")]
+    [InlineData(10, "00000100")]
+    public void WriteAllRegisters_RefusesAnAddressThatCsIpCannotHoldAndChangesNothing(int register, string value) {
+        const int digitsPerRegister = 8;
+        string registers = new string('0', register * digitsPerRegister) + value;
+
+        AssertRefusedWithoutAnyChange(handler => handler.WriteAllRegisters(registers.PadRight(16 * digitsPerRegister, '0')));
+    }
+
+    [Theory]
+    [InlineData("FFFFFFFF")]
+    [InlineData("80000000")]
+    public void UnknownRegisterReadsAsZeroAndIgnoresWrites(string index) {
         // Arrange
-        State state = new(CpuModel.INTEL_80386) { AX = 0x1234, DS = 0x5678, CS = 0x2001, IP = 0x0100 };
+        State state = NewState();
         using GdbIo io = new(0, NullLogger.Instance);
         GdbCommandRegisterHandler handler = new(state, io, NullLogger.Instance);
         string before = handler.ReadAllRegisters();
 
         // Act
-        string response = handler.WriteAllRegisters(string.Concat(Enumerable.Repeat("11", byteCount)));
+        string readResponse = handler.ReadRegister(index);
+        string writeResponse = handler.WriteRegister($"{index}=45230100");
+
+        // Assert
+        readResponse.Should().Be(io.GenerateResponse("00000000"));
+        writeResponse.Should().Be(io.GenerateResponse("OK"));
+        handler.ReadAllRegisters().Should().Be(before);
+    }
+
+    [Theory]
+    [InlineData("G")]
+    [InlineData("123456789")]
+    public void ReadRegister_AnswersUnsupportedWhenTheIndexIsNotANumberItCanRead(string index) {
+        // Arrange
+        using GdbIo io = new(0, NullLogger.Instance);
+        GdbCommandRegisterHandler handler = new(NewState(), io, NullLogger.Instance);
+
+        // Act
+        string response = handler.ReadRegister(index);
+
+        // Assert
+        response.Should().Be(io.GenerateUnsupportedResponse());
+    }
+
+    private static State NewState() =>
+        new(CpuModel.INTEL_80386) { AX = 0x1234, DS = 0x5678, CS = 0x2001, IP = 0x0100 };
+
+    private static void AssertRefusedWithoutAnyChange(Func<GdbCommandRegisterHandler, string> write) {
+        // Arrange
+        using GdbIo io = new(0, NullLogger.Instance);
+        GdbCommandRegisterHandler handler = new(NewState(), io, NullLogger.Instance);
+        string before = handler.ReadAllRegisters();
+
+        // Act
+        string response = write(handler);
 
         // Assert
         response.Should().Be(io.GenerateResponse("E01"));

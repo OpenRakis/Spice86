@@ -149,7 +149,7 @@ public class ExecutionContextManager : InstructionReplacer, IClearable {
     /// interrupt handlers: these fire on external events with nondeterministic timing and may never be
     /// reached from the program's observed entry points during discovery, yet must still become
     /// generated overrides so generated code can service the interrupt. Also used for the target of a CS:IP
-    /// change from outside the CPU, when no other entry point leads to it.
+    /// change from outside the CPU, when no code that ran leads to it. The node becomes the first of its block.
     /// </summary>
     /// <param name="node">The entry instruction to register.</param>
     public void RegisterEntryPoint(CfgInstruction node) {
@@ -158,14 +158,17 @@ public class ExecutionContextManager : InstructionReplacer, IClearable {
             ExecutionContextEntryPoints.Add(node.Address, nodes);
         }
         nodes.Add(node);
+        _cfgNodeFeeder.StartBlockAt(node);
     }
 
     /// <summary>
-    /// Whether <paramref name="node"/> is an entry point or can be reached from one. Predecessors alone do not tell:
-    /// those of a loop can all be in the loop itself.
+    /// Whether <paramref name="node"/> is an entry point or can be reached from one through code that ran.
+    /// Predecessors alone do not tell: those of a loop can all be in the loop itself. Speculative nodes do not count:
+    /// they disappear when memory changes before they run.
     /// </summary>
     internal bool IsReachableFromEntryPoint(CfgInstruction node) =>
-        BreadthFirstSearch.Enumerate<ICfgNode>(node, reached => reached.Predecessors).Any(IsEntryPoint);
+        BreadthFirstSearch.Enumerate<ICfgNode>(node, reached => reached.Predecessors.Where(predecessor => !predecessor.IsSpeculative))
+            .Any(IsEntryPoint);
 
     private bool IsEntryPoint(ICfgNode node) =>
         node is CfgInstruction instruction

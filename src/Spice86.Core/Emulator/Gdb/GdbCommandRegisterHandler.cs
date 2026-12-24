@@ -14,6 +14,10 @@ using System.Text;
 public class GdbCommandRegisterHandler {
     private const int RegisterCount = 16;
     private const int RegisterSize = 4;
+    private const int HexDigitsPerRegister = 2 * RegisterSize;
+    private const int ProgramCounterIndex = 8;
+    private const int CodeSegmentIndex = 10;
+    private static readonly uint HighestProgramCounter = MemoryUtils.ToPhysicalAddress(ushort.MaxValue, ushort.MaxValue);
 
     private readonly ILogger _loggerService;
     private readonly GdbFormatter _gdbFormatter = new();
@@ -56,14 +60,14 @@ public class GdbCommandRegisterHandler {
     /// <returns>The hex representation of the value of the specified register.</returns>
     public string ReadRegister(string commandContent) {
         try {
-            long index = ConvertUtils.ParseHex32(commandContent);
+            int index = ParseRegisterIndex(commandContent);
             if (_loggerService.IsEnabled(LogLevel.Trace)) {
                 _loggerService.LogTrace("Reading register {RegisterIndex}", index);
             }
-            return _gdbIo.GenerateResponse(_gdbFormatter.FormatValueAsHex32(GetRegisterValue((int)index)));
-        } catch (FormatException nfe) {
+            return _gdbIo.GenerateResponse(_gdbFormatter.FormatValueAsHex32(GetRegisterValue(index)));
+        } catch (Exception e) when (e is FormatException or OverflowException) {
             if (_loggerService.IsEnabled(LogLevel.Error)) {
-                _loggerService.LogError(nfe, "Register read requested but could not understand the request {CommandContent}", commandContent);
+                _loggerService.LogError(e, "Register read requested but could not understand the request {CommandContent}", commandContent);
             }
             return _gdbIo.GenerateUnsupportedResponse();
         }
@@ -73,20 +77,20 @@ public class GdbCommandRegisterHandler {
     /// Writes the values of all registers specified by the given command content in hex format.
     /// </summary>
     /// <param name="commandContent">The content of the command specifying the values of all registers in hex format.</param>
-    /// <returns>OK, or an error when a register is missing. In that case no register changes.</returns>
+    /// <returns>OK, or an error when a register is missing or CS:IP cannot hold a value. An error changes no register.</returns>
     public string WriteAllRegisters(string commandContent) {
         try {
+            if (commandContent.Length % 2 != 0 || commandContent.Length < RegisterCount * HexDigitsPerRegister) {
+                return RefuseWrite(commandContent);
+            }
             byte[] data = ConvertUtils.HexToByteArray(commandContent);
-            if (data.Length < RegisterCount * RegisterSize) {
-                if (_loggerService.IsEnabled(LogLevel.Error)) {
-                    _loggerService.LogError("Register write requested with {ByteCount} bytes, which is not all registers", data.Length);
-                }
-                return _gdbIo.GenerateResponse("E01");
+            if (!CanWrite(ProgramCounterIndex, ReadValue(data, ProgramCounterIndex))
+                || !CanWrite(CodeSegmentIndex, ReadValue(data, CodeSegmentIndex))) {
+                return RefuseWrite(commandContent);
             }
             // From the last register to the first: $pc must win over CS, which has a higher index.
             for (int i = RegisterCount - 1; i >= 0; i--) {
-                uint value = ConvertUtils.Swap32(ConvertUtils.BytesToInt32(data, i * RegisterSize));
-                SetRegisterValue(i, value);
+                SetRegisterValue(i, ReadValue(data, i));
             }
 
             return _gdbIo.GenerateResponse("OK");
@@ -102,21 +106,56 @@ public class GdbCommandRegisterHandler {
     /// Handles the GDB command to write a value to a specific register.
     /// </summary>
     /// <param name="commandContent">The content of the GDB command containing the register index and value to be written.</param>
-    /// <returns>A string containing the response to the GDB command.</returns>
+    /// <returns>OK, or an error when the command is malformed or CS:IP cannot hold the value. An error changes no register.</returns>
     public string WriteRegister(string commandContent) {
         string[] split = commandContent.Split("=");
-        int registerIndex = (int)ConvertUtils.ParseHex32(split[0]);
-        uint registerValue = ConvertUtils.Swap32(ConvertUtils.ParseHex32(split[1]));
-        SetRegisterValue(registerIndex, registerValue);
-        return _gdbIo.GenerateResponse("OK");
+        if (split.Length != 2 || split[1].Length != HexDigitsPerRegister) {
+            return RefuseWrite(commandContent);
+        }
+        try {
+            int registerIndex = ParseRegisterIndex(split[0]);
+            uint registerValue = ConvertUtils.Swap32(ConvertUtils.ParseHex32(split[1]));
+            if (!CanWrite(registerIndex, registerValue)) {
+                return RefuseWrite(commandContent);
+            }
+            SetRegisterValue(registerIndex, registerValue);
+            return _gdbIo.GenerateResponse("OK");
+        } catch (Exception e) when (e is FormatException or OverflowException) {
+            return RefuseWrite(commandContent);
+        }
     }
+
+    private string RefuseWrite(string commandContent) {
+        if (_loggerService.IsEnabled(LogLevel.Error)) {
+            _loggerService.LogError("Refused a register write that is malformed or that CS:IP cannot hold: {CommandContent}", commandContent);
+        }
+        return _gdbIo.GenerateResponse("E01");
+    }
+
+    private static uint ReadValue(byte[] data, int regIndex) =>
+        ConvertUtils.Swap32(ConvertUtils.BytesToInt32(data, regIndex * RegisterSize));
+
+    /// <summary>
+    /// Every unknown register gets the same index, which reads as 0 and ignores writes.
+    /// </summary>
+    private static int ParseRegisterIndex(string index) =>
+        (int)Math.Min(ConvertUtils.ParseHex32(index), RegisterCount);
+
+    /// <summary>
+    /// A truncated $pc or $cs would make the CPU resume at another address than the client asked for.
+    /// </summary>
+    private static bool CanWrite(int regIndex, uint value) => regIndex switch {
+        ProgramCounterIndex => value <= HighestProgramCounter,
+        CodeSegmentIndex => value <= ushort.MaxValue,
+        _ => true
+    };
 
     private uint GetRegisterValue(int regIndex) {
         if (regIndex < 8) {
             return _state.GeneralRegisters.UInt16[regIndex];
         }
 
-        if (regIndex == 8) {
+        if (regIndex == ProgramCounterIndex) {
             uint value = _state.IpPhysicalAddress;
             Debug.WriteLine($"{value:X}");
             return value;
@@ -149,11 +188,11 @@ public class GdbCommandRegisterHandler {
     private void SetRegisterValue(int regIndex, uint value) {
         if (regIndex < 8) {
             _state.GeneralRegisters.UInt16[regIndex] = (ushort)value;
-        } else if (regIndex == 8) {
+        } else if (regIndex == ProgramCounterIndex) {
             SetInstructionPointer(value);
         } else if (regIndex == 9) {
             _state.Flags.FlagRegister = (ushort)value;
-        } else if (regIndex == 10) {
+        } else if (regIndex == CodeSegmentIndex) {
             SetCodeSegment((ushort)value);
         } else if (regIndex < 16) {
             _state.SegmentRegisters.UInt16[GetSegmentRegisterIndex(regIndex)] = (ushort)value;
