@@ -97,6 +97,7 @@ dotnet run --project src/Spice86 -- -e program.exe --HttpApiPort 0 --McpHttpPort
 |--------|---------|---------|
 | `-o, --OverrideSupplierClassName` | (none) | Class name for C# code overrides |
 | `-u, --UseCodeOverride` | true | Whether overrides replace ASM or just names |
+| `--Plugin` | (none) | Path of an assembly with `IMachinePlugin` classes; repeat for more. The CFG dumps are still written, in a folder of their own |
 
 **Key property**: `CodeOverridesActive` = UseCodeOverrideOption && OverrideSupplier != null. When active, CFG/execution dumps are not representative of original asm flow.
 

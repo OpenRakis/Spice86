@@ -55,7 +55,7 @@ Spice86 also dumps Ghidra-compatible symbols, so you can **optionally** load the
 | Command Line | Use `--RecordedDataDirectory` to specify the base dump location |
 | Default Location | Current directory if neither of the above is specified |
 
-**Note:** Regardless of the base directory setting, dumps are always placed in a subdirectory named with the SHA-256 hash of the program and its emulation options. This ensures that multiple executables from the same game (e.g., SETUP.EXE, GAME.EXE) and runs with different emulation options have isolated dump folders.
+**Note:** Regardless of the base directory setting, dumps are always placed in a subdirectory named with the SHA-256 hash of the program, its emulation options and its [plugins](#plugins). This ensures that multiple executables from the same game (e.g., SETUP.EXE, GAME.EXE) and runs with different emulation options or plugins have isolated dump folders.
 
 The emulator dumps the following files:
 
@@ -359,12 +359,16 @@ Then progressively replace the mechanically generated function bodies with your 
 A project can change how one game runs, for example to fix a bug of the game, without a change in Spice86. Reference the Spice86 packages, implement `IMachinePlugin` in a public class, and pass the built assembly with `--Plugin path/to/MyFixes.dll`:
 
 ```csharp
+using Microsoft.Extensions.Logging;
+using Spice86.Core.Emulator.Plugin;
+using Spice86.Core.Emulator.VM;
+
 public sealed class MyGameFix : IMachinePlugin {
   public void Attach(Machine machine, ILogger logger) {
     machine.LoadedImages.ImageLoaded += (_, image) => {
       uint address = image.StartAddress + 0x1234;
       // Check that this is the expected program before changing it.
-      if (image.Name.EndsWith("GAME.EXE") && machine.Memory.UInt8[address] == 0x74) {
+      if (image.Name.EndsWith("GAME.EXE", StringComparison.OrdinalIgnoreCase) && machine.Memory.UInt8[address] == 0x74) {
         machine.Memory.UInt8[address] = 0xEB;
       }
     };
@@ -372,7 +376,7 @@ public sealed class MyGameFix : IMachinePlugin {
 }
 ```
 
-`ImageLoaded` is raised for each program after it is in memory and before its first instruction runs. The files of the game do not change. Unlike code overrides, plugins do not turn off the CFG dumps and the generated C#, which then describe the changed program.
+`ImageLoaded` is raised for each program after it is in memory and before its first instruction runs. It is also raised for other images, such as overlays and boot sectors: `image.Kind` tells them apart. The files of the game do not change. Unlike code overrides, plugins do not turn off the CFG dumps and the generated C#, which then describe the changed program. When you run the generated project, give it the same `--Plugin` options.
 
 ## Overriding emulated code with C# code
 

@@ -276,7 +276,7 @@ public sealed class Machine : IDisposable {
 
     /// <summary>
     /// The program images loaded so far. Its <see cref="LoadedImageRegistry.ImageLoaded"/> event is raised on the
-    /// emulation thread after a program is in memory and before its first instruction runs.
+    /// thread that loads a program, after it is in memory and before its first instruction runs.
     /// </summary>
     public LoadedImageRegistry LoadedImages { get; }
 

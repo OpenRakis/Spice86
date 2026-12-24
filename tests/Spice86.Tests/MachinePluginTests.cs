@@ -2,9 +2,14 @@ namespace Spice86.Tests;
 
 using FluentAssertions;
 
+using Microsoft.Extensions.Logging.Abstractions;
+
 using Spice86.Core.CLI;
 using Spice86.Core.Emulator.LoadableFile;
+using Spice86.Core.Emulator.StateSerialization;
 using Spice86.Shared.Emulator.Errors;
+
+using System.Runtime.CompilerServices;
 
 using Xunit;
 
@@ -31,8 +36,9 @@ public sealed class MachinePluginTests : IDisposable {
         }
         """;
 
-    // Plugin files stay locked until the process ends, so they are left in the temporary folder.
-    private readonly string _pluginFolder = Directory.CreateTempSubdirectory("Spice86Plugin").FullName;
+    // Plugin files stay locked until the process ends, so they go to the build output, where the next run replaces them.
+    private readonly string _pluginFolder =
+        Directory.CreateDirectory(Path.Join(AppContext.BaseDirectory, nameof(MachinePluginTests))).FullName;
     private readonly string _folder = Directory.CreateTempSubdirectory("Spice86PluginRun").FullName;
 
     [Fact]
@@ -79,16 +85,53 @@ public sealed class MachinePluginTests : IDisposable {
     }
 
     [Fact]
+    public void Plugin_ConstructorThatThrows_IsRefusedWithItsMessage() {
+        string path = CompilePlugin("""
+            public sealed class ThrowingPlugin : Spice86.Core.Emulator.Plugin.IMachinePlugin {
+                public ThrowingPlugin() => throw new System.InvalidOperationException("plugin failure");
+                public void Attach(Spice86.Core.Emulator.VM.Machine machine, Microsoft.Extensions.Logging.ILogger logger) { }
+            }
+            """);
+
+        Action parse = () => Parse("--Plugin", path);
+
+        parse.Should().Throw<UnrecoverableException>().WithMessage($"*{path}*plugin failure*");
+    }
+
+    [Fact]
+    public void Plugin_SameAssemblyGivenTwice_IsLoadedOnce() {
+        string path = CompilePlugin(PatchingPlugin);
+
+        Configuration configuration = Parse("--Plugin", path, "--Plugin", path);
+
+        configuration.Plugins.Should().ContainSingle();
+    }
+
+    [Fact]
     public void Plugin_OptionGivenTwice_LoadsBothInOrder() {
-        string first = CompilePlugin(PatchingPlugin.Replace("PatchingPlugin", "FirstPlugin"));
-        string second = CompilePlugin(PatchingPlugin.Replace("PatchingPlugin", "SecondPlugin"));
+        string first = CompilePlugin(PatchingPlugin.Replace("PatchingPlugin", "FirstPlugin"), "FirstPlugin");
+        string second = CompilePlugin(PatchingPlugin.Replace("PatchingPlugin", "SecondPlugin"), "SecondPlugin");
 
         Configuration configuration = Parse("--Plugin", first, "--Plugin", second);
 
         configuration.Plugins.Select(plugin => plugin.GetType().Name).Should().Equal("FirstPlugin", "SecondPlugin");
     }
 
+    [Fact]
+    public void Plugin_ChangesDumpFolder() {
+        string first = CompilePlugin(PatchingPlugin.Replace("0x2A", "0x2B"), "FirstPatch");
+        string second = CompilePlugin(PatchingPlugin.Replace("0x2A", "0x2C"), "SecondPatch");
+
+        string[] folders = [DumpFolder(), DumpFolder("--Plugin", first), DumpFolder("--Plugin", second)];
+
+        folders.Should().OnlyHaveUniqueItems();
+        DumpFolder("--Plugin", first).Should().Be(folders[1]);
+    }
+
     public void Dispose() => Directory.Delete(_folder, recursive: true);
+
+    private string DumpFolder(params string[] pluginArguments) =>
+        new EmulatorStateSerializationFolderFactory(NullLogger.Instance).ComputeFolder(Parse(pluginArguments)).Folder;
 
     private Configuration Parse(params string[] pluginArguments) {
         string program = Path.Join(_folder, "GAME.COM");
@@ -99,11 +142,11 @@ public sealed class MachinePluginTests : IDisposable {
         ]) ?? throw new InvalidOperationException("The command line was refused.");
     }
 
-    private string CompilePlugin(string source) {
+    private string CompilePlugin(string source, [CallerMemberName] string name = "") {
         GeneratedCompilation compilation = new GeneratedOverrideCompiler().Compile([source]);
         using MemoryStream image = compilation.PeStream;
         compilation.EmitResult.Diagnostics.Should().BeEmpty();
-        string path = Path.Join(_pluginFolder, Guid.NewGuid().ToString("N") + ".dll");
+        string path = Path.Join(_pluginFolder, name + ".dll");
         File.WriteAllBytes(path, image.ToArray());
         return path;
     }
