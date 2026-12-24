@@ -34,7 +34,10 @@ public sealed class CueFrameMapper {
         for (int i = 0; i < raws.Count; i++) {
             RawTrack current = raws[i];
             int sectorSize = TrackModeSectorSize(current.TrackMode);
+            int? index00Frames = current.Index00Frames;
             if (i == 0 || raws[i - 1].FileName != current.FileName) {
+                // All sectors before the first INDEX 01 of a file are the gap of its first track.
+                index00Frames = 0;
                 fileByteOffset = (long)current.Index01Frames * sectorSize;
             }
             // The PREGAP of the first track lies before LBA 0.
@@ -55,7 +58,7 @@ public sealed class CueFrameMapper {
                 fileType: current.FileType,
                 trackMode: current.TrackMode,
                 index01Frames: current.Index01Frames,
-                index00Frames: current.Index00Frames,
+                index00Frames: index00Frames,
                 startLba: startLba,
                 lengthSectors: lengthSectors,
                 fileByteOffset: fileByteOffset,
