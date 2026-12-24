@@ -7,6 +7,7 @@ using Spice86.Core.Emulator.CPU.InterruptDelivery;
 using Spice86.Core.Emulator.Function;
 using Spice86.Core.Emulator.VM;
 using Spice86.Core.Emulator.VM.Breakpoint;
+using Spice86.Shared.Emulator.Errors;
 using Spice86.Shared.Emulator.Memory;
 using Spice86.Shared.Emulator.VM.Breakpoint;
 
@@ -62,11 +63,12 @@ internal sealed class MethodReplay(IEnumerable<SegmentedAddress> entries) {
     }
 
     /// <summary>Runs <paramref name="call"/> in the interpreter of <paramref name="machine"/>.</summary>
-    /// <returns>The registers after the return and the address of the return.</returns>
+    /// <returns>The registers after the return and the last instruction of <paramref name="exits"/> that ran, or
+    /// <see langword="null"/> when none did.</returns>
     /// <exception cref="InvalidOperationException">The call stops the machine or does not return within
     /// <see cref="MaxSteps"/> instructions.</exception>
-    public static (InstructionSnapshot After, SegmentedAddress LastInstruction) Interpret(RecordedCall call,
-        Machine machine) {
+    public static (InstructionSnapshot After, SegmentedAddress? Exit) Interpret(RecordedCall call,
+        IReadOnlySet<SegmentedAddress> exits, Machine machine) {
         using InterruptDeliveryHold hold = machine.CfgCpu.InterruptGate.HoldDelivery();
         // A plain write tells the CPU to drop the instructions it parsed there. WriteRam does not.
         byte[] ram = machine.Memory.ReadRam();
@@ -79,12 +81,16 @@ internal sealed class MethodReplay(IEnumerable<SegmentedAddress> entries) {
         ExecutionContext context = machine.CfgCpu.ExecutionContextManager.CurrentExecutionContext;
         context.LastExecuted = null;
         context.NodeToExecuteNextAccordingToGraph = null;
+        SegmentedAddress? exit = null;
         for (int step = 0; step < MaxSteps && state is { IsRunning: true, IsHalted: false }; step++) {
             machine.CfgCpu.ExecuteNext();
-            if (IsAbove(state.SP, call)
-                && machine.CfgCpu.ExecutionContextManager.CurrentExecutionContext.LastExecuted
-                    is CfgInstruction { IsReturn: true } last) {
-                return (InstructionSnapshot.Capture(state, state.IpSegmentedAddress), last.Address);
+            CfgInstruction? last =
+                machine.CfgCpu.ExecutionContextManager.CurrentExecutionContext.LastExecuted as CfgInstruction;
+            if (last is not null && exits.Contains(last.Address)) {
+                exit = last.Address;
+            }
+            if (IsAbove(state.SP, call) && last is { IsReturn: true }) {
+                return (InstructionSnapshot.Capture(state, state.IpSegmentedAddress), exit);
             }
         }
         throw new InvalidOperationException($"The interpreted call of {call.Entry.Address} did not return.");
@@ -93,22 +99,25 @@ internal sealed class MethodReplay(IEnumerable<SegmentedAddress> entries) {
     /// <summary>Runs the generated method of <paramref name="call"/> on <paramref name="machine"/>. When it
     /// returns to another method instead of its caller, as a <c>push</c> and <c>ret</c> does, runs that one
     /// too, until the call has returned to <paramref name="returnAddress"/>.</summary>
-    /// <returns>The registers after the return and the entries of the methods run.</returns>
-    public static (InstructionSnapshot After, IReadOnlyList<SegmentedAddress> Entries) Run(RecordedCall call,
-        SegmentedAddress returnAddress, Machine machine,
+    /// <returns>The registers after the return.</returns>
+    public static InstructionSnapshot Run(RecordedCall call, SegmentedAddress returnAddress, Machine machine,
         IDictionary<SegmentedAddress, FunctionInformation> functions) {
         using InterruptDeliveryHold hold = machine.CfgCpu.InterruptGate.HoldDelivery();
         State state = Restore(call, machine);
-        List<SegmentedAddress> entries = [];
+        int methods = 0;
         do {
             SegmentedAddress entry = state.IpSegmentedAddress;
             Func<int, Action> method = functions[entry].FunctionOverride
                 ?? throw new InvalidOperationException($"No generated method at {entry}.");
-            entries.Add(entry);
-            Action returnAction = method(0);
-            returnAction();
-        } while (state.IpSegmentedAddress != returnAddress && entries.Count < MaxMethods);
-        return (InstructionSnapshot.Capture(state, state.IpSegmentedAddress), entries);
+            methods++;
+            try {
+                Action returnAction = method(0);
+                returnAction();
+            } catch (CallStackUnwindException) when (state.IpSegmentedAddress == returnAddress) {
+                // A callee returned past this method, to the call that is not on the C# stack here.
+            }
+        } while (state.IpSegmentedAddress != returnAddress && methods < MaxMethods);
+        return InstructionSnapshot.Capture(state, state.IpSegmentedAddress);
     }
 
     private static State Restore(RecordedCall call, Machine machine) {

@@ -94,7 +94,7 @@ public sealed record GeneratedMethodManifest(string Name, IReadOnlyList<MethodEn
     /// untested are not listed.</summary>
     public IReadOnlyList<ControlTransferManifest> Transfers { get; init; } = [];
 
-    /// <summary>The returns and transfers a run of the method can end with, by address, each with the
+    /// <summary>The instructions a run of the method can end with, by address, each with the
     /// registers and flags that can differ from the original's when the call returns. Empty when no recorded
     /// run left the method.</summary>
     public IReadOnlyList<MethodExitManifest> Exits { get; init; } = [];

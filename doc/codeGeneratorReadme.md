@@ -91,18 +91,22 @@ taken is not in it. Not listed either: jumps inside the method, exits that end t
 
 At the default level the passes drop a register write that nothing reads later, so a register can hold
 another value than in the original program when a method returns. `exits` of a method lists every
-instruction that ends a run of it (its returns, and the transfers above) with the registers and flags
-that can differ once the call has returned: `unreliableRegisters`. For a transfer that is after the
-methods it transfers to have run.
+instruction that can end a run of it with the registers and flags that can differ once the call has
+returned: `unreliableRegisters`. These are its returns, the transfers above, and its calls of a method
+that can return past it to its caller. For a transfer the list holds after the methods it transfers to have
+run, and for a return that is also a `ReturnElsewhere`, after the methods it goes to.
 
 A tool that checks one method against the original program starts both with equal registers, flags and
 memory at an entry of the method, runs them until the call returns, and compares everything except the
-list of the exit taken. The two runs must also get the same device input and take hardware interrupts at
-the same instruction. In a whole generated run a register the method neither reads nor writes can
+list of the exit taken: the last one of the method that the original run executes, not counting recursive
+calls. The two runs must also get the same device input and take hardware interrupts at the same
+instruction. In a whole generated run a register the method neither reads nor writes can
 already differ when the method starts.
 
-The list has what the original instructions of the method and of everything it calls can write, minus what
-is read after that return according to the same analysis the passes use to drop a write. A register is in
+The list has what the original instructions of the method and of everything it runs can write, minus what
+is read after that return according to the same analysis the passes use to drop a write. A value
+that a typed method or service returns counts as written, because the generated caller can keep it in a
+local without storing the register. A register is in
 the list as soon as equality is not proved, so most listed registers are equal in most runs. A name covers
 the whole register: `EAX` can stand for a difference in part of EAX. Calls whose effects are unknown count
 as writing everything. SP, SS, CS, the interrupt flag and the trap flag are never dropped and never listed.

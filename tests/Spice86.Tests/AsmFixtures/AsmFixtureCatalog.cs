@@ -1780,6 +1780,28 @@ internal static class AsmFixtureCatalog {
         return MemoryFixture(settings, expectedMemory);
     }
 
+    /// <summary>Runs unreliable_register_paths: methods whose registers are changed by code that runs after they
+    /// left, or by a callee that does not return to them.</summary>
+    public static AsmFixture UnreliableRegisterPaths() {
+        AsmRunSettings settings = new() {
+            BinName = "unreliable_register_paths",
+            MaxCycles = 1000,
+            // Known interrupt handlers read no register, so the generator can drop the register writes.
+            InstallInterruptVectors = true,
+            AsmHandlersSegment = 0xD000
+        };
+        return ResultFixture(settings, result => {
+            result.Memory.UInt16[0x2000, 0x04].Should().Be(15, "result of compute");
+            result.Memory.UInt16[0x2000, 0x06].Should().Be(2, "runs of tail");
+            result.Memory.UInt16[0x2000, 0x08].Should().Be(1, "returns to calls_abandoned");
+            result.Memory.UInt16[0x2000, 0x0A].Should().Be(1, "runs of returns_past_caller");
+            result.Memory.UInt16[0x2000, 0x0C].Should().Be(1, "resumes after the fault");
+            result.Memory.UInt16[0x2000, 0x0E].Should().Be(3, "runs of loop_top");
+            result.Memory.UInt16[0x2000, 0x10].Should().Be(2, "runs of shared");
+            result.Memory.UInt16[0x2000, 0x12].Should().Be(640, "result of int 12h");
+        });
+    }
+
     /// <summary>Runs stalestackframes: a push/ret jump at a stale frame's level links no call, both iterations and both markers complete.</summary>
     public static AsmFixture StaleStackFrames() {
         byte[] expectedMemory = new byte[0x12];

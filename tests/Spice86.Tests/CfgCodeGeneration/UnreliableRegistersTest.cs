@@ -51,13 +51,15 @@ public class UnreliableRegistersTest {
     [InlineData("jump2.spec")]
     [InlineData("partition_shared_tail.spec")]
     [InlineData("redirectedreturn.spec")]
+    [InlineData("unreliable_register_paths.ivt.spec.handlersD000")]
     public void OnlyListedRegistersDifferAfterACall(string key) {
         // Act
         List<ReplayedCall> calls = Replay(key, AsmFidelity.Optimized);
 
         // Assert
         calls.Should().NotBeEmpty();
-        calls.SelectMany(call => call.UnlistedDifferences).Should().BeEmpty();
+        string.Join('\n', calls.SelectMany(call => call.UnlistedDifferences)).Should().BeEmpty();
+        calls.Where(call => call.Exit is null).Select(call => call.Entry).Should().BeEmpty();
     }
 
     [Theory]
@@ -81,6 +83,7 @@ public class UnreliableRegistersTest {
     [InlineData("cc_recursive_summary.spec")]
     [InlineData("int_service_calls.ivt.spec")]
     [InlineData("jump2.spec")]
+    [InlineData("unreliable_register_paths.ivt.spec.handlersD000")]
     public void NothingIsUnreliableAtAsmExact(string key) {
         // Act
         List<ReplayedCall> calls = Replay(key, AsmFidelity.Exact);
@@ -158,24 +161,26 @@ public class UnreliableRegistersTest {
             AsmFixtureRunner.RunEmulated(scope, JitMode.InterpretedOnly).Dispose();
         }
 
-        List<(RecordedCall Call, InstructionSnapshot After, SegmentedAddress LastInstruction)> interpreted = [];
+        List<(RecordedCall Call, InstructionSnapshot After, MethodExitManifest? Exit)> interpreted = [];
         OnPreparedMachine(scenario, discovery.RunKey,
             settings => settings.CreateEmulatedCreator(JitMode.InterpretedOnly), run => {
                 foreach (RecordedCall call in replay.Calls) {
-                    (InstructionSnapshot after, SegmentedAddress last) = MethodReplay.Interpret(call, run.Machine);
-                    interpreted.Add((call, after, last));
+                    Dictionary<SegmentedAddress, MethodExitManifest> exits =
+                        ExitsOf(call.Entry.Address, generated.Manifest);
+                    (InstructionSnapshot after, SegmentedAddress? exit) =
+                        MethodReplay.Interpret(call, exits.Keys.ToHashSet(), run.Machine);
+                    interpreted.Add((call, after, exit is { } address ? exits[address] : null));
                 }
             });
         List<ReplayedCall> calls = [];
         using CompiledGeneratedOverride compiled = new GeneratedOverrideCompiler().CompileSupplier(generated);
         OnPreparedMachine(scenario, discovery.RunKey,
             settings => settings.CreateOverrideCreator(compiled.Supplier), run => {
-                foreach ((RecordedCall call, InstructionSnapshot expected, SegmentedAddress last) in interpreted) {
-                    (InstructionSnapshot after, IReadOnlyList<SegmentedAddress> entries) = MethodReplay.Run(call,
-                        expected.Address, run.Machine,
+                foreach ((RecordedCall call, InstructionSnapshot expected, MethodExitManifest? exit) in interpreted) {
+                    InstructionSnapshot after = MethodReplay.Run(call, expected.Address, run.Machine,
                         run.DependencyInjection.FunctionCatalogue.FunctionInformations);
-                    calls.Add(new ReplayedCall(call.Entry.Address, last, expected.DifferentRegisters(after),
-                        UnreliableAfter(last, entries, generated.Manifest)));
+                    calls.Add(new ReplayedCall(call.Entry.Address, exit, expected.DifferentRegisters(after),
+                        exit?.UnreliableRegisters.ToHashSet() ?? []));
                 }
             });
         return calls;
@@ -196,36 +201,29 @@ public class UnreliableRegistersTest {
         }
     }
 
-    /// <summary>The lists of the exits the call took: the return that ended it when the last method run has
-    /// it, else every exit of that method, and every exit of the methods before it.</summary>
-    private static HashSet<string> UnreliableAfter(SegmentedAddress lastInstruction,
-        IReadOnlyList<SegmentedAddress> entries, GeneratedCodeManifest manifest) {
-        HashSet<string> unreliable = [];
-        for (int i = 0; i < entries.Count; i++) {
-            List<MethodExitManifest> exits = [.. manifest.Methods
-                .Where(method => method.Entries.Any(entry => IsAt(entry.Segment, entry.Offset, entries[i])))
-                .SelectMany(method => method.Exits)];
-            List<MethodExitManifest> last = [.. exits
-                .Where(exit => IsAt(exit.Segment, exit.Offset, lastInstruction))];
-            unreliable.UnionWith((i == entries.Count - 1 && last.Count != 0 ? last : exits)
-                .SelectMany(exit => exit.UnreliableRegisters));
-        }
-        return unreliable;
-    }
-
-    private static bool IsAt(ushort segment, ushort offset, SegmentedAddress address) =>
-        new SegmentedAddress(segment, offset) == address;
+    /// <summary>The exits of the method that starts at <paramref name="entry"/>, by address. Variants of
+    /// self-modified code can be several methods with one address: their lists are joined.</summary>
+    private static Dictionary<SegmentedAddress, MethodExitManifest> ExitsOf(SegmentedAddress entry,
+        GeneratedCodeManifest manifest) =>
+        manifest.Methods
+            .Where(method => method.Entries.Any(start => new SegmentedAddress(start.Segment, start.Offset) == entry))
+            .SelectMany(method => method.Exits)
+            .GroupBy(exit => new SegmentedAddress(exit.Segment, exit.Offset))
+            .ToDictionary(exits => exits.Key, exits => exits.First() with {
+                UnreliableRegisters = [.. exits.SelectMany(exit => exit.UnreliableRegisters).Distinct()]
+            });
 
     /// <param name="Entry">The entry of the called method.</param>
-    /// <param name="LastInstruction">The return that ended the call.</param>
+    /// <param name="Exit">The exit of that method the call took, or <see langword="null"/> when the manifest
+    /// lists none that ran.</param>
     /// <param name="Different">The registers and flags the generated method left different, as the manifest
     /// names their narrowest differing part.</param>
     /// <param name="Unreliable">The names the manifest lists for the exit.</param>
-    private sealed record ReplayedCall(SegmentedAddress Entry, SegmentedAddress LastInstruction,
+    private sealed record ReplayedCall(SegmentedAddress Entry, MethodExitManifest? Exit,
         IReadOnlyList<string> Different, IReadOnlySet<string> Unreliable) {
         public IEnumerable<string> UnlistedDifferences => Different
             .Where(name => !Unreliable.Any(listed => Covers(listed, name)))
-            .Select(name => $"{name} after the call of {Entry} that returned at {LastInstruction}");
+            .Select(name => $"{name} after the call of {Entry} that left at {Exit?.Segment:X4}:{Exit?.Offset:X4}");
     }
 
     /// <summary>Whether the listed register contains the differing part: <c>EAX</c> and <c>AX</c> contain
