@@ -233,6 +233,7 @@ public sealed class IrExpressionPropagationTest {
             ToPartition = handlerPartition,
             FromNode = div,
             TargetNode = faultHandler,
+            SuccessorType = InstructionSuccessorType.CpuFault,
             Kind = CfgCodePartitionTransferKind.CpuFault
         };
 

@@ -64,6 +64,7 @@ internal sealed class CfgPartitionCycleClassifier {
         ToPartition = transfer.ToPartition,
         FromNode = transfer.FromNode,
         TargetNode = transfer.TargetNode,
+        SuccessorType = transfer.SuccessorType,
         Kind = kind,
         CallContinuationNode = transfer.CallContinuationNode
     };

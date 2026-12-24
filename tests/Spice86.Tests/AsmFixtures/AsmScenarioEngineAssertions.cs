@@ -287,6 +287,17 @@ internal static class AsmScenarioEngineAssertions {
         AssertDeadBlockAt(graph, "selfmodifyterminator", new SegmentedAddress(0xF000, 0x001B));
     }
 
+    /// <summary>into_both_outcomes: the into in the div handler has an edge type for each outcome, and the
+    /// second fault of the div does not mark it as faulting.</summary>
+    public static void IntoBothOutcomes(AsmRunScope scope, Machine machine) {
+        CfgInstruction? into = machine.CfgCpu.CfgNodeFeeder.InstructionsFeeder.CurrentInstructions
+            .GetAtAddress(new SegmentedAddress(0xF000, 0x00DB));
+
+        Assert.NotNull(into);
+        into.SuccessorsPerType.Keys.Should().BeEquivalentTo(
+            [InstructionSuccessorType.Normal, InstructionSuccessorType.CallToReturn]);
+    }
+
     /// <summary>divfaultloop: the fault handler's retried division rewires the fault edges, checked
     /// at the instruction level, at the block level and in the graph transfers.</summary>
     /// <param name="scope">Prepared run, holding the entry point observed before the program ran.</param>

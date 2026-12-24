@@ -885,6 +885,8 @@ interrupt_handler_changes_register.spec	program	0	0	2	0	5	10	10	0	0	0	0	0	33	1	d
 interrupt_handler_changes_register.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
 interrupt_handler_partial_inputs.spec	program	0	0	3	0	8	13	13	1	2	3	0	0	44	4	deviceCalls.Pit>=1
 interrupt_handler_partial_inputs.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	8	0	-
+into_both_outcomes.spec	program	5	1	0	0	26	31	28	5	6	7	0	0	141	5	-
+into_both_outcomes.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	39	0	-
 ioports.failport.spec	program	0	0	0	28	4	13	13	8	18	22	0	0	75	6	-
 ioports.failport.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
 irqpending.spec	program	0	0	2	0	11	12	9	2	3	4	0	0	50	3	-

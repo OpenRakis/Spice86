@@ -72,6 +72,47 @@ public sealed class SuccessorConsistencyTest : SpeculativeTestBase {
         SuccessorConsistency.AssertConsistent(from);
     }
 
+    [Theory]
+    [InlineData(InstructionSuccessorType.Normal, InstructionSuccessorType.CallToReturn)]
+    [InlineData(InstructionSuccessorType.CallToReturn, InstructionSuccessorType.Normal)]
+    public void EdgeToInstructionAfterCallKeepsEveryObservedType(InstructionSuccessorType first, InstructionSuccessorType second) {
+        // Arrange
+        CfgInstruction from = CreateObservedInto(A);
+        CfgInstruction to = CreateObservedNode(from.NextInMemoryAddress32.ToSegmentedAddress());
+
+        // Act
+        NodeLinker.Link(first, from, to);
+        NodeLinker.Link(second, from, to);
+
+        // Assert
+        from.Successors.Should().Equal(to);
+        from.SuccessorsPerType[first].Should().Equal(to);
+        from.SuccessorsPerType[second].Should().Equal(to);
+        SuccessorConsistency.AssertConsistent(from);
+    }
+
+    [Fact]
+    public void EdgeToSelectorAfterCallKeepsEveryObservedType() {
+        // Arrange: the interrupt returned to one variant of the code after the into.
+        CfgInstruction from = CreateObservedInto(A);
+        SegmentedAddress next = from.NextInMemoryAddress32.ToSegmentedAddress();
+        CfgInstruction variantA = WriteNopAndParse(next);
+        WriteRet(next);
+        CfgInstruction variantB = Parser.ParseInstructionAt(next);
+        NodeLinker.Link(InstructionSuccessorType.CallToReturn, from, variantA);
+
+        // Act: another type reaches the other variant, then a third type reaches the first variant again.
+        ICfgNode selector = NodeLinker.Link(InstructionSuccessorType.Normal, from, variantB);
+        NodeLinker.Link(InstructionSuccessorType.CallToMisalignedReturn, from, variantA);
+
+        // Assert
+        selector.Should().BeOfType<SelectorNode>();
+        from.SuccessorsPerType[InstructionSuccessorType.CallToReturn].Should().Equal(selector);
+        from.SuccessorsPerType[InstructionSuccessorType.Normal].Should().Equal(selector);
+        from.SuccessorsPerType[InstructionSuccessorType.CallToMisalignedReturn].Should().Equal(selector);
+        SuccessorConsistency.AssertConsistent(from);
+    }
+
     [Fact]
     public void RemoveEdgeClearsAllMetadataAndIsConsistent() {
         CfgInstruction from = CreateObservedNode(A);
@@ -122,6 +163,12 @@ public sealed class SuccessorConsistencyTest : SpeculativeTestBase {
         selector.Successors.Should().Contain(variantB);
         SuccessorConsistency.AssertConsistent(selector);
         SuccessorConsistency.AssertConsistent(predecessor);
+    }
+
+    private CfgInstruction CreateObservedInto(SegmentedAddress address) {
+        const byte intoOpcode = 0xCE;
+        Memory.UInt8[address.Segment, address.Offset] = intoOpcode;
+        return Parser.ParseInstructionAt(address);
     }
 
     [Fact]

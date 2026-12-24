@@ -245,7 +245,9 @@ public class InstructionExecutionHelper {
             // Link to the interrupt handler will likely need to be added
             instruction.IncreaseMaxSuccessorsCount(InterruptVectorTable[cpuException.InterruptVector]);
             HandleInterruptCall(instruction, cpuException.InterruptVector);
-            CurrentExecutionContext.CpuFault = true;
+            // Linking the handler resets the flag. A node that takes no more successors is not linked again, so
+            // the flag would stay set and mark a later edge of another instruction.
+            CurrentExecutionContext.CpuFault = instruction.CanHaveMoreSuccessors;
         } catch (UnhandledOperationException e) {
             throw new AggregateException(cpuException, e);
         }

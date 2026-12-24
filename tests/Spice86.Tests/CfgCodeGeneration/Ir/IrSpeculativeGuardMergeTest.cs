@@ -159,6 +159,7 @@ public sealed class IrSpeculativeGuardMergeTest {
             ToPartition = handlerPartition,
             FromNode = div,
             TargetNode = faultHandler,
+            SuccessorType = InstructionSuccessorType.CpuFault,
             Kind = CfgCodePartitionTransferKind.CpuFault
         };
 

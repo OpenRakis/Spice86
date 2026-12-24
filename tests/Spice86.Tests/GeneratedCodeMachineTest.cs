@@ -460,6 +460,32 @@ public sealed class GeneratedCodeMachineTest {
             .WithMessage("*Untested interrupt at F000:0110*");
     }
 
+    /// <summary>An <c>into</c> that ran with one outcome only fails as untested when the other one happens.
+    /// The input byte of each section is 0 during discovery; the seeded value flips its overflow flag.</summary>
+    [Theory]
+    [InlineData(0x20056, 0x7F, "*Untested interrupt at F000:0093*")]
+    [InlineData(0x20057, 0x01, "*Untested fallthrough at F000:00A1*")]
+    public void UnobservedIntoOutcomeFailsAsUntested(uint inputAddress, byte input, string expectedMessage) {
+        // Arrange
+        AsmFixture fixture = AsmFixtureCatalog.Partition("into_both_outcomes");
+        GeneratedCodeMachineTestRunner runner = new();
+        GeneratedCSharpProgram generatedProgram = runner.GenerateProgramAndSource(new AsmRunScope(fixture));
+        using CompiledGeneratedOverride compiledOverride = runner.CompileGeneratedProgram(fixture.Settings, generatedProgram);
+        AsmRunSettings otherOutcomeSettings = fixture.Settings with {
+            ConfigureMachine = machine => machine.Memory.UInt8[inputAddress] = input
+        };
+
+        // Act
+        Action act = () => {
+            using AsmFixtureRun run = AsmFixtureRunner.RunSettingsWithOverride(otherOutcomeSettings, compiledOverride.Supplier);
+        };
+
+        // Assert
+        act.Should().Throw<Spice86.Core.Emulator.Errors.InvalidVMOperationException>()
+            .WithInnerException<Spice86.Shared.Emulator.Errors.UnrecoverableException>()
+            .WithMessage(expectedMessage);
+    }
+
     /// <summary>A CPU fault whose handler irets to an address discovery did not observe that fault
     /// resuming at fails as untested instead of running the generated entry there.</summary>
     [Fact]
