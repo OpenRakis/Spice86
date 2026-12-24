@@ -80,6 +80,31 @@ public class GeneratedCodeMetricsCollectorTest {
     }
 
     [Fact]
+    public void DoesNotCountTheFlagATailCallToAVoidMethodPassesOn() {
+        // Arrange: the tail call of a void method prints as a statement, without return or lambda.
+        string members = """
+            public void Typed(bool flag1) {
+                CarryFlag = flag1;
+                Other(CarryFlag);
+                return;
+            }
+            public void Other(bool flag1) {
+                if (flag1) { AX = 1; }
+            }
+            public Action Other_Asm() {
+                Other(CarryFlag);
+                return NearRet();
+            }
+            """;
+
+        // Act
+        GeneratedCodeMetrics metrics = CollectFromMembers(members);
+
+        // Assert
+        metrics.StatusFlagReads.Should().Be(1);
+    }
+
+    [Fact]
     public void DoesNotCountReadsOfAnAssignedFlagParameter() {
         // Arrange: the parameter is assigned, so it is a register local with an entry value.
         string members = """

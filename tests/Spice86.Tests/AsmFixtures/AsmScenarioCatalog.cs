@@ -675,7 +675,8 @@ internal static class AsmScenarioCatalog {
             // callee reads the caller's CF through shl's conditional write.
             AsmScenario.FromFixture("convention_conditional_flag_input", AsmFixtureCatalog.ConventionConditionalFlagInput).WithGeneratedCodeChecks(GeneratedCodeFeatureChecks.ConventionConditionalFlagInput),
             // convention_flag_parameters has a flag parameter that is only passed on in a call's
-            // lambda and one that the method also assigns: neither is a flag read of the census.
+            // lambda, one that the method also assigns, and a flag that a tail call to a void
+            // method passes on: none of them is a flag read of the census.
             AsmScenario.FromFixture("convention_flag_parameters", AsmFixtureCatalog.ConventionFlagParameters).WithGeneratedCodeChecks(GeneratedCodeFeatureChecks.ConventionFlagParameters),
             // convention_return_outputs proves a return exit reads the method's outputs and its
             // landings' inputs: dead flags and writes go, needed ones stay.

@@ -766,11 +766,14 @@ internal static class GeneratedCodeMetricsCollector {
         /// <summary>Whether <paramref name="node"/> is a flag or flag parameter name the
         /// typed-signature surface prints without a matching IR flag read: a flag output in a
         /// <c>return</c>, a flag argument of a typed call's <c>() => f(...)</c> lambda, or a
-        /// flag argument of an <c>_Asm</c> entry wrapper's call.</summary>
-        private static bool IsGeneratedFlagUse(IdentifierNameSyntax node) =>
+        /// flag argument of a direct call of a generated method. An <c>_Asm</c> entry wrapper and a
+        /// tail call to a void method print that call: <c>f(AX, CarryFlag);</c>.</summary>
+        private bool IsGeneratedFlagUse(IdentifierNameSyntax node) =>
             node.Ancestors().Any(ancestor => ancestor switch {
                 ReturnStatementSyntax or SimpleLambdaExpressionSyntax or ParenthesizedLambdaExpressionSyntax => true,
-                MethodDeclarationSyntax method => method.Identifier.ValueText.EndsWith("_Asm", StringComparison.Ordinal),
+                InvocationExpressionSyntax { Expression: IdentifierNameSyntax } invocation =>
+                    _models[invocation.SyntaxTree].GetSymbolInfo(invocation).Symbol
+                        is IMethodSymbol { DeclaringSyntaxReferences.IsEmpty: false },
                 _ => false
             });
 

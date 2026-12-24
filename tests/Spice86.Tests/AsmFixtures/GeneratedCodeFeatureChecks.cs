@@ -250,8 +250,9 @@ internal static class GeneratedCodeFeatureChecks {
     ];
 
     public static readonly GeneratedCodeCheck[] ConventionFlagParameters = [
-        new(Contains, "() => unknown_F000_004B_F004B(word1, flag1));"),
-        new(Contains, "flag1 = false;")
+        new(Contains, "() => unknown_F000_0057_F0057(word1, flag1));"),
+        new(Contains, "flag1 = false;"),
+        new(Contains, "        unknown_F000_006D_F006D(DS, CarryFlag);\n        return;")
     ];
 
     public static readonly GeneratedCodeCheck[] ConventionResolvedCalls = [

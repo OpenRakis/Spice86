@@ -1752,7 +1752,8 @@ internal static class AsmFixtureCatalog {
     }
 
     /// <summary>Runs convention_flag_parameters: the stored results prove a routine passes its CF
-    /// input on to its callee, and a routine that sometimes clears CF reads the right value.</summary>
+    /// input on to its callee, by a call and by a jump, and a routine that sometimes clears CF reads
+    /// the right value.</summary>
     public static AsmFixture ConventionFlagParameters() {
         return ResultFixture(new AsmRunSettings { BinName = "convention_flag_parameters", MaxCycles = 1000 }, result => {
             result.Memory.UInt16[0x2000, 0x0200].Should().Be(0x11, "the callee adds the caller's stc");
@@ -1761,6 +1762,7 @@ internal static class AsmFixtureCatalog {
             result.Memory.UInt8[0x2000, 0x0205].Should().Be(1, "cx=0: the second setc reads the caller's stc");
             result.Memory.UInt8[0x2000, 0x0206].Should().Be(0, "cx=0: setc reads the caller's clc");
             result.Memory.UInt8[0x2000, 0x0207].Should().Be(0, "cx=1: the routine clears CF");
+            result.Memory.UInt16[0x2000, 0x0208].Should().Be(2, "one jump and one call pass stc on, one jump passes clc on");
         });
     }
 
