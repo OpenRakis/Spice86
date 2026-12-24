@@ -82,10 +82,10 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
 
     public ICfgNode ToExecute() {
         ICfgNode toExecute = CfgNodeFeeder.GetLinkedCfgNodeToExecute(CurrentExecutionContext);
-        if (CurrentExecutionContext.LastExecuted is null
+        if (CurrentExecutionContext is { LastExecuted: null, NodeToExecuteNextAccordingToGraph: null }
             && toExecute is CfgInstruction instruction
             && !_executionContextManager.IsReachableFromEntryPoint(instruction)) {
-            // Only a redirect leads here: without an entry point, the dump could not explain or would miss this code.
+            // Of the code that ran, only a redirect leads here: without an entry point, the dump could not explain or would miss this code.
             _executionContextManager.RegisterEntryPoint(instruction);
         }
         return toExecute;

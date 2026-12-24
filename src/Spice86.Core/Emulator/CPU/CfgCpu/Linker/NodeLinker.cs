@@ -306,7 +306,7 @@ public class NodeLinker : InstructionReplacer {
 
         // Boundary path: close currentBlock and place next.
         CompleteBlockDiscovery(currentBlock);
-        AssignBlockForNext(next);
+        StartBlockAt(next);
     }
 
     /// <summary>
@@ -363,17 +363,17 @@ public class NodeLinker : InstructionReplacer {
     }
 
     /// <summary>
-    /// Places <paramref name="next"/> in a block: opens a fresh one if it has none,
-    /// or splits its existing block when the new edge targets an interior node.
-    /// No-op when <paramref name="next"/> is already the entry of its block.
+    /// Makes <paramref name="node"/> the entry of its block: opens a fresh block if it has none,
+    /// or splits its existing block when it is an interior node.
+    /// No-op when <paramref name="node"/> is already the entry of its block.
     /// </summary>
-    private void AssignBlockForNext(ICfgNode next) {
-        if (next.ContainingBlock is null) {
-            OpenBlock(next);
+    internal void StartBlockAt(ICfgNode node) {
+        if (node.ContainingBlock is null) {
+            OpenBlock(node);
             return;
         }
-        if (!next.Equals(next.ContainingBlock.Entry)) {
-            SplitBlock(next.ContainingBlock, next.ContainingBlock.IndexOf(next), completePrefixDiscovery: true);
+        if (!node.Equals(node.ContainingBlock.Entry)) {
+            SplitBlock(node.ContainingBlock, node.ContainingBlock.IndexOf(node), completePrefixDiscovery: true);
         }
     }
 
