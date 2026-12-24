@@ -151,6 +151,19 @@ public class CfgGraphReloadTest {
         }
     }
 
+    /// <summary>
+    /// <see cref="ReloadedGraphReExportsToSameDump"/> compares two exports, so it cannot see a field that
+    /// neither of them writes.
+    /// </summary>
+    [Fact]
+    public void DumpListsTheJumpTargetOfAReturn() {
+        CfgReloadDump dump = CaptureDump("return_jump_shared_return");
+
+        CfgReloadNodeInfo sharedReturn = Assert.Single(dump.Nodes, node => node.ReturnJumpTargets is not null);
+        Assert.Equal("F000:0036", sharedReturn.Addr);
+        Assert.Equal(["F000:0024"], sharedReturn.ReturnJumpTargets ?? []);
+    }
+
     [Theory]
     [MemberData(nameof(RoundTripBins))]
     public void ReloadRegistersEveryInstructionInTheNodeIndex(string binName) {

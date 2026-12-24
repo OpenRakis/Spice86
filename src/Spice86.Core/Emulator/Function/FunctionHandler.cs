@@ -169,7 +169,7 @@ public class FunctionHandler {
     /// </summary>
     /// <param name="returnCallType">The calling convention.</param>
     /// <param name="ret">The instruction that initiated this return.</param>
-    /// <exception cref="CpuStackSegmentFaultException">The return address is not inside the stack segment. The
+    /// <exception cref="CpuStackSegmentFaultException">The return frame is not inside the stack segment. The
     /// return faults the same way, so no tracked call has returned.</exception>
     public void Ret(CallType returnCallType, CfgInstruction? ret) {
         FunctionCall? currentFunctionCallOrNull = CurrentFunctionCall;
@@ -177,7 +177,9 @@ public class FunctionHandler {
             if (_loggerService.IsEnabled(LogLevel.Warning)) {
                 _loggerService.LogWarning("Returning but no call was done before!!. Instruction is {Instruction}", ret);
             }
-            RecordReturnJump(ret, ReadReturnAddress(returnCallType));
+            if (TryReadReturnAddress(returnCallType, out SegmentedAddress? jumpTarget)) {
+                RecordReturnJump(ret, jumpTarget);
+            }
             return;
         }
         FunctionCall currentFunctionCall = currentFunctionCallOrNull.Value;
@@ -189,7 +191,9 @@ public class FunctionHandler {
             return;
         }
 
-        SegmentedAddress? actualReturnAddress = ReadReturnAddress(returnCallType);
+        if (!TryReadReturnAddress(returnCallType, out SegmentedAddress? actualReturnAddress)) {
+            return;
+        }
         if (actualReturnAddress != null && actualReturnAddress.Equals(currentFunctionCall.ExpectedReturnAddress)) {
             SetCorrespondingCall(ret, currentFunctionCall.Initiator, InstructionSuccessorType.CallToReturn);
             HandleReturn(returnCallType, currentFunctionCall, true, true, actualReturnAddress);
@@ -233,21 +237,47 @@ public class FunctionHandler {
         LogVerboseReturn(returnCallType, currentFunctionCall);
     }
 
-    /// <summary>Reads the return address with the same stack segment checks as the return instruction.</summary>
-    private SegmentedAddress? ReadReturnAddress(CallType returnCallType) {
+    /// <summary>
+    /// Reads the return address with the checks of the return instruction, in the same order, so that a return that
+    /// faults changes no tracking. A frame outside the stack segment faults here as it does in the instruction.
+    /// </summary>
+    /// <returns>False when the instruction will fault because EIP is above the code segment limit.</returns>
+    private bool TryReadReturnAddress(CallType returnCallType, out SegmentedAddress? returnAddress) {
         ushort ss = _state.SS;
         ushort sp = _state.SP;
-        return returnCallType switch {
-            CallType.NEAR16 => new SegmentedAddress(_state.CS, _memory.UInt16[ss, sp, SegmentAccessKind.Stack]),
-            CallType.NEAR32 => new SegmentedAddress(_state.CS, (ushort)_memory.UInt32[ss, sp, SegmentAccessKind.Stack]),
-            CallType.FAR16 => _memory.SegmentedAddress16[ss, sp, SegmentAccessKind.Stack],
-            CallType.FAR32 or CallType.INTERRUPT32 => _memory.SegmentedAddress32[ss, sp, SegmentAccessKind.Stack].ToSegmentedAddress(),
-            // iret pops IP and CS one by one, so the frame can wrap between them.
-            CallType.INTERRUPT or CallType.EXTERNAL_INTERRUPT => new SegmentedAddress(
-                _memory.UInt16[ss, (ushort)(sp + 2), SegmentAccessKind.Stack], _memory.UInt16[ss, sp, SegmentAccessKind.Stack]),
-            CallType.MACHINE => null,
-            _ => throw new ArgumentOutOfRangeException(nameof(returnCallType), returnCallType, "Unknown CallType")
-        };
+        returnAddress = null;
+        if (returnCallType is CallType.NEAR32 or CallType.FAR32 or CallType.INTERRUPT32
+            && _memory.UInt32[ss, sp, SegmentAccessKind.Stack] > ushort.MaxValue) {
+            return false;
+        }
+        switch (returnCallType) {
+            case CallType.NEAR16:
+            case CallType.NEAR32:
+                returnAddress = new SegmentedAddress(_state.CS, _memory.UInt16[ss, sp, SegmentAccessKind.Stack]);
+                break;
+            case CallType.FAR16:
+                returnAddress = _memory.SegmentedAddress16[ss, sp, SegmentAccessKind.Stack];
+                break;
+            case CallType.FAR32:
+                returnAddress = _memory.SegmentedAddress32[ss, sp, SegmentAccessKind.Stack].ToSegmentedAddress();
+                break;
+            case CallType.INTERRUPT:
+            case CallType.EXTERNAL_INTERRUPT:
+                // iret pops IP, CS and FLAGS one by one, so the frame can wrap between them.
+                returnAddress = new SegmentedAddress(
+                    _memory.UInt16[ss, (ushort)(sp + 2), SegmentAccessKind.Stack], _memory.UInt16[ss, sp, SegmentAccessKind.Stack]);
+                _ = _memory.UInt16[ss, (ushort)(sp + 4), SegmentAccessKind.Stack];
+                break;
+            case CallType.INTERRUPT32:
+                returnAddress = _memory.SegmentedAddress32[ss, sp, SegmentAccessKind.Stack].ToSegmentedAddress();
+                _ = _memory.UInt32[ss, (ushort)(sp + 8), SegmentAccessKind.Stack];
+                break;
+            case CallType.MACHINE:
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(returnCallType), returnCallType, "Unknown CallType");
+        }
+        return true;
     }
 
     private static void SetCorrespondingCall(CfgInstruction? ret, CfgInstruction? call, InstructionSuccessorType type) {

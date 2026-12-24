@@ -214,6 +214,49 @@ public class FunctionHandlerReturnTrackingTest {
         context.FunctionHandler.DumpCallStack().Contains("callee").Should().Be(withTrackedCall);
     }
 
+    [Theory]
+    [InlineData(CallType.NEAR32, 0x0100)]
+    [InlineData(CallType.FAR32, 0x0100)]
+    [InlineData(CallType.INTERRUPT32, 0x0100)]
+    // The CS slot does not fit below the end of the segment, but the return checks EIP first.
+    [InlineData(CallType.FAR32, 0xFFFA)]
+    [InlineData(CallType.INTERRUPT32, 0xFFFA)]
+    public void ReturnToEipAboveSegmentLimitIsLeftToTheInstruction(CallType callType, int stackPointer) {
+        // Arrange
+        TestContext context = CreateContext();
+        CfgInstruction retInstruction = CreateInstruction(0x3000, 0xC3, InstructionKind.Return);
+        context.State.SP = (ushort)stackPointer;
+        context.Memory.UInt32[0x3000, (ushort)stackPointer] = 0x14000;
+
+        // Act: once with no tracked call, once with a tracked call
+        context.FunctionHandler.Ret(callType, retInstruction);
+        context.FunctionHandler.Call(CallType.FAR16, EntryAddress(0x2000), ReturnAddress(0x1003), null, "callee");
+        context.FunctionHandler.Ret(callType, retInstruction);
+
+        // Assert
+        retInstruction.ReturnJumpTargets.Should().BeEmpty();
+        context.FunctionHandler.DumpCallStack().Should().Contain("callee");
+    }
+
+    [Theory]
+    [InlineData(CallType.FAR32, 0xFFFA)]
+    // Only the flags are past the end of the segment.
+    [InlineData(CallType.INTERRUPT, 0xFFFB)]
+    [InlineData(CallType.INTERRUPT32, 0xFFF7)]
+    public void ReturnThatFaultsAfterItsTargetIsNotRecordedAsJump(CallType callType, int stackPointer) {
+        // Arrange
+        TestContext context = CreateContext();
+        CfgInstruction retInstruction = CreateInstruction(0x3000, 0xCF, InstructionKind.Return);
+        context.State.SP = (ushort)stackPointer;
+
+        // Act
+        Action act = () => context.FunctionHandler.Ret(callType, retInstruction);
+
+        // Assert
+        act.Should().Throw<CpuStackSegmentFaultException>();
+        retInstruction.ReturnJumpTargets.Should().BeEmpty();
+    }
+
     [Fact]
     public void PeekWrapsAtEndOfStackSegment() {
         // Arrange: iret pops IP at 3000:FFFE and CS at 3000:0000.
