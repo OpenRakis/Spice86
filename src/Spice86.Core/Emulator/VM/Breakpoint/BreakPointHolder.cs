@@ -138,6 +138,13 @@ public class BreakPointHolder {
         return triggered;
     }
 
+    /// <summary>
+    /// The first address from <paramref name="address"/> on, and before <paramref name="end"/>, that can have
+    /// breakpoints; <paramref name="end"/> when there is none.
+    /// </summary>
+    internal long FindNextAddressWithBreakPoints(long address, long end) =>
+        _addressBreakPoints.Count == 0 ? end : _addressFilter.FindNext(address, end);
+
     internal void TriggerCodeTrackingBreakPoints(long address) {
         if (_addressBreakPoints.Count == 0 || !_addressFilter.Contains(address)
             || !_addressBreakPoints.TryGetValue(address, out List<BreakPoint>? breakPointList)) {
