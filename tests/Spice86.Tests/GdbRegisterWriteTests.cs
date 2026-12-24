@@ -82,6 +82,10 @@ public sealed class GdbRegisterWriteTests {
     [InlineData("8")]
     [InlineData("")]
     [InlineData("G=45230100")]
+    [InlineData("0=1234567 ")]
+    [InlineData("0= 1234567")]
+    [InlineData("0=0x123456")]
+    [InlineData("8 =45230100")]
     [InlineData("123456789=45230100")]
     public void WriteRegister_RefusesWhatItCannotWriteAndChangesNothing(string command) {
         AssertRefusedWithoutAnyChange(handler => handler.WriteRegister(command));
@@ -96,6 +100,14 @@ public sealed class GdbRegisterWriteTests {
     [InlineData(129)]
     public void WriteAllRegisters_RefusesAnIncompletePayloadAndChangesNothing(int digitCount) {
         AssertRefusedWithoutAnyChange(handler => handler.WriteAllRegisters(new string('0', digitCount)));
+    }
+
+    [Theory]
+    [InlineData("1 ")]
+    [InlineData(" 1")]
+    [InlineData("0G")]
+    public void WriteAllRegisters_RefusesWhatIsNotHexAndChangesNothing(string value) {
+        AssertRefusedWithoutAnyChange(handler => handler.WriteAllRegisters(value.PadRight(128, '0')));
     }
 
     [Theory]
