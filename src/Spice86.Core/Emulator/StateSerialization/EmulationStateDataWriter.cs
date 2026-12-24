@@ -184,6 +184,7 @@ public class EmulationStateDataWriter : EmulationStateDataIoHandler {
         try {
             WritePhase(DumpPhase.CodeSource, CfgGeneratedCSharpDirectory, () => _cfgCSharpDumper.Write(generated, CfgGeneratedCSharpDirectory));
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            _progress.EndPhase();
             _progress.Warning($"{Path.GetFileName(CfgGeneratedCSharpDirectory)} could not be written, so its files can be "
                 + $"from an earlier dump: {ex.Message}");
         }

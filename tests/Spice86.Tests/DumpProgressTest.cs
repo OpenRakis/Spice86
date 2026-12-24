@@ -2,8 +2,10 @@ namespace Spice86.Tests;
 
 using FluentAssertions;
 
+using Spice86.Core.CLI;
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Model;
 using Spice86.Core.Emulator.StateSerialization;
+using Spice86.Tests.AsmFixtures;
 using Spice86.Tests.Utility;
 
 using Xunit;
@@ -152,9 +154,15 @@ public class DumpProgressTest {
 
     [Fact]
     public void DumpWithoutCodeSavesTheRestWhenTheSourceFolderCannotBeWritten() {
-        // Arrange: a file has the name of the generated source folder.
+        // Arrange: a run that records its input, and a file with the name of the generated source folder.
         using TempFile dumpDirectory = new(nameof(DumpWithoutCodeSavesTheRestWhenTheSourceFolderCannotBeWritten));
-        using Spice86Creator creator = new("add", recordedDataDirectory: dumpDirectory.Path);
+        AsmRunSettings settings = new() {
+            BinName = "add",
+            MaxCycles = 100000,
+            RecordedDataDirectory = dumpDirectory.Path,
+            ReproducibleRun = 1_000_000
+        };
+        using Spice86Creator creator = new(settings, JitMode.InterpretedOnly, null);
         using Spice86DependencyInjection run = creator.Create();
         run.ProgramExecutor.Run();
         string dumpFolder = run.EmulatorStateSerializer.EmulatorStateSerializationFolder.Folder;
@@ -162,16 +170,22 @@ public class DumpProgressTest {
         Directory.Delete(sourceFolder, recursive: true);
         File.WriteAllText(sourceFolder, "not a folder");
         RemovePartitionRoots(run);
+        EmulationStateDataWriter writer = run.EmulatorStateSerializer.EmulationStateDataWriter;
+        File.Delete(writer.InputRecordingFile);
         List<string> messages = new();
         List<DumpPhase> phases = new();
+        List<DumpPhase> endedPhases = new();
         run.DumpProgressReporter.MessageLogged += messages.Add;
         run.DumpProgressReporter.PhaseBegan += phases.Add;
+        run.DumpProgressReporter.PhaseEnded += endedPhases.Add;
 
         // Act
-        run.EmulatorStateSerializer.EmulationStateDataWriter.Write();
+        writer.Write();
 
         // Assert
-        phases.Should().EndWith([DumpPhase.CodeSource, DumpPhase.Symbols, DumpPhase.Breakpoints]);
+        phases.Should().EndWith([DumpPhase.CodeSource, DumpPhase.Symbols, DumpPhase.Breakpoints, DumpPhase.InputRecording]);
+        endedPhases.Should().Equal(phases);
+        File.Exists(writer.InputRecordingFile).Should().BeTrue();
         messages.Should().ContainSingle(message => message.StartsWith("spice86dumpCfgGeneratedOverrides could not be written"));
         messages.Should().ContainSingle(message => message.StartsWith("No C# code was generated"));
     }
