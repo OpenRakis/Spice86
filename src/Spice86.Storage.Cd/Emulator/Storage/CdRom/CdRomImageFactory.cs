@@ -111,8 +111,7 @@ public static class CdRomImageFactory {
                 TrackMode = trackMode,
                 TrackNumber = 1,
                 IndexNumber = 1,
-                // INDEX 01 at 00:02:00 (150 frames) per Red Book pre-gap convention; CueFrameMapper subtracts the 150-frame padding.
-                IndexMsf = 150,
+                IndexMsf = 0,
                 Pregap = 0,
                 Postgap = 0
             }

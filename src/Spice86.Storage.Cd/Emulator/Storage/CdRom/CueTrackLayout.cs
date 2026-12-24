@@ -2,7 +2,7 @@ namespace Spice86.Shared.Emulator.Storage.CdRom;
 
 /// <summary>
 /// Immutable, file-format-agnostic resolved geometry for a single CUE track,
-/// produced by <see cref="CueFrameMapper"/>. Captures both the absolute MSF
+/// produced by <see cref="CueFrameMapper"/>. Captures both the
 /// frame positions from the CUE sheet and the derived TOC values (logical LBA,
 /// sector length, file byte offset) so callers do not need to repeat the
 /// Red Book conversion arithmetic.
@@ -21,16 +21,16 @@ public sealed class CueTrackLayout
     /// <summary>Gets the CUE TRACK mode token (e.g. <c>MODE1/2048</c>, <c>AUDIO</c>).</summary>
     public string TrackMode { get; }
 
-    /// <summary>Gets the absolute INDEX 01 position in CUE frames (75 per second).</summary>
+    /// <summary>Gets the INDEX 01 position in the backing file, in CUE frames (75 per second).</summary>
     public int Index01Frames { get; }
 
     /// <summary>
-    /// Gets the absolute INDEX 00 (in-file pregap) position in CUE frames,
+    /// Gets the INDEX 00 (in-file pregap) position in the backing file, in CUE frames,
     /// or <see langword="null"/> when the track does not declare INDEX 00.
     /// </summary>
     public int? Index00Frames { get; }
 
-    /// <summary>Gets the logical LBA at which this track's INDEX 01 maps (Red Book offset already subtracted).</summary>
+    /// <summary>Gets the logical LBA of this track's INDEX 01.</summary>
     public int StartLba { get; }
 
     /// <summary>Gets the number of sectors this track occupies in the TOC.</summary>
