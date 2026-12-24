@@ -4,8 +4,8 @@ namespace Spice86.Core.Emulator.Devices.CdRom;
 ///     State of a CD-ROM drive, as captured by <see cref="CdRomDrive.CaptureState" />.
 /// </summary>
 /// <remarks>
-///     The disc images are not part of it: the drive that is restored has the same images mounted in the same
-///     order. Audio frames already queued for the mixer are not held either.
+///     The disc images are not part of it: the drive that is restored must have the same images mounted in
+///     the same order, which the caller makes sure of. Audio frames already queued for the mixer are not held either.
 /// </remarks>
 /// <param name="ImageIndex">Index of the disc in the drive among its images.</param>
 /// <param name="IsDoorOpen">Whether the door is open.</param>

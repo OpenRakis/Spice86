@@ -447,25 +447,23 @@ public sealed class Machine : IDisposable {
     /// Call this on the emulation thread between two instructions, or while the emulation is paused. On a machine
     /// whose clock counts CPU cycles, a caller that also sets <see cref="State.Cycles"/> sets it first.
     /// When the state holds the DOS open file table and the caller also restores host files, it follows the order
-    /// given for <see cref="DosFileManager.RestoreOpenFiles"/>. The table is restored first, so the other devices
-    /// stay as they are when a file cannot be opened.
+    /// given for <see cref="DosFileManager.RestoreOpenFiles"/>. The table is restored right after the CD-ROM drives,
+    /// as a file can be on the captured disc. When a file cannot be opened, the CD-ROM drives go back to their
+    /// state before the call and the other devices stay as they are.
     /// </remarks>
     /// <param name="state">State captured by <see cref="CaptureDeviceState"/>.</param>
     /// <exception cref="InvalidOperationException">
     /// The state holds an XMS or EMS driver state and this machine's DOS did not load that driver,
-    /// its DOS allocation strategy or code page is refused, a CD-ROM drive lacks its disc image, or its open files
-    /// cannot be restored. No device is changed in these cases, but another problem in a state that was changed after the capture can stop the
-    /// restore partway.
+    /// its DOS allocation strategy or code page is refused, a CD-ROM drive has no image at the state's index, or its
+    /// open files cannot be restored. No device is changed in these cases, but another problem in a state that was
+    /// changed after the capture can stop the restore partway.
     /// </exception>
     /// <exception cref="KeyNotFoundException">
     /// A drive of the DOS state or a CD-ROM drive is not mounted. No device is changed.
     /// </exception>
     public void RestoreDeviceState(MachineDeviceState state) {
         EnsureCanRestore(state);
-        // Before the devices, as it can fail because of the host, and throws before it changes the table.
-        if (state.DosOpenFiles is { } dosOpenFiles) {
-            Dos.FileManager.RestoreOpenFiles(dosOpenFiles);
-        }
+        RestoreCdRomAndOpenFiles(state);
         if (state.Pic is { } pic) {
             DualPic.RestoreState(pic);
         }
@@ -502,8 +500,25 @@ public sealed class Machine : IDisposable {
         if (state.Clock is { } clock) {
             RealTimeClock.Clock.RestoreState(clock);
         }
+    }
+
+    /// <summary>
+    /// Runs before the other devices are restored, as opening the files can fail because of the host. The captured
+    /// discs go in first, as the files on them are opened again from the disc in the drive.
+    /// </summary>
+    private void RestoreCdRomAndOpenFiles(MachineDeviceState state) {
+        MscdexState cdRomBefore = Dos.Mscdex.CaptureState();
         if (state.CdRom is { } cdRom) {
             Dos.Mscdex.RestoreState(cdRom);
+        }
+        if (state.DosOpenFiles is not { } dosOpenFiles) {
+            return;
+        }
+        try {
+            Dos.FileManager.RestoreOpenFiles(dosOpenFiles);
+        } catch (InvalidOperationException) when (state.CdRom is not null) {
+            Dos.Mscdex.RestoreState(cdRomBefore);
+            throw;
         }
     }
 

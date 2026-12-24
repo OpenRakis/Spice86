@@ -181,13 +181,15 @@ public sealed class Mscdex : IStatefulDevice<MscdexState> {
 
     /// <inheritdoc />
     /// <remarks>
-    /// The state's drives must be registered, with their disc images. A drive registered since the capture stays
-    /// as it is.
+    /// The state's drives must be registered, with the same disc images in the same order: only the index of the
+    /// image is checked, not the disc it holds. The drives go back to the state's order. A drive registered since
+    /// the capture stays as it is and comes after them.
     /// </remarks>
     /// <exception cref="KeyNotFoundException">A drive of the state is not registered. Nothing is changed.</exception>
-    /// <exception cref="InvalidOperationException">A drive lacks the state's disc image. Nothing is changed.</exception>
+    /// <exception cref="InvalidOperationException">A drive has no image at the state's index. Nothing is changed.</exception>
     public void RestoreState(MscdexState state) {
         EnsureCanRestore(state);
+        RestoreDriveOrder(state);
         foreach (MscdexDriveState driveState in state.Drives) {
             MscdexDriveEntry entry = GetRegisteredDrive(driveState.DriveLetter);
             entry.Drive.RestoreState(driveState.Drive);
@@ -210,6 +212,20 @@ public sealed class Mscdex : IStatefulDevice<MscdexState> {
                 throw new InvalidOperationException(
                     $"The state holds CD-ROM image {imageIndex} of drive {driveState.DriveLetter}: and the drive has {imageCount} image(s).");
             }
+        }
+    }
+
+    /// <summary>
+    /// Programs address a drive by its position in the list, and mounting a drive again moves it to the end.
+    /// </summary>
+    private void RestoreDriveOrder(MscdexState state) {
+        MscdexDriveEntry[] ordered = state.Drives.Select(driveState => driveState.DriveLetter)
+            .Union(_drives.Select(entry => entry.DriveLetter))
+            .Select(GetRegisteredDrive)
+            .ToArray();
+        if (!ordered.SequenceEqual(_drives)) {
+            _drives.Clear();
+            _drives.AddRange(ordered);
         }
     }
 

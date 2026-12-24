@@ -13,6 +13,7 @@ using Spice86.Core.Emulator.OperatingSystem;
 using Spice86.Core.Emulator.OperatingSystem.Enums;
 using Spice86.Core.Emulator.VM;
 using Spice86.Core.Emulator.VM.Clock;
+using Spice86.Shared.Emulator.Storage.CdRom;
 using Spice86.Tests.Utility;
 
 using Xunit;
@@ -140,6 +141,41 @@ public sealed class MachineDeviceStateTests {
         media.MediaChanged.Should().BeTrue();
         restoreWithoutTheDrive.Should().Throw<KeyNotFoundException>();
         machineWithoutCd.DualPic.CaptureState().Should().Be(picBefore);
+    }
+
+    [Fact]
+    public void AFileOpenOnACdIsOpenedAgainFromTheCapturedDiscAndARefusedOneLeavesTheDiscInTheDrive() {
+        // Arrange
+        using TempFile directory = new("MachineCdRomOpenFile");
+        string firstDisc = directory.CreateDirectory("DISC1");
+        File.WriteAllText(Path.Join(firstDisc, "FILE.DAT"), "0123456789");
+        using Spice86Creator creator = new("externalint", installInterruptVectors: true);
+        using Spice86DependencyInjection dependencyInjection = creator.Create();
+        Machine machine = dependencyInjection.Machine;
+        machine.Dos.DosDriveManager.MountFolderAsCdRom('D', firstDisc);
+        ICdRomDrive drive = machine.Dos.Mscdex.Drives[0].Drive;
+        ICdRomImage firstImage = drive.Image;
+        using VirtualIsoImage secondImage = new(directory.CreateDirectory("DISC2"), "DISC2");
+        drive.AddImage(secondImage);
+        DosFileManager files = machine.Dos.FileManager;
+        ushort slot = (ushort)(files.OpenFileOrDevice("D:\\FILE.DAT", FileAccessMode.ReadOnly).Value ?? 0);
+        files.MoveFilePointerUsingHandle(SeekOrigin.Begin, slot, 5);
+        MachineDeviceState captured = machine.CaptureDeviceState(MachineDevices.CdRom | MachineDevices.DosOpenFiles);
+        DosOpenFilesState openFiles = captured.DosOpenFiles ?? throw new InvalidOperationException("No open files.");
+        MachineDeviceState refused = captured with {
+            DosOpenFiles = openFiles with { DiskFiles = [openFiles.DiskFiles[0] with { Position = -1 }] }
+        };
+
+        // Act
+        drive.SwapToNextDisc();
+        Action restoreRefused = () => machine.RestoreDeviceState(refused);
+
+        // Assert
+        restoreRefused.Should().Throw<InvalidOperationException>();
+        drive.Image.Should().BeSameAs(secondImage);
+        machine.RestoreDeviceState(captured);
+        drive.Image.Should().BeSameAs(firstImage);
+        files.OpenFiles[slot]?.Position.Should().Be(5);
     }
 
     [Fact]

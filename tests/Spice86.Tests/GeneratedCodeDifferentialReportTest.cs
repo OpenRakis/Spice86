@@ -8,6 +8,7 @@ using Spice86.Core.Emulator.Devices.ExternalInput;
 using Spice86.Core.Emulator.Devices.Video;
 using Spice86.Core.Emulator.Devices.Video.Registers;
 using Spice86.Core.Emulator.InterruptHandlers.Dos.Ems;
+using Spice86.Core.Emulator.InterruptHandlers.Mscdex;
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration;
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Model;
 using Spice86.Core.Emulator.VM;
@@ -170,6 +171,19 @@ public sealed class GeneratedCodeDifferentialReportTest {
         Action check = () => CheckFull("check-devstate", emulated, generated);
 
         check.Should().Throw<Exception>().WithMessage("*check-devstate*pic*");
+    }
+
+    /// <summary>A differing CD-ROM state fails the gate, naming the key and the device.</summary>
+    [Fact]
+    public void CdRomStateDifferenceFails() {
+        MachineDeviceState emulatedState = EmptyDeviceState() with { CdRom = new MscdexState([], [0, 1, 2, 3], [255, 255, 255, 255]) };
+        MachineDeviceState generatedState = EmptyDeviceState() with { CdRom = new MscdexState([], [0, 1, 2, 3], [255, 0, 255, 255]) };
+        AsmFinalState emulated = BuildState(new byte[16]) with { DeviceState = emulatedState };
+        AsmFinalState generated = BuildState(new byte[16]) with { DeviceState = generatedState };
+
+        Action check = () => CheckFull("check-cd", emulated, generated);
+
+        check.Should().Throw<Exception>().WithMessage("*check-cd*cd-rom*ChannelVolumes*");
     }
 
     /// <summary>One differing byte of VGA video memory fails the gate, naming the key, the device and

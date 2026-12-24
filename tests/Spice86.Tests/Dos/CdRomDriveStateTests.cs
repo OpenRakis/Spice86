@@ -157,6 +157,26 @@ public sealed class CdRomDriveStateTests {
     }
 
     [Fact]
+    public void ProgramsReachTheSameDrivesAfterOneWasMountedAgain() {
+        // Arrange
+        CdRomDrive driveE = CdRomTestFixture.CreateDrive(Substitute.For<ICdRomImage>(), out _, out _);
+        CdRomDrive driveD = CdRomTestFixture.CreateDrive(Substitute.For<ICdRomImage>(), out _, out _);
+        Mscdex mscdex = CreateMscdex(driveD, out State state, out _);
+        mscdex.AddDrive(new MscdexDriveEntry('E', 4, driveE));
+        MscdexState captured = mscdex.CaptureState();
+
+        // Act
+        mscdex.AddDrive(new MscdexDriveEntry('D', 3, driveD));
+        ushort firstDriveAfterMount = ReadFirstDriveIndex(mscdex, state);
+        mscdex.RestoreState(captured);
+
+        // Assert
+        firstDriveAfterMount.Should().Be(4);
+        ReadFirstDriveIndex(mscdex, state).Should().Be(3);
+        mscdex.Drives.Should().HaveCount(2);
+    }
+
+    [Fact]
     public void ProgramsReadTheCapturedAudioSessionAndChannelControlAfterTheRestore() {
         // Arrange
         CdRomDrive drive = CdRomTestFixture.CreateDrive(Substitute.For<ICdRomImage>(), out _, out SoundChannel channel);
@@ -188,6 +208,12 @@ public sealed class CdRomDriveStateTests {
         Mscdex mscdex = new(state, memory, Substitute.For<ILogger>(), new DriveActivityNotifier());
         mscdex.AddDrive(new MscdexDriveEntry('D', 3, drive));
         return mscdex;
+    }
+
+    private static ushort ReadFirstDriveIndex(Mscdex mscdex, State state) {
+        state.AL = 0x00;
+        mscdex.Dispatch();
+        return state.CX;
     }
 
     private static void PlayAudio(Mscdex mscdex, State state, Memory memory, uint start, uint length) {
