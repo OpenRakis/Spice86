@@ -2,6 +2,7 @@ namespace Spice86.Tests.Emulator.Devices;
 
 using FluentAssertions;
 
+using Spice86.Core.Emulator.Devices.CdRom;
 using Spice86.Core.Emulator.Devices.Cmos;
 using Spice86.Core.Emulator.Devices.ExternalInput;
 using Spice86.Core.Emulator.Devices.Timer;
@@ -106,6 +107,39 @@ public sealed class MachineDeviceStateTests {
         none.Ems.Should().BeNull();
         none.Clock.Should().BeNull();
         none.DosOpenFiles.Should().BeNull();
+        none.CdRom.Should().BeNull();
+    }
+
+    [Fact]
+    public void RestoreGivesBackTheDiscChangeFlagAndRefusesAMachineWithoutTheCdDrive() {
+        // Arrange
+        using TempFile directory = new("MachineCdRom");
+        directory.CreateTextFile("DISC.TXT", "disc");
+        using Spice86Creator creator = new("externalint", installInterruptVectors: true);
+        using Spice86DependencyInjection dependencyInjection = creator.Create();
+        Machine machine = dependencyInjection.Machine;
+        machine.Dos.DosDriveManager.MountFolderAsCdRom('D', directory.Path);
+        CdRomMediaState media = machine.Dos.Mscdex.Drives[0].Drive.MediaState;
+        using Spice86Creator withoutCd = new("externalint");
+        using Spice86DependencyInjection withoutCdInjection = withoutCd.Create();
+        Machine machineWithoutCd = withoutCdInjection.Machine;
+        MachineDeviceState captured = machine.CaptureDeviceState();
+        ChangeDevicesThroughPorts(machineWithoutCd);
+        DualPicState picBefore = machineWithoutCd.DualPic.CaptureState();
+
+        // Act
+        bool changedAtCapture = media.ReadAndClearMediaChanged();
+        bool changedAfterRead = media.MediaChanged;
+        machine.RestoreDeviceState(captured);
+        Action restoreWithoutTheDrive = () => machineWithoutCd.RestoreDeviceState(
+            captured with { Dos = null, Xms = null, Ems = null });
+
+        // Assert
+        changedAtCapture.Should().BeTrue();
+        changedAfterRead.Should().BeFalse();
+        media.MediaChanged.Should().BeTrue();
+        restoreWithoutTheDrive.Should().Throw<KeyNotFoundException>();
+        machineWithoutCd.DualPic.CaptureState().Should().Be(picBefore);
     }
 
     [Fact]

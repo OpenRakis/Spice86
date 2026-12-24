@@ -5,7 +5,7 @@ using Spice86.Shared.Emulator.Storage.CdRom;
 namespace Spice86.Core.Emulator.Devices.CdRom;
 
 /// <summary>Represents the engine layer of a CD-ROM drive, sitting above the raw image layer.</summary>
-public interface ICdRomDrive {
+public interface ICdRomDrive : IStatefulDevice<CdRomDriveState> {
     /// <summary>Gets the currently mounted CD-ROM image.</summary>
     ICdRomImage Image { get; }
 

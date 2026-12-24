@@ -21,6 +21,7 @@ using Spice86.Core.Emulator.InterruptHandlers.Dos.Ems;
 using Spice86.Core.Emulator.InterruptHandlers.Dos.Xms;
 using Spice86.Core.Emulator.InterruptHandlers.Input.Keyboard;
 using Spice86.Core.Emulator.InterruptHandlers.Input.Mouse;
+using Spice86.Core.Emulator.InterruptHandlers.Mscdex;
 using Spice86.Core.Emulator.InterruptHandlers.SystemClock;
 using Spice86.Core.Emulator.InterruptHandlers.Timer;
 using Spice86.Core.Emulator.InterruptHandlers.VGA;
@@ -370,7 +371,8 @@ public sealed class Machine : IDisposable {
     /// Covered devices: the interrupt controllers, the programmable interval timer, the VGA card (registers, DAC,
     /// video memory planes and latches), the mouse device with the INT 33h mouse driver, the DMA controllers, the
     /// Sound Blaster, the A20 line, the XMS and EMS drivers when DOS loaded them, the state the DOS kernel keeps
-    /// outside emulated memory, and the date and time of the emulated clock. The other devices are not covered.
+    /// outside emulated memory, MSCDEX with the CD-ROM drives, and the date and time of the emulated clock. The
+    /// other devices are not covered.
     /// <see cref="MachineDevices.DosOpenFiles"/> adds the DOS open file table. It is not in
     /// <see cref="MachineDevices.All"/>, as it opens and closes host files.
     /// Call this on the emulation thread between two instructions, or while the emulation is paused.
@@ -430,8 +432,12 @@ public sealed class Machine : IDisposable {
         if ((devices & MachineDevices.Clock) != 0) {
             clock = RealTimeClock.Clock.CaptureState();
         }
+        MscdexState? cdRom = null;
+        if ((devices & MachineDevices.CdRom) != 0) {
+            cdRom = Dos.Mscdex.CaptureState();
+        }
         return new MachineDeviceState(pic, pit, vga, dos, mouseDevice, mouseDriver, dma, soundBlaster, a20Gate,
-            xms, ems, clock, dosOpenFiles);
+            xms, ems, clock, dosOpenFiles, cdRom);
     }
 
     /// <summary>
@@ -447,12 +453,12 @@ public sealed class Machine : IDisposable {
     /// <param name="state">State captured by <see cref="CaptureDeviceState"/>.</param>
     /// <exception cref="InvalidOperationException">
     /// The state holds an XMS or EMS driver state and this machine's DOS did not load that driver,
-    /// its DOS allocation strategy or code page is refused, or its open files cannot be restored. No device is
-    /// changed in these cases, but another problem in a state that was changed after the capture can stop the
+    /// its DOS allocation strategy or code page is refused, a CD-ROM drive lacks its disc image, or its open files
+    /// cannot be restored. No device is changed in these cases, but another problem in a state that was changed after the capture can stop the
     /// restore partway.
     /// </exception>
     /// <exception cref="KeyNotFoundException">
-    /// A drive of the DOS state is not mounted. No device is changed.
+    /// A drive of the DOS state or a CD-ROM drive is not mounted. No device is changed.
     /// </exception>
     public void RestoreDeviceState(MachineDeviceState state) {
         EnsureCanRestore(state);
@@ -496,6 +502,9 @@ public sealed class Machine : IDisposable {
         if (state.Clock is { } clock) {
             RealTimeClock.Clock.RestoreState(clock);
         }
+        if (state.CdRom is { } cdRom) {
+            Dos.Mscdex.RestoreState(cdRom);
+        }
     }
 
     private void EnsureCanRestore(MachineDeviceState state) {
@@ -510,6 +519,9 @@ public sealed class Machine : IDisposable {
         }
         if (state.Clock is { } clock) {
             RealTimeClock.Clock.EnsureCanRestore(clock);
+        }
+        if (state.CdRom is { } cdRom) {
+            Dos.Mscdex.EnsureCanRestore(cdRom);
         }
     }
 
