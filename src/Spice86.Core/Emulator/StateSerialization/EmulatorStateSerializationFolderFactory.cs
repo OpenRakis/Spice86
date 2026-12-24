@@ -3,6 +3,7 @@ namespace Spice86.Core.Emulator.StateSerialization;
 using Microsoft.Extensions.Logging;
 
 using Spice86.Core.CLI;
+using Spice86.Core.Emulator.Plugin;
 using Spice86.Shared.Utils;
 
 using System.Globalization;
@@ -74,6 +75,10 @@ public class EmulatorStateSerializationFolderFactory(ILogger loggerService) {
         builder.Append(CultureInfo.InvariantCulture, $"SbDma={configuration.SbDma}\n");
         builder.Append(CultureInfo.InvariantCulture, $"SbHdma={configuration.SbHdma}\n");
         builder.Append(CultureInfo.InvariantCulture, $"OplMode={configuration.OplMode}\n");
+        foreach (IMachinePlugin plugin in configuration.Plugins) {
+            // The module version identifies the build, so a rebuilt plugin gets its own folder.
+            builder.Append(CultureInfo.InvariantCulture, $"Plugin={plugin.GetType().FullName} {plugin.GetType().Module.ModuleVersionId}\n");
+        }
         return builder.ToString();
     }
 

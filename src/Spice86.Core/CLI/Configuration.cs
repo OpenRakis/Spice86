@@ -9,6 +9,7 @@ using Spice86.Core.Emulator.Devices.Sound;
 using Spice86.Core.Emulator.Devices.Sound.Blaster;
 using Spice86.Core.Emulator.Devices.Timer;
 using Spice86.Core.Emulator.Function;
+using Spice86.Core.Emulator.Plugin;
 
 using System.ComponentModel;
 
@@ -90,6 +91,13 @@ public sealed class Configuration : CommandSettings {
     /// <summary> Name of a class in the current folder that will generate the initial function information. See documentation for more information. </summary>
     [CommandOption("-o|--OverrideSupplierClassName <OVERRIDESUPPLIERCLASSNAME>")]
     public string? OverrideSupplierClassName { get; init; }
+
+    /// <summary> Path of an assembly with <see cref="IMachinePlugin"/> classes. Repeat the option for each assembly. </summary>
+    [CommandOption("--Plugin <PLUGIN>")]
+    public string[]? PluginPaths { get; init; }
+
+    /// <summary> The plugins of <see cref="PluginPaths"/>. Created by <see cref="CommandLineParser"/>. </summary>
+    public IReadOnlyList<IMachinePlugin> Plugins { get; set; } = [];
 
     /// <summary> If false it will use the names provided by <see cref="OverrideSupplierClassName"/> but not the code. Use this in the code for <see cref="UseCodeOverride"/>. </summary>
     [CommandOption("-u|--UseCodeOverride <USECODEOVERRIDE>")]
