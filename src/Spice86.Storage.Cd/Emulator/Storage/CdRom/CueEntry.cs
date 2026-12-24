@@ -21,7 +21,7 @@ public sealed class CueEntry {
     /// <summary>Gets or sets the index number within the track.</summary>
     public int IndexNumber { get; set; }
 
-    /// <summary>Gets or sets the index position expressed as absolute CD frames (minutes*60*75 + seconds*75 + frames).</summary>
+    /// <summary>Gets or sets the index position in the file, in CD frames (minutes*60*75 + seconds*75 + frames).</summary>
     public int IndexMsf { get; set; }
 
     /// <summary>Gets or sets the pregap length in frames.</summary>

@@ -4,27 +4,17 @@ using System.Linq;
 namespace Spice86.Shared.Emulator.Storage.CdRom;
 
 /// <summary>
-/// Converts a parsed <see cref="CueSheet"/> into a list of resolved
-/// <see cref="CueTrackLayout"/> entries, applying Red Book frame padding,
-/// INDEX 00 (in-file pregap) accounting, and last-track length derivation
-/// from the backing file size. Mirrors DOSBox Staging's <c>AddTrack</c>
-/// "skip" semantics so that the previous track's TOC length terminates at
-/// the next track's INDEX 00 when one is declared.
+/// Converts a parsed <see cref="CueSheet"/> into the disc position, length and file position of each track.
+/// INDEX times count from the start of the FILE they follow. The files, and the gaps of PREGAP and POSTGAP
+/// directives, follow each other on the disc, and LBA 0 is the first sector of the first file.
 /// </summary>
 public sealed class CueFrameMapper {
-    /// <summary>
-    /// Red Book pre-gap offset in frames (2 seconds * 75 frames/second).
-    /// </summary>
-    public const int RedbookPreGapFrames = 150;
-
     /// <summary>
     /// Builds a sector-accurate layout for every track in <paramref name="sheet"/>.
     /// </summary>
     /// <param name="sheet">Parsed CUE sheet whose entries will be grouped per track.</param>
     /// <param name="fileLengthProvider">
-    /// Delegate returning the byte length of a given file path. Invoked only for
-    /// tracks whose length cannot be inferred from a following track in the same
-    /// file (typically the last track).
+    /// Delegate returning the byte length of a given file path. Invoked for the last track of each file.
     /// </param>
     /// <returns>One <see cref="CueTrackLayout"/> per declared track, in CUE order.</returns>
     public static IReadOnlyList<CueTrackLayout> BuildLayout(CueSheet sheet, Func<string, long> fileLengthProvider) {
@@ -38,33 +28,26 @@ public sealed class CueFrameMapper {
         List<RawTrack> raws = CollectRawTracks(sheet);
         List<CueTrackLayout> resolved = new List<CueTrackLayout>(raws.Count);
 
+        int fileStartLba = 0;
+        long fileByteOffset = 0;
+
         for (int i = 0; i < raws.Count; i++) {
             RawTrack current = raws[i];
             int sectorSize = TrackModeSectorSize(current.TrackMode);
-            int startLba = Math.Max(0, current.Index01Frames - RedbookPreGapFrames);
-            int lengthSectors;
-
-            if (i + 1 < raws.Count) {
-                RawTrack next = raws[i + 1];
-                int nextStartLba = Math.Max(0, next.Index01Frames - RedbookPreGapFrames);
-                int skip = 0;
-                if (next.Index00Frames.HasValue) {
-                    skip = next.Index01Frames - next.Index00Frames.Value;
-                }
-                lengthSectors = nextStartLba - startLba - skip;
-                if (lengthSectors <= 0) {
-                    lengthSectors = 1;
-                }
-            } else {
-                long fileLength = fileLengthProvider(current.FileName);
-                int totalSectors = (int)(fileLength / sectorSize);
-                lengthSectors = totalSectors - startLba;
-                if (lengthSectors <= 0) {
-                    lengthSectors = 1;
-                }
+            if (i == 0 || raws[i - 1].FileName != current.FileName) {
+                fileByteOffset = (long)current.Index01Frames * sectorSize;
             }
+            // The PREGAP of the first track lies before LBA 0.
+            if (i > 0) {
+                fileStartLba += current.Pregap;
+            }
+            int startLba = fileStartLba + current.Index01Frames;
 
-            long fileByteOffset = (long)startLba * sectorSize;
+            RawTrack? nextInFile = i + 1 < raws.Count && raws[i + 1].FileName == current.FileName ? raws[i + 1] : null;
+            int lengthSectors = nextInFile != null
+                ? (nextInFile.Index00Frames ?? nextInFile.Index01Frames) - current.Index01Frames
+                : (int)((fileLengthProvider(current.FileName) - fileByteOffset) / sectorSize);
+            lengthSectors = Math.Max(1, lengthSectors);
 
             CueTrackLayout layout = new CueTrackLayout(
                 trackNumber: current.TrackNumber,
@@ -80,6 +63,15 @@ public sealed class CueFrameMapper {
                 pregapFrames: current.Pregap,
                 postgapFrames: current.Postgap);
             resolved.Add(layout);
+
+            fileStartLba += current.Postgap;
+            if (nextInFile != null) {
+                int gapSectors = nextInFile.Index01Frames - current.Index01Frames - lengthSectors;
+                fileByteOffset += (long)lengthSectors * sectorSize
+                    + (long)gapSectors * TrackModeSectorSize(nextInFile.TrackMode);
+            } else {
+                fileStartLba += current.Index01Frames + lengthSectors;
+            }
         }
 
         return resolved;
@@ -104,9 +96,10 @@ public sealed class CueFrameMapper {
             if (entries.Count == 0) {
                 continue;
             }
-            CueEntry first = entries[0];
             CueEntry? idx01 = entries.FirstOrDefault(e => e.IndexNumber == 1);
-            CueEntry? idx00 = entries.FirstOrDefault(e => e.IndexNumber == 0);
+            CueEntry first = idx01 ?? entries[0];
+            // Some sheets put INDEX 00 at the end of the previous file. That gap is part of the previous track.
+            CueEntry? idx00 = entries.FirstOrDefault(e => e.IndexNumber == 0 && e.FileName == first.FileName);
             int index01 = idx01 != null ? idx01.IndexMsf : 0;
             int? index00 = idx00 != null ? idx00.IndexMsf : (int?)null;
 

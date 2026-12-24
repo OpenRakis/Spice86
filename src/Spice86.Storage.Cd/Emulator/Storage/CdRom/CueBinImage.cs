@@ -70,7 +70,8 @@ public sealed class CueBinImage : ICdRomImage {
 
     private void BuildTracks(CueSheet sheet) {
         CueFrameMapper mapper = new CueFrameMapper();
-        IReadOnlyList<CueTrackLayout> layouts = CueFrameMapper.BuildLayout(sheet, GetFileLengthBytes);
+        IReadOnlyList<CueTrackLayout> layouts = CueFrameMapper.BuildLayout(sheet, fileName =>
+            OpenSource(fileName, sheet.Entries.First(entry => entry.FileName == fileName).FileType).LengthBytes);
 
         foreach (CueTrackLayout layout in layouts) {
             CdSectorMode mode = MapMode(layout.TrackMode);
@@ -90,19 +91,6 @@ public sealed class CueBinImage : ICdRomImage {
                 fileOffset: layout.FileByteOffset);
             _tracks.Add(track);
         }
-    }
-
-    private long GetFileLengthBytes(string filePath) {
-        // Reuse already-opened sources so we don't double-decode audio codecs.
-        if (_sources.TryGetValue(filePath, out IDataSource? existing)) {
-            return existing.LengthBytes;
-        }
-        // For BINARY files we can avoid the codec dispatch entirely.
-        if (System.IO.File.Exists(filePath)) {
-            System.IO.FileInfo info = new System.IO.FileInfo(filePath);
-            return info.Length;
-        }
-        return 0L;
     }
 
     private IDataSource OpenSource(string filePath, CueFileType fileType) {
@@ -194,7 +182,7 @@ public sealed class CueBinImage : ICdRomImage {
     public IReadOnlyList<CdTrack> Tracks => _tracks;
 
     /// <inheritdoc/>
-    public int TotalSectors => _tracks.Sum(t => t.LengthSectors);
+    public int TotalSectors => _tracks.Count == 0 ? 0 : _tracks[^1].StartLba + _tracks[^1].LengthSectors;
 
     /// <inheritdoc/>
     public IsoVolumeDescriptor PrimaryVolume { get; }
