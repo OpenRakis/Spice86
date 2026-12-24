@@ -249,12 +249,15 @@ public class FunctionHandlerReturnTrackingTest {
         CfgInstruction retInstruction = CreateInstruction(0x3000, 0xCF, InstructionKind.Return);
         context.State.SP = (ushort)stackPointer;
 
-        // Act
+        // Act: once with no tracked call, once with a tracked call
         Action act = () => context.FunctionHandler.Ret(callType, retInstruction);
+        act.Should().Throw<CpuStackSegmentFaultException>();
+        context.FunctionHandler.Call(CallType.FAR16, EntryAddress(0x2000), ReturnAddress(0x1003), null, "callee");
 
         // Assert
         act.Should().Throw<CpuStackSegmentFaultException>();
         retInstruction.ReturnJumpTargets.Should().BeEmpty();
+        context.FunctionHandler.DumpCallStack().Should().Contain("callee");
     }
 
     [Fact]
