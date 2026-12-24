@@ -1,5 +1,6 @@
 namespace Spice86.Core.Emulator.VM.Breakpoint;
 
+using System.Numerics;
 using System.Runtime.CompilerServices;
 
 /// <summary>
@@ -32,6 +33,18 @@ internal sealed class AddressBitmap {
 
         long word = WordIndex(address);
         return word < _words.Length && (_words[word] & BitMask(address)) != 0;
+    }
+
+    /// <summary>The first address from <paramref name="address"/> on, and before <paramref name="end"/>, for which
+    /// <see cref="Contains"/> is <see langword="true"/>; <paramref name="end"/> when there is none.</summary>
+    public long FindNext(long address, long end) {
+        while (address < end && !Contains(address)) {
+            long word = WordIndex(address);
+            ulong rest = word < _words.Length ? _words[word] >> (int)(address & BitInWordMask) : 0;
+            address = rest != 0 ? address + BitOperations.TrailingZeroCount(rest) : (word + 1) * AddressesPerWord;
+        }
+
+        return Math.Min(address, end);
     }
 
     /// <summary>Sets the bit of <paramref name="address"/>; a no-op at or above
