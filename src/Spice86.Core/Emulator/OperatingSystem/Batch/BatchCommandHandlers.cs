@@ -204,7 +204,7 @@ internal static class BatchCommandHandlers {
 
         protected override bool Execute(DosBatchExecutionEngine engine, CommandExecutionContext context,
             out LaunchRequest launchRequest) {
-            return engine.TryHandleIf(context.ArgumentPart, context.Redirection, out launchRequest);
+            return engine.TryHandleIf(context.CommandLine, context.ArgumentPart, context.Redirection, out launchRequest);
         }
     }
 
@@ -214,7 +214,7 @@ internal static class BatchCommandHandlers {
 
         protected override bool Execute(DosBatchExecutionEngine engine, CommandExecutionContext context,
             out LaunchRequest launchRequest) {
-            return engine.TryHandleFor(context.ArgumentPart, context.Redirection, out launchRequest);
+            return engine.TryHandleFor(context.CommandLine, context.ArgumentPart, context.Redirection, out launchRequest);
         }
     }
 
