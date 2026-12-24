@@ -459,31 +459,50 @@ internal sealed class IrCallingConventions {
     /// the return address.</summary>
     internal sealed record CalleeReturnEffect(CallDistance Distance, BitWidth Width, int PoppedBytes);
 
-    /// <summary>The least fixed point of decision 3: start with no callee proved, prove every
-    /// method that structurally returns to its caller under the current slot map, recompute the
-    /// slots of every method so proved callees advance their callers' offsets, and stop when no
-    /// method newly proves. Recursive cycles stay unproved, which is sound: proving only adds
-    /// information, so the map can only grow. Throws when it has not converged after 8 rounds.</summary>
+    /// <summary>Proves in rounds which methods return to their caller. A round tries every unproved
+    /// method whose slots moved, then recomputes the slots the new proofs reach: a proved callee
+    /// advances its callers' offsets, and moved slots move the entry state of the shared entries
+    /// the method jumps to. A proof is never withdrawn and every round but the last adds one, so the
+    /// loop ends after at most one round per method. A method that needs its own proof (recursion)
+    /// stays unproved, which is sound.</summary>
     private void ProveReturnsToCaller() {
-        for (int round = 0; ; round++) {
+        HashSet<MethodData> slotsDirty = new(_methods);
+        List<MethodData> candidates = _methods;
+        while (true) {
             bool changed = false;
-            foreach (MethodData method in _methods) {
+            foreach (MethodData method in candidates) {
                 string name = method.Source.Method.MethodName;
                 if (!_provedReturns.ContainsKey(name) && TryProveReturn(method) is { } effect) {
                     _provedReturns[name] = effect;
                     changed = true;
+                    CfgCodePartitionEntry entry = CanonicalEntry(method.Source.Method.Entries[0]);
+                    slotsDirty.UnionWith(_methodsByCallTarget.GetValueOrDefault(entry, []));
                 }
             }
             if (!changed) {
                 return;
             }
-            if (round >= 7) {
-                throw new InvalidOperationException("Returns-to-caller proof did not converge.");
-            }
-            foreach (MethodData method in _methods) {
-                RefreshSlots(method);
+            candidates = RefreshDirtySlots(slotsDirty);
+        }
+    }
+
+    /// <summary>One pass over <paramref name="slotsDirty"/> in method order; returns the refreshed
+    /// methods. A jump target later in the order is refreshed in this pass, an earlier one stays
+    /// dirty for the next.</summary>
+    private List<MethodData> RefreshDirtySlots(HashSet<MethodData> slotsDirty) {
+        List<MethodData> refreshed = [];
+        foreach (MethodData method in _methods.Where(slotsDirty.Remove)) {
+            RefreshSlots(method);
+            refreshed.Add(method);
+            foreach (CfgCodePartitionEntry target in method.Exits
+                    .Where(exit => exit.Kind == ExitKind.TransferResolved)
+                    .SelectMany(exit => exit.Targets)) {
+                if (_methodByEntry.TryGetValue(target, out MethodData? jumpedTo)) {
+                    slotsDirty.Add(jumpedTo);
+                }
             }
         }
+        return refreshed;
     }
 
     /// <summary>Recomputes <paramref name="method"/>'s slot map under the current proved set and

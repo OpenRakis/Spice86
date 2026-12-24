@@ -16,6 +16,7 @@ using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Model.Plan;
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Naming;
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Propagation;
 using Spice86.Core.Emulator.ReverseEngineer.FunctionPartitioning.Model;
+using Spice86.Core.Emulator.ReverseEngineer.Graph;
 using Spice86.Shared.Emulator.Memory;
 
 using System.Linq;
@@ -179,31 +180,33 @@ internal sealed class TypedSignatures {
         }
     }
 
-    /// <summary>The semantic names of every typed signature, iterated to a fixed point because a
-    /// callee parameter's name is a sink a caller's name is read from (names propagate backwards
-    /// from callee to caller). Each round recomputes every name from the current names, so convergence is
-    /// monotonic over a finite name set; a round cap of 8 turns an oscillation into a bug's
-    /// failure instead of a hang.</summary>
+    /// <summary>Names every typed signature once, callees first: a callee parameter's name is a sink
+    /// a caller's name is read from. In a cycle of typed calls, a call to a method that has no names
+    /// yet gives no name.</summary>
     private void AssignNames(IReadOnlyList<PreparedMethod> methods) {
-        for (int round = 0; ; round++) {
-            bool changed = false;
-            foreach (PreparedMethod prepared in methods.Where(prepared =>
-                    _byMethodName.ContainsKey(prepared.Method.MethodName))) {
-                changed |= AssignNames(prepared, _byMethodName[prepared.Method.MethodName]);
-            }
-            if (!changed) {
-                return;
-            }
-            if (round >= 7) {
-                throw new InvalidOperationException("Typed signature naming did not converge.");
-            }
+        Dictionary<string, PreparedMethod> typed = methods
+            .Where(prepared => _byMethodName.ContainsKey(prepared.Method.MethodName))
+            .ToDictionary(prepared => prepared.Method.MethodName, StringComparer.Ordinal);
+        Dictionary<string, int> componentByName = StronglyConnectedComponents.Find(typed.Keys,
+            name => TypedCallees(typed[name]));
+        foreach ((string name, PreparedMethod prepared) in typed
+                .OrderBy(pair => componentByName[pair.Key])) {
+            AssignNames(prepared, _byMethodName[name]);
         }
     }
 
-    private bool AssignNames(PreparedMethod prepared, TypedSignature signature) {
+    private IEnumerable<string> TypedCallees(PreparedMethod prepared) =>
+        prepared.IrMethod.Blocks
+            .SelectMany(block => block.Statements)
+            .SelectMany(statement => IrAstChildren.Descendants(statement.Node))
+            .Select(node => node is StackArgumentCallNode stackCall ? stackCall.Call : node)
+            .OfType<ProcedureCallHelperNode>()
+            .Where(IsTypedCall)
+            .Select(call => ((MethodGroupNode)call.Arguments[^1]).MethodName);
+
+    private void AssignNames(PreparedMethod prepared, TypedSignature signature) {
         HashSet<string> taken = IrMethodEmitter.ReservedLocalNames(prepared.IrMethod, null,
             prepared.FramePlan, null);
-        bool changed = false;
         List<TypedParameter> parameters = signature.Parameters;
         for (int index = 0; index < parameters.Count; index++) {
             string? hint = ValueOf(parameters[index].Mask) is { } value
@@ -214,25 +217,14 @@ internal sealed class TypedSignatures {
                 ? RoleNames.Next(hint!, taken)
                 : GenericValueNames.Next(GenericValueNames.Prefix(parameters[index].Type), taken);
             taken.Add(name);
-            TypedParameter renamed = parameters[index] with
-                { Name = name, HasSemanticName = semantic };
-            if (parameters[index] != renamed) {
-                parameters[index] = renamed;
-                changed = true;
-            }
+            parameters[index] = parameters[index] with { Name = name, HasSemanticName = semantic };
         }
         List<TypedParameter> outputs = signature.Outputs;
         for (int index = 0; index < outputs.Count; index++) {
             string name = RoleNames.Next("result", taken);
             taken.Add(name);
-            TypedParameter renamed = outputs[index] with
-                { Name = name, HasSemanticName = true };
-            if (outputs[index] != renamed) {
-                outputs[index] = renamed;
-                changed = true;
-            }
+            outputs[index] = outputs[index] with { Name = name, HasSemanticName = true };
         }
-        return changed;
     }
 
     /// <summary>The semantic name of one typed parameter: the single sink name when the
