@@ -10,6 +10,7 @@ public partial class StructureView : Window {
     public StructureView() {
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
+        Closed += (_, _) => (DataContext as StructureViewModel)?.Dispose();
     }
 
     private void OnDataContextChanged(object? sender, EventArgs e) {

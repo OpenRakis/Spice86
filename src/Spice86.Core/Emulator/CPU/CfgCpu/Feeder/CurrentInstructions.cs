@@ -78,26 +78,24 @@ public class CurrentInstructions : InstructionReplacer, IClearable {
         _breakpointsForInstruction.Add(instructionAddress, breakpoints);
         foreach (FieldWithValue field in instruction.FieldsInOrder) {
             for (int i = 0; i < field.SignatureValue.Count; i++) {
-                byte? instructionByte = field.SignatureValue[i];
-                if (instructionByte is null) {
+                if (field.SignatureValue[i] is not { } instructionByte) {
                     // Do not create breakpoints for fields that are not read from memory
                     continue;
                 }
 
                 uint byteAddress = (uint)(field.PhysicalAddress + i);
                 AddressBreakPoint breakPoint = new AddressBreakPoint(BreakPointType.MEMORY_WRITE, byteAddress,
-                    (_, address) => OnBreakPointReached((uint)address, instruction), false) { TracksCode = true };
+                    (_, _) => OnBreakPointReached(instructionByte, instruction), false) { TracksCode = true };
                 breakpoints.Add(breakPoint);
                 _emulatorBreakpointsManager.ToggleBreakPoint(breakPoint, true);
             }
         }
     }
 
-    private void OnBreakPointReached(uint address, CfgInstruction instruction) {
-        // Check that value is effectively being modified
-        byte current = _memory.SneakilyRead(address);
-        byte newValue = _memory.CurrentlyWritingByte;
-        if (current == newValue) {
+    private void OnBreakPointReached(byte instructionByte, CfgInstruction instruction) {
+        // Check that value is effectively being modified. Do not read it from memory: a read of a device can
+        // change the device, like a read of VGA memory, which loads the latches.
+        if (instructionByte == _memory.CurrentlyWritingByte) {
             return;
         }
         ClearCurrentInstruction(instruction);

@@ -61,6 +61,7 @@ public class StructureViewModelFactory : IStructureViewModelFactory {
         var viewModel = new StructureViewModel(_structureInformation, _state, _hydrator, data, _pauseHandler,
             _uiDispatcher);
         StructureInformationChanged += viewModel.OnStructureInformationChanged;
+        viewModel.Disposed += (_, _) => StructureInformationChanged -= viewModel.OnStructureInformationChanged;
 
         return viewModel;
     }

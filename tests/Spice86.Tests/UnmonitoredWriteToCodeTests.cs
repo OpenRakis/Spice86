@@ -17,6 +17,7 @@ using Xunit;
 public sealed class UnmonitoredWriteToCodeTests : IDisposable {
     private const uint LoopStart = 0xF0003;
     private const uint LoopEnd = 0xF0005;
+    private const byte IncAx = 0x40;
     private const byte IncBx = 0x43;
     private const byte IncDx = 0x42;
     private const int PatchedIteration = 5;
@@ -123,6 +124,39 @@ public sealed class UnmonitoredWriteToCodeTests : IDisposable {
 
         triggered.Should().Be(1);
         (state.AX, state.BX, state.DX).Should().Be((5, 5, 0), "the monitored write ends last");
+    }
+
+    [Fact]
+    public void WriteRamToCodeDoesNotReadTheDeviceThatHoldsIt() {
+        // A read of a device can change it: a read of VGA memory loads the latches that a write can store.
+        int reads = 0;
+
+        State state = RunLoop(LoopEnd, memory => {
+            CountingDevice device = new(IncAx);
+            memory.RegisterMapping(LoopStart, 1, device);
+            memory.WriteRam([IncBx], LoopStart);
+            reads = device.Reads;
+        });
+
+        reads.Should().Be(0);
+        state.BX.Should().Be(5);
+    }
+
+    private sealed class CountingDevice(byte value) : IMemoryDevice {
+        private byte _value = value;
+
+        public int Reads { get; private set; }
+
+        public uint Size => 1;
+
+        public byte Read(uint address) {
+            Reads++;
+            return _value;
+        }
+
+        public void Write(uint address, byte value) => _value = value;
+
+        public IList<byte> GetSlice(int address, int length) => [_value];
     }
 
     private State RunLoop(uint patchAddress, Action<IMemory> patch, Action<Machine>? arrange = null,

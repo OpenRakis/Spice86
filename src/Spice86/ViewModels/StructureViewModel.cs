@@ -79,9 +79,10 @@ public partial class StructureViewModel : ViewModelBase, IDisposable {
         _isAddressableMemory = data is DataMemoryDocument;
         _pauseHandler = pauseHandler;
         _uiDispatcher = uiDispatcher;
-        _isPaused = pauseHandler.IsPaused;
         _pauseHandler.Paused += OnPaused;
         _pauseHandler.Resumed += PostIsPaused;
+        // After the subscriptions, so that no change is missed.
+        _isPaused = pauseHandler.IsPaused;
     }
 
     /// <summary>
@@ -105,6 +106,11 @@ public partial class StructureViewModel : ViewModelBase, IDisposable {
     /// allowing the subscriber to react and adjust the view accordingly.
     /// </summary>
     public event EventHandler<AddressChangedMessage>? RequestScrollToAddress;
+
+    /// <summary>
+    /// Event that is raised when the view model is disposed, so that its creator can release it.
+    /// </summary>
+    public event EventHandler? Disposed;
 
     /// <summary>
     /// Handles changes to the structure information, updating the available structures and re-selecting the previously
@@ -196,6 +202,7 @@ public partial class StructureViewModel : ViewModelBase, IDisposable {
     public void Dispose() {
         _pauseHandler.Paused -= OnPaused;
         _pauseHandler.Resumed -= PostIsPaused;
+        Disposed?.Invoke(this, EventArgs.Empty);
         GC.SuppressFinalize(this);
     }
 }

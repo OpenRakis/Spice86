@@ -178,6 +178,38 @@ typedef struct PlayerState {
         CloseWindowAndWait(view);
     }
 
+    [AvaloniaFact]
+    public void MemoryDocument_IgnoresEdits_WhenNotPaused() {
+        // Arrange
+        using StructureViewModel viewModel = CreateAddressableViewModel(CreateProgramImage(), out _, out Memory memory, out PauseHandler pauseHandler);
+        memory.UInt8[0x10] = 1;
+
+        // Act
+        viewModel.StructureMemory.WriteBytes(0x10, [2]);
+        byte afterEditWhileRunning = memory.UInt8[0x10];
+        pauseHandler.RequestPause("structure-view-ui-test-write");
+        viewModel.StructureMemory.WriteBytes(0x10, [3]);
+
+        // Assert
+        (afterEditWhileRunning, memory.UInt8[0x10]).Should().Be(((byte)1, (byte)3));
+    }
+
+    [AvaloniaFact]
+    public void StructureView_DisposesItsViewModel_WhenClosed() {
+        // Arrange
+        using StructureViewModel viewModel = CreateAddressableViewModel(CreateProgramImage(), out _);
+        int disposed = 0;
+        viewModel.Disposed += (_, _) => disposed++;
+        StructureView view = new() { DataContext = viewModel };
+        ShowWindowAndWait(view);
+
+        // Act
+        CloseWindowAndWait(view);
+
+        // Assert
+        disposed.Should().Be(1);
+    }
+
     private static StructType RequireStructure(StructureViewModel viewModel, string name) {
         StructType? structure = viewModel.AvailableStructures.FirstOrDefault(s => s.Name == name);
         structure.Should().NotBeNull();
@@ -219,7 +251,7 @@ typedef struct PlayerState {
 
         ILogger logger = Substitute.For<ILogger>();
         pauseHandler = CreatePauseHandler(logger);
-        DataMemoryDocument document = new(memory, 0, (uint)programImage.Length);
+        DataMemoryDocument document = new(memory, pauseHandler, 0, (uint)programImage.Length);
 
         StructureInformation info = ParseHeader();
         Hydrator hydrator = CreateHydrator();
