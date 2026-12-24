@@ -314,7 +314,7 @@ internal sealed partial class DosBatchExecutionEngine {
 
         string working = arguments.TrimStart();
         if (!TryExtractFirstToken(working, out string variableToken, out string restAfterVariable)
-            || variableToken[0] != '%') {
+            || variableToken[0] != '%' || variableToken.TrimStart('%').Length == 0) {
             return SkipInvalidLine(commandLine);
         }
 
