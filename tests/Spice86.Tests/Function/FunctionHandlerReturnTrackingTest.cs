@@ -6,6 +6,7 @@ using NSubstitute;
 
 using Spice86.Core.Emulator.CPU;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
+using Spice86.Core.Emulator.CPU.Exceptions;
 using Spice86.Core.Emulator.Function;
 using Spice86.Core.Emulator.Memory;
 using Spice86.Core.Emulator.Memory.Mmu;
@@ -185,6 +186,47 @@ public class FunctionHandlerReturnTrackingTest {
         retInstruction.CurrentCorrespondingCall.Should().BeNull();
         retInstruction.ReturnJumpTargets.Should().Equal(ReturnAddress(0x1003));
         context.FunctionHandler.DumpCallStack().Should().Contain("outer").And.Contain("inner");
+    }
+
+    [Theory]
+    [InlineData(CallType.NEAR16, false)]
+    [InlineData(CallType.NEAR32, false)]
+    [InlineData(CallType.FAR16, false)]
+    [InlineData(CallType.FAR32, false)]
+    [InlineData(CallType.FAR32, true)]
+    [InlineData(CallType.INTERRUPT, false)]
+    [InlineData(CallType.INTERRUPT, true)]
+    [InlineData(CallType.INTERRUPT32, false)]
+    public void RetPastStackSegmentEndFaultsAndKeepsTrackedCall(CallType callType, bool withTrackedCall) {
+        // Arrange: the frame does not fit below the end of the segment, nor of the memory.
+        TestContext context = CreateContext();
+        if (withTrackedCall) {
+            context.FunctionHandler.Call(CallType.FAR16, EntryAddress(0x2000), ReturnAddress(0x1003), null, "callee");
+        }
+        context.State.SS = 0xFFFF;
+        context.State.SP = 0xFFFF;
+
+        // Act
+        Action act = () => context.FunctionHandler.Ret(callType, null);
+
+        // Assert
+        act.Should().Throw<CpuStackSegmentFaultException>();
+        context.FunctionHandler.DumpCallStack().Contains("callee").Should().Be(withTrackedCall);
+    }
+
+    [Fact]
+    public void PeekWrapsAtEndOfStackSegment() {
+        // Arrange: iret pops IP at 3000:FFFE and CS at 3000:0000.
+        TestContext context = CreateContext();
+        context.State.SP = 0xFFFE;
+        context.Memory.UInt16[0x3000, 0xFFFE] = 0x1234;
+        context.Memory.UInt16[0x3000, 0x0000] = 0x5678;
+
+        // Act
+        SegmentedAddress? returnAddress = context.FunctionHandler.PeekReturnAddressOnMachineStack(CallType.INTERRUPT);
+
+        // Assert
+        returnAddress.Should().Be(new SegmentedAddress(0x5678, 0x1234));
     }
 
     [Fact]

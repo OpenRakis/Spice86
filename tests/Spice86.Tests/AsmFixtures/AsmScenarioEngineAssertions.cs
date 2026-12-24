@@ -635,15 +635,12 @@ internal static class AsmScenarioEngineAssertions {
     }
 
     /// <summary>
-    /// ownerlesscallcycle: a CFG function-partitioning failure on an ownership-preserving call/loop cycle that
-    /// no partition root can reach. The fixture bootstraps a loop by pushing the loop continuation and
-    /// executing RET into it. That continuation is also the aligned call-continuation target of the
-    /// loop body's CALL, so the partitioner suppresses promoting the return target to a root. The loop
-    /// head is reached only by the loop-back jump, so it is not a call target either. The whole cycle
-    /// therefore had no root and every block in it was ownerless, which made partitioning throw and the
-    /// snapshot degrade to a blocks-only graph (no partitions). The ownerless-region rescue fixes this
-    /// by promoting a root for the unreachable cycle, so partitioning now attributes every block. The
-    /// golden CfgBlocks/CfgPartitions fixtures lock in the recovered partitioning.
+    /// ownerlesscallcycle: an ownership-preserving call/loop cycle that is entered only by a return used as
+    /// a jump. The fixture bootstraps a loop by pushing the loop continuation and executing RET into it.
+    /// That continuation is also the aligned call-continuation target of the loop body's CALL. The loop
+    /// head is reached only by the loop-back jump, so it is not a call target. The recorded jump is the
+    /// only evidence that gives the cycle a root, and partitioning must attribute every block. The rescue
+    /// of cycles without any root has its own test in CfgFunctionPartitionerTest.
     /// </summary>
     /// <param name="scope">Prepared run, holding the entry point observed before the program ran.</param>
     /// <param name="machine">Machine of the finished run.</param>
@@ -656,7 +653,7 @@ internal static class AsmScenarioEngineAssertions {
         CfgPartitionInfo[] partitions = graph.Partitions ?? [];
         int[] partitionedBlocks = partitions.SelectMany(partition => partition.Blocks).Distinct().ToArray();
         partitionedBlocks.Should().BeEquivalentTo(graph.Blocks.Select(block => block.Id),
-            "every exported block, including the rescued ownership-preserving cycle, must belong to exactly one partition");
+            "every exported block, including the ownership-preserving cycle, must belong to exactly one partition");
     }
 
     /// <summary>

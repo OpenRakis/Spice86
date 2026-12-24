@@ -1978,7 +1978,7 @@ internal static class AsmFixtureCatalog {
             result.Memory.UInt32[0x046C].Should().Be(1u, "intchain: the INT 8 handler increments the BIOS tick counter once"));
     }
 
-    /// <summary>Runs ownerlesscallcycle: the rescued cycle turned the counter byte and AL to 3.</summary>
+    /// <summary>Runs ownerlesscallcycle: the call cycle turned the counter byte and AL to 3.</summary>
     public static AsmFixture OwnerlessCallCycle() {
         return ResultFixture(new AsmRunSettings { BinName = "ownerlesscallcycle", MaxCycles = 1000 }, result => {
             result.Memory.UInt8[0xF000, result.Memory.UInt16[0, 0x612]].Should().Be(3,
