@@ -72,7 +72,7 @@ internal sealed class IrExitReliability {
         CpuValues mayDiffer = state.Successors.Any(next => next.Activation.Contains(state))
             ? AnywhereIn(state.Activation)
             : state.MayDiffer;
-        SortedDictionary<SegmentedAddress, CpuValues> exits = [];
+        Dictionary<SegmentedAddress, CpuValues> exits = [];
         foreach ((SegmentedAddress address, CpuValues reads) in state.Returns) {
             exits[address] = exits.GetValueOrDefault(address) | (mayDiffer & ~reads);
         }
@@ -83,9 +83,13 @@ internal sealed class IrExitReliability {
         foreach (SegmentedAddress address in state.AbandoningCalls) {
             exits[address] = exits.GetValueOrDefault(address) | mayDiffer;
         }
-        return [.. exits.Select(exit => new MethodExitManifest(exit.Key.Segment, exit.Key.Offset,
-            [.. CpuValueParameters.Decompose(exit.Value & IrCallingConventions.Reportable)
-                .Select(parameter => parameter.Register)]))];
+        // Not by SegmentedAddress, which does not order two addresses of the same byte.
+        return [.. exits
+            .OrderBy(exit => exit.Key.Segment)
+            .ThenBy(exit => exit.Key.Offset)
+            .Select(exit => new MethodExitManifest(exit.Key.Segment, exit.Key.Offset,
+                [.. CpuValueParameters.Decompose(exit.Value & IrCallingConventions.Reportable)
+                    .Select(parameter => parameter.Register)]))];
     }
 
     /// <summary>The values the statements of <paramref name="method"/> can write.

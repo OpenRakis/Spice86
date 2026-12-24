@@ -236,6 +236,7 @@ internal sealed class CfgCSharpGenerator {
         IrExitReliability reliability = new(context, transfers, analysis.TypedSignatures);
         List<(MethodPlan Method, TypedSignature? Signature)> manifestMethods = new(plan.Methods.Count);
         List<(SegmentedAddress Address, int Bytes)> droppedStackSlots = [];
+        List<IReadOnlyList<SkippedStackWriteManifest>> skippedStackWrites = new(plan.Methods.Count);
         for (int i = 0; i < prepared.Length; i++) {
             PreparedMethod preparedMethod = prepared[i];
             progress.Step(i + 1, prepared.Length, preparedMethod.Method.MethodName);
@@ -243,8 +244,11 @@ internal sealed class CfgCSharpGenerator {
             CSharpSourceWriter methodWriter = new();
             methodWriter.Indent();
             AnalyzedMethod analyzed = methodEmitter.Analyze(preparedMethod, analysis, timer);
-            droppedStackSlots.AddRange(analyzed.RemovedSaves
-                .Select(save => (save.Site, save.Bytes)));
+            List<(SegmentedAddress Address, int Bytes)> droppedByMethod =
+                [.. analyzed.RemovedSaves.Select(save => (save.Site, save.Bytes))];
+            droppedStackSlots.AddRange(droppedByMethod);
+            skippedStackWrites.Add(SkippedStackWrites(preparedMethod, analysis.StackArguments.SpaceCallSites,
+                droppedByMethod));
             List<MethodInstructionLine> instructionLines =
                 methodEmitter.Print(methodWriter, analyzed, analysis, timer);
             manifestMethods.Add((preparedMethod.Method, analyzed.Signature));
@@ -306,19 +310,13 @@ internal sealed class CfgCSharpGenerator {
         progress.EndPhase();
 
         IReadOnlyList<SegmentedAddress> framelessServiceCallSites = FramelessServiceCallSites(prepared);
-        ILookup<SegmentedAddress, SkippedStackWriteManifest> skippedStackWrites = SkippedStackWrites(
-            framelessServiceCallSites, analysis.StackArguments.SpaceCallSites, droppedStackSlots);
         List<GeneratedMethodManifest> methodManifests = BuildMethodManifests(manifestMethods, branchProbes,
             methodTexts.Select(method => method.Text));
         for (int i = 0; i < methodManifests.Count; i++) {
             methodManifests[i] = methodManifests[i] with {
                 Transfers = transfers[i].Transfers,
                 Exits = reliability.Of(methodManifests[i].Name),
-                SkippedStackWrites = [.. prepared[i].Method.Nodes
-                    .Select(node => node.Address)
-                    .Distinct()
-                    .Order()
-                    .SelectMany(address => skippedStackWrites[address])]
+                SkippedStackWrites = skippedStackWrites[i]
             };
         }
 
@@ -370,21 +368,30 @@ internal sealed class CfgCSharpGenerator {
                         Contract.Transfer: ServiceTransferKind.Terminates } } })
                 .Select(block => block.Terminator.Origin.Address))];
 
-    /// <summary>The stack bytes the generated code does not write as the original does, by instruction: the
-    /// frame of a typed service call, reserved stack arguments and dropped saves.</summary>
-    private static ILookup<SegmentedAddress, SkippedStackWriteManifest> SkippedStackWrites(
-        IEnumerable<SegmentedAddress> framelessServiceCallSites,
+    /// <summary>The stack bytes the generated code of <paramref name="method"/> does not write as the original
+    /// does, by address: the frame of a typed service call, reserved stack arguments and the saves it dropped.
+    /// Other code can run at the same addresses, as when two programs are loaded at one address, so nothing of
+    /// another method is listed.</summary>
+    private static IReadOnlyList<SkippedStackWriteManifest> SkippedStackWrites(PreparedMethod method,
         IEnumerable<(SegmentedAddress Address, int ArgumentBytes)> stackSpaceCallSites,
-        IEnumerable<(SegmentedAddress Address, int Bytes)> droppedStackSlots) =>
-        framelessServiceCallSites
+        IEnumerable<(SegmentedAddress Address, int Bytes)> droppedStackSlots) {
+        HashSet<SegmentedAddress> calls = [.. method.Method.Nodes
+            .OfType<CfgInstruction>()
+            .Where(instruction => instruction.IsCall)
+            .Select(call => call.Address)];
+        return [.. FramelessServiceCallSites([method])
             .Select(address => (Address: address, SpOffset: -InterruptFrameBytes, Bytes: InterruptFrameBytes))
             .Concat(stackSpaceCallSites
+                .Where(site => calls.Contains(site.Address))
                 .Select(site => (site.Address, SpOffset: 0, Bytes: site.ArgumentBytes)))
             .Concat(droppedStackSlots
                 .Select(slot => (slot.Address, SpOffset: -slot.Bytes, slot.Bytes)))
             .Distinct()
-            .ToLookup(write => write.Address, write => new SkippedStackWriteManifest(write.Address.Segment,
-                write.Address.Offset, write.SpOffset, write.Bytes));
+            .OrderBy(write => write.Address.Segment)
+            .ThenBy(write => write.Address.Offset)
+            .Select(write => new SkippedStackWriteManifest(write.Address.Segment, write.Address.Offset,
+                write.SpOffset, write.Bytes))];
+    }
 
     private static List<MethodValueManifest> ManifestValues(IReadOnlyList<TypedParameter>? values) =>
         (values ?? []).Select(value => new MethodValueManifest(value.Name, value.Type, value.Register)).ToList();

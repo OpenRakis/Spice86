@@ -122,6 +122,23 @@ public class UnreliableRegistersTest {
     }
 
     [Fact]
+    public void AMethodDoesNotListTheSkippedStackWritesOfOtherCodeAtItsAddresses() {
+        // Act: a DOS program is loaded over an earlier one, and each has a method at 016E:0100. The first resizes
+        // its memory at 0108, the second ends at 0110, and both have an instruction at the address of the other.
+        GeneratedCodeManifest manifest =
+            Generate("shell_child_return_preserves_heap.ivt.spec", AsmFidelity.Optimized);
+
+        // Assert
+        manifest.Methods
+            .Where(method => method.Entries.Contains(new MethodEntryManifest(0x016E, 0x0100)))
+            .Select(method => method.SkippedStackWrites.Should().ContainSingle().Subject)
+            .Should().BeEquivalentTo([
+                new SkippedStackWriteManifest(0x016E, 0x0108, -6, 6),
+                new SkippedStackWriteManifest(0x016E, 0x0110, -6, 6)
+            ]);
+    }
+
+    [Fact]
     public void ExitsSurviveAJsonRoundTrip() {
         // Arrange
         GeneratedMethodManifest method = new("Sample", [new MethodEntryManifest(0x1000, 0x0010)], [], [], []) {
@@ -201,17 +218,14 @@ public class UnreliableRegistersTest {
         }
     }
 
-    /// <summary>The exits of the method that starts at <paramref name="entry"/>, by address. Variants of
-    /// self-modified code can be several methods with one address: their lists are joined.</summary>
+    /// <summary>The exits of the method that starts at <paramref name="entry"/>, by address.</summary>
+    /// <exception cref="InvalidOperationException">Several methods start there, such as variants of self-modified
+    /// code, so the replay does not know which one ran.</exception>
     private static Dictionary<SegmentedAddress, MethodExitManifest> ExitsOf(SegmentedAddress entry,
         GeneratedCodeManifest manifest) =>
         manifest.Methods
-            .Where(method => method.Entries.Any(start => new SegmentedAddress(start.Segment, start.Offset) == entry))
-            .SelectMany(method => method.Exits)
-            .GroupBy(exit => new SegmentedAddress(exit.Segment, exit.Offset))
-            .ToDictionary(exits => exits.Key, exits => exits.First() with {
-                UnreliableRegisters = [.. exits.SelectMany(exit => exit.UnreliableRegisters).Distinct()]
-            });
+            .Single(method => method.Entries.Any(start => new SegmentedAddress(start.Segment, start.Offset) == entry))
+            .Exits.ToDictionary(exit => new SegmentedAddress(exit.Segment, exit.Offset));
 
     /// <param name="Entry">The entry of the called method.</param>
     /// <param name="Exit">The exit of that method the call took, or <see langword="null"/> when the manifest

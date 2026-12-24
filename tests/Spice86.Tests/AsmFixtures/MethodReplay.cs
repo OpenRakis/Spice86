@@ -100,6 +100,8 @@ internal sealed class MethodReplay(IEnumerable<SegmentedAddress> entries) {
     /// returns to another method instead of its caller, as a <c>push</c> and <c>ret</c> does, runs that one
     /// too, until the call has returned to <paramref name="returnAddress"/>.</summary>
     /// <returns>The registers after the return.</returns>
+    /// <exception cref="InvalidOperationException">The call does not return within <see cref="MaxMethods"/>
+    /// methods.</exception>
     public static InstructionSnapshot Run(RecordedCall call, SegmentedAddress returnAddress, Machine machine,
         IDictionary<SegmentedAddress, FunctionInformation> functions) {
         using InterruptDeliveryHold hold = machine.CfgCpu.InterruptGate.HoldDelivery();
@@ -117,6 +119,9 @@ internal sealed class MethodReplay(IEnumerable<SegmentedAddress> entries) {
                 // A callee returned past this method, to the call that is not on the C# stack here.
             }
         } while (state.IpSegmentedAddress != returnAddress && methods < MaxMethods);
+        if (state.IpSegmentedAddress != returnAddress) {
+            throw new InvalidOperationException($"The generated call of {call.Entry.Address} did not return.");
+        }
         return InstructionSnapshot.Capture(state, state.IpSegmentedAddress);
     }
 
