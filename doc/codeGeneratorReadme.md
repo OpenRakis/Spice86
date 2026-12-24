@@ -53,8 +53,8 @@ hardware interrupts and scheduled events still matter.
 
 The result is a `GeneratedCSharpProgram`: the files of one compilable override plus its manifest
 (`manifest.json` written next to the sources at every dump: per method its entries, typed
-parameters and outputs and control transfers, the instruction address map, and the probe sites of a
-probes build).
+parameters and outputs, control transfers and unreliable registers, the instruction address map, and
+the probe sites of a probes build).
 
 ### Control transfers in the manifest
 
@@ -87,6 +87,37 @@ tell it from the real return.
 The list comes from the exits of the final IR, so it describes the printed code: a branch proved never
 taken is not in it. Not listed either: jumps inside the method, exits that end the program (a final
 `hlt`, a DOS terminate call), hardware interrupts at event checks, and paths that fail as untested.
+
+### Unreliable registers in the manifest
+
+At the default level the passes drop a register write that nothing reads later, so a register can hold
+another value than in the original program when a method returns. `exits` of a method lists every
+instruction that can end a run of it with the registers and flags that can differ once the call has
+returned: `unreliableRegisters`. These are its returns, the transfers above, and its calls of a method
+that can return past it to its caller. For a transfer the list holds after the methods it transfers to have
+run, and for a return that is also a `ReturnElsewhere`, after the methods it goes to.
+
+A tool that checks one method against the original program starts both with equal registers, flags and
+memory at an entry of the method, runs them until the call returns, and compares everything except the
+list of the exit taken: the last one of the method that the original run executes, not counting recursive
+calls. The two runs must also get the same device input and take hardware interrupts at the same
+instruction. In a whole generated run a register the method neither reads nor writes can
+already differ when the method starts.
+
+The list has what the original instructions of the method and of everything it runs can write, minus what
+is read after that return according to the same analysis the passes use to drop a write. A value
+that a typed method or service returns counts as written, because the generated caller can keep it in a
+local without storing the register. A register is in
+the list as soon as equality is not proved, so most listed registers are equal in most runs. A name covers
+the whole register: `EAX` can stand for a difference in part of EAX. Calls whose effects are unknown count
+as writing everything. SP, SS, CS, the interrupt flag and the trap flag are never dropped and never listed.
+With `--GeneratedCode AsmExact` every list is empty.
+
+`skippedStackWrites` lists the stack bytes the generator knows it does not write like the original: the
+interrupt frame of a typed service call and, with the `AbandonedStackSlotsUnobserved` relaxation, reserved
+argument bytes and dropped saves. An entry has the address of the instruction, the first byte relative to
+SP before it (`spOffset`) and the number of bytes. The list is not a proof that all other bytes below SP
+are equal.
 
 ## Key concepts
 

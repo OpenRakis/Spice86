@@ -709,6 +709,9 @@ public sealed class GeneratedCodeMachineTest {
         generated.SourceText.Should().Contain("ServiceCall(");
         generated.FramelessServiceCallSites.Should().NotBeEmpty(
             "the int 11h in a program without DOS 50h/55h is a frameless typed call");
+        generated.Manifest.Methods.SelectMany(method => method.SkippedStackWrites)
+            .Should().BeEquivalentTo(generated.FramelessServiceCallSites.Select(address =>
+                new SkippedStackWriteManifest(address.Segment, address.Offset, -6, 6)));
         AsmFinalState generatedState;
         using (CompiledGeneratedOverride compiled =
             new GeneratedOverrideCompiler().CompileSupplier(generated))

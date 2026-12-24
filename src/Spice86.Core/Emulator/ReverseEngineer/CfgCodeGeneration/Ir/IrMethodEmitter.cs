@@ -81,6 +81,7 @@ internal sealed class IrMethodEmitter(
         TypedSignatures? typedSignatures) {
         IrMethod irMethod = timer.Measure("lift",
             () => _lifter.Lift(method, exitEffects, callEffects, faultReads, typedSignatures));
+        CpuValues liftedWrites = IrExitReliability.WritesOf(irMethod);
         int liftedBlocks = irMethod.Blocks.Count;
         int liftedStatements = irMethod.Blocks.Sum(block => block.Statements.Count);
         if (branchProbes is not null) {
@@ -137,7 +138,8 @@ internal sealed class IrMethodEmitter(
             IrStackSlots.ComputeNeutral(irMethod, pipeline.Ssa, entryFactSet, context.Policy);
         return new PreparedMethod(method, irMethod, pipeline.Ssa, pipeline.DosCalls,
             structured.EntryDispatch, body,
-            structured.Targets, emission, framePlan, savedPairs, entryFactSet, stackSlots);
+            structured.Targets, emission, framePlan, savedPairs, entryFactSet, stackSlots,
+            liftedWrites);
     }
 
     /// <summary>The entry facts of <paramref name="irMethod"/>'s own blocks: only entries the
@@ -188,7 +190,8 @@ internal sealed class IrMethodEmitter(
         MethodPlan method = prepared.Method;
         return timer.Measure("register locals", () => {
             TypedSignature? signature = analysis.TypedSignatures.Of(method.MethodName);
-            BlockNode body = analysis.StackArguments.Apply(prepared.Body);
+            (BlockNode body, IReadOnlyList<(SegmentedAddress Address, int ArgumentBytes)> stackSpaceCallSites) =
+                analysis.StackArguments.Apply(prepared.Body);
             IrSsa ssa = prepared.Ssa;
             IReadOnlyList<SaveRestorePairs.RemovedSave> removedSaves = [];
             if (signature is not null && prepared.SavedPairs.RemovedSaves.Count > 0) {
@@ -230,7 +233,7 @@ internal sealed class IrMethodEmitter(
                 body = StackRuns.Apply(body);
             }
             return new AnalyzedMethod(prepared, signature, parameterReads, registerLocals, body,
-                removedSaves, ssa);
+                removedSaves, stackSpaceCallSites, ssa);
         });
     }
 

@@ -51,7 +51,6 @@ internal sealed class StackArguments {
     private readonly Dictionary<string, IrFrames> _frames = new(StringComparer.Ordinal);
     private readonly Dictionary<string, bool> _aboveFrame = new(StringComparer.Ordinal);
     private readonly HashSet<string> _deciding = new(StringComparer.Ordinal);
-    private readonly List<(SegmentedAddress Address, int ArgumentBytes)> _spaceCallSites = [];
     private List<CfgCodePartitionEntry>? _handlerRoots;
 
     private StackArguments(CfgGeneratorContext context, HardwareInterruptEffectBuilder effectBuilder,
@@ -102,12 +101,6 @@ internal sealed class StackArguments {
 
     /// <summary>The generation policy this analysis planned under, shared by every consumer.</summary>
     internal GenerationPolicy Policy => _context.Policy;
-
-    /// <summary>The call instruction address and reserved argument bytes of every merge that
-    /// folded while the abandoned-stack-slots relaxation was enabled: the sites whose printed
-    /// <c>CallWithStackSpace</c> skips the argument-byte writes. Empty under strict mode.</summary>
-    internal IReadOnlyList<(SegmentedAddress Address, int ArgumentBytes)> SpaceCallSites =>
-        _spaceCallSites;
 
     /// <summary>Computes the plan of every method of the program, after the typed signatures.</summary>
     public static StackArguments Compute(IReadOnlyList<PreparedMethod> methods,
@@ -584,9 +577,13 @@ internal sealed class StackArguments {
     /// body more than once, or whose folded boundaries did not structure together, keeps the push /
     /// call form - its pushes stay printed and it still passes the argument expressions, so both
     /// forms compute the same machine state.</summary>
-    public BlockNode Apply(BlockNode body) {
+    /// <returns>The body, and the call instruction address and reserved argument bytes of every merge
+    /// folded in it while the abandoned-stack-slots relaxation is enabled: the sites whose printed
+    /// <c>CallWithStackSpace</c> skips the argument-byte writes. None under strict mode.</returns>
+    public (BlockNode Body, IReadOnlyList<(SegmentedAddress Address, int ArgumentBytes)> SpaceCallSites) Apply(
+        BlockNode body) {
         if (_merges.Count == 0) {
-            return body;
+            return (body, []);
         }
         Dictionary<ProcedureCallHelperNode, int> occurrences =
             new(ReferenceEqualityComparer.Instance);
@@ -599,7 +596,9 @@ internal sealed class StackArguments {
             new(ReferenceEqualityComparer.Instance);
         ScanBlock(body, occurrences, folded, removed);
         BlockNode rewritten = (BlockNode)Rewrite(body);
-        return rewritten;
+        return (rewritten, _context.Policy.AssumeAbandonedStackSlotsUnobserved
+            ? [.. folded.Values.Select(merge => (merge.CallAddress, merge.Arguments.Count * 2))]
+            : []);
 
         IVisitableAstNode Rewrite(IVisitableAstNode node) {
             if (node is BlockNode block) {
@@ -666,10 +665,6 @@ internal sealed class StackArguments {
                                 && ReferenceEquals(owner, candidate)));
                     if (allFolded) {
                         folded[call] = candidate;
-                        if (_context.Policy.AssumeAbandonedStackSlotsUnobserved) {
-                            _spaceCallSites.Add((candidate.CallAddress,
-                                candidate.Arguments.Count * 2));
-                        }
                         foreach (InstructionBoundaryNode foldedBoundary in boundaries.Where(
                                 boundary => byOrigin.TryGetValue(boundary.Node,
                                         out StackCallMerge? owner)

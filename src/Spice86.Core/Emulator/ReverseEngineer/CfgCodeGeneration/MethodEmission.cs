@@ -2,6 +2,7 @@ namespace Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration;
 
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Instruction;
 using Spice86.Core.Emulator.CPU.CfgCpu.ControlFlowGraph;
+using Spice86.Core.Emulator.InterruptHandlers.Common.Contracts;
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Ast;
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Data;
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Ir;
@@ -15,6 +16,8 @@ internal sealed record MethodEmission(MethodCensus Census, ConstantMemoryAccessT
 
 /// <summary>A method whose IR was lifted, passed and structured, ready to print once the global
 /// property names of the whole program are resolved.</summary>
+/// <param name="LiftedWrites">The values the method itself could write before the passes ran, as
+/// <see cref="IrExitReliability.WritesOf"/> gives them.</param>
 internal sealed record PreparedMethod(
     MethodPlan Method,
     IrMethod IrMethod,
@@ -27,4 +30,5 @@ internal sealed record PreparedMethod(
     Ir.Memory.FrameSlotPlan? FramePlan,
     SaveRestorePairs.SavedPairPlan SavedPairs,
     Ir.Memory.IrSegmentFacts EntryFacts,
-    IrStackSlots StackSlots);
+    IrStackSlots StackSlots,
+    CpuValues LiftedWrites);

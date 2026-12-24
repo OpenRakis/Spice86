@@ -378,7 +378,7 @@ internal sealed class GeneratedCodeMachineTestRunner {
 
     /// <summary><paramref name="scenario"/> with <paramref name="setup"/> run on the machine after the
     /// scenario's own machine configuration, before the program starts.</summary>
-    private static AsmScenario WithMachineSetup(AsmScenario scenario, Action<Machine> setup) =>
+    internal static AsmScenario WithMachineSetup(AsmScenario scenario, Action<Machine> setup) =>
         scenario.WithOracle(fixture => fixture.WithSettings(settings => settings with {
             ConfigureMachine = machine => {
                 settings.ConfigureMachine(machine);

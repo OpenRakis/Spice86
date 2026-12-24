@@ -848,6 +848,8 @@ internal static class AsmScenarioCatalog {
             // Two entries of one method at the same offset in two segments: the load offset of the second entry
             // equals the offset of the primary one, which is entered with load offset 0.
             AsmScenario.FromFixture("partition_multi_entry_same_offset", AsmFixtureCatalog.PartitionMultiEntrySameOffset),
+            // Registers the manifest must list as unreliable although the method that ends does not write them.
+            AsmScenario.FromFixture("unreliable_register_paths", AsmFixtureCatalog.UnreliableRegisterPaths),
             // The shared region's two exits are each reached from both entries and do not reach each other, so
             // the blocks no single entry dominates form two unconnected regions. Partitioning must keep both.
             PartitionScenario("partition_multi_entry_disconnected_shared", AsmScenarioEngineAssertions.PartitionMultiEntryDisconnectedShared),

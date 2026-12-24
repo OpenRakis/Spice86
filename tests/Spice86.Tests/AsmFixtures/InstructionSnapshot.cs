@@ -33,6 +33,64 @@ internal sealed record InstructionSnapshot(SegmentedAddress Address, uint[] Regi
         return new InstructionSnapshot(address, registers);
     }
 
+    /// <summary>The value of one of <see cref="RegisterNames"/>.</summary>
+    public uint this[string name] => Registers[Array.IndexOf(RegisterNames, name)];
+
+    /// <summary>Sets every register, every flag and CS:IP of <paramref name="state"/> to this snapshot.</summary>
+    public void Restore(State state) {
+        state.EAX = this["EAX"];
+        state.EBX = this["EBX"];
+        state.ECX = this["ECX"];
+        state.EDX = this["EDX"];
+        state.ESI = this["ESI"];
+        state.EDI = this["EDI"];
+        state.EBP = this["EBP"];
+        state.ESP = this["ESP"];
+        state.CS = (ushort)this["CS"];
+        state.DS = (ushort)this["DS"];
+        state.ES = (ushort)this["ES"];
+        state.SS = (ushort)this["SS"];
+        state.FS = (ushort)this["FS"];
+        state.GS = (ushort)this["GS"];
+        state.IP = Address.Offset;
+        state.Flags.FlagRegister = Flags.Named.Aggregate(this["FLAGS"],
+            (flags, flag) => this[flag.Name] != 0 ? flags | flag.Mask : flags);
+    }
+
+    /// <summary>The names of the registers and flags that differ in <paramref name="other"/>. A general
+    /// register is named by its differing parts: <c>AL</c>, <c>AH</c> (<c>SI</c> for a register without byte
+    /// parts) and <c>EAXHigh</c> for the upper word.</summary>
+    public IReadOnlyList<string> DifferentRegisters(InstructionSnapshot other) {
+        List<string> names = [];
+        foreach (string name in RegisterNames) {
+            uint difference = this[name] ^ other[name];
+            if (difference == 0) {
+                continue;
+            }
+            if (name is not ['E', _, _]) {
+                names.Add(name);
+                continue;
+            }
+            string word = name[1..];
+            if (difference > ushort.MaxValue) {
+                names.Add(name + "High");
+            }
+            if (word is not [char letter, 'X']) {
+                if ((ushort)difference != 0) {
+                    names.Add(word);
+                }
+                continue;
+            }
+            if ((byte)difference != 0) {
+                names.Add(letter + "L");
+            }
+            if ((byte)(difference >> 8) != 0) {
+                names.Add(letter + "H");
+            }
+        }
+        return names;
+    }
+
     /// <summary>The register and flag differences from <paramref name="generated"/>, one
     /// <c>NAME i=.. g=..</c> part each, or an empty list when they are equal. The address is not
     /// compared.</summary>

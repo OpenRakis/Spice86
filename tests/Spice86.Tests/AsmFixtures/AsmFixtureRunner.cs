@@ -145,10 +145,7 @@ internal static class AsmFixtureRunner {
         Action<AsmFixtureRun> beforeProgram) {
         try {
             scope.Register(AsmRunScope.EntryPointObservation, run.Machine.CpuState.IpSegmentedAddress);
-            settings.ConfigureMachine(run.Machine);
-            MountConfiguredDrives(settings, run.Machine);
-            MountConfiguredImages(settings, run.Machine);
-            PreloadKeys(settings, run.Machine);
+            PrepareDevices(settings, run.Machine);
             RegisterKeyInjections(settings, run);
             bool emulationSlept = false;
             if (settings.EmulationSleepCycle is { } sleepCycle) {
@@ -177,6 +174,15 @@ internal static class AsmFixtureRunner {
         }
     }
 
+    /// <summary>Gives <paramref name="machine"/> the port handlers, drives, disk images and queued keys the
+    /// fixture starts with.</summary>
+    internal static void PrepareDevices(AsmRunSettings settings, Machine machine) {
+        settings.ConfigureMachine(machine);
+        MountConfiguredDrives(settings, machine);
+        MountConfiguredImages(settings, machine);
+        PreloadKeys(settings, machine);
+    }
+
     private static void MountConfiguredDrives(AsmRunSettings settings, Machine machine) {
         foreach ((char driveLetter, string hostFolder) in settings.MountedFolderDrives) {
             machine.Dos.DosDriveManager.MountFolderDrive(driveLetter, hostFolder);
@@ -192,7 +198,7 @@ internal static class AsmFixtureRunner {
         }
     }
 
-    private static void UnmountConfiguredImages(AsmRunSettings settings, Machine machine) {
+    internal static void UnmountConfiguredImages(AsmRunSettings settings, Machine machine) {
         foreach (char driveLetter in settings.MountedCdRomImages.Keys.Concat(settings.MountedFloppyImages.Keys)
                      .Where(machine.Dos.DosDriveManager.ContainsKey)) {
             machine.Dos.DosDriveManager.Unmount(driveLetter);
