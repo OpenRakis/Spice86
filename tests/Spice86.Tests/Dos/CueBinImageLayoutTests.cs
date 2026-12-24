@@ -5,6 +5,7 @@ using System.Linq;
 
 using FluentAssertions;
 
+using Spice86.Core.Emulator.Devices.CdRom;
 using Spice86.Shared.Emulator.Storage.CdRom;
 using Spice86.Tests.Dos.FileSystem;
 using Spice86.Tests.Utility;
@@ -115,6 +116,61 @@ public class CueBinImageLayoutTests {
         // Assert
         image.Tracks.Select(track => (track.StartLba, track.LengthSectors)).Should().Equal((0, 150), (300, 150));
         ReadSectorMark(image, 300).Should().Be((1, 150));
+    }
+
+    [Fact]
+    public void CueWithPostgapDirective_MovesTheNextTrackAndTheLeadOut() {
+        // Arrange
+        using TempFile tempFile = new("cue_postgap");
+        tempFile.CreateFile("track1.bin", CreateNumberedSectors(100, 1));
+        tempFile.CreateFile("track2.bin", CreateNumberedSectors(50, 2));
+        string cuePath = tempFile.CreateTextFile("disc.cue",
+            "FILE \"track1.bin\" BINARY\r\n" +
+            "  TRACK 01 MODE1/2352\r\n" +
+            "    INDEX 01 00:00:00\r\n" +
+            "    POSTGAP 00:02:00\r\n" +
+            "FILE \"track2.bin\" BINARY\r\n" +
+            "  TRACK 02 AUDIO\r\n" +
+            "    INDEX 01 00:00:00\r\n" +
+            "    POSTGAP 00:01:00\r\n");
+
+        // Act
+        using CueBinImage image = new(cuePath);
+
+        // Assert
+        image.Tracks.Select(track => (track.StartLba, track.LengthSectors)).Should().Equal((0, 100), (250, 50));
+        image.TotalSectors.Should().Be(375);
+        ReadSectorMark(image, 250).Should().Be((2, 0));
+    }
+
+    [Fact]
+    public void PlayAudio_PlaysTheGapsBetweenTracks() {
+        // Arrange
+        using TempFile tempFile = new("cue_play_gaps");
+        tempFile.CreateFile("disc.bin", CreateNumberedSectors(300, 1));
+        string cuePath = tempFile.CreateTextFile("disc.cue",
+            "FILE \"disc.bin\" BINARY\r\n" +
+            "  TRACK 01 AUDIO\r\n" +
+            "    INDEX 01 00:00:00\r\n" +
+            "  TRACK 02 AUDIO\r\n" +
+            "    INDEX 00 00:01:00\r\n" +
+            "    INDEX 01 00:02:00\r\n" +
+            "  TRACK 03 AUDIO\r\n" +
+            "    PREGAP 00:02:00\r\n" +
+            "    INDEX 01 00:03:00\r\n");
+        using CueBinImage image = new(cuePath);
+        CdRomDrive drive = CdRomTestFixture.CreateDrive(image, out Action<int> audioCallback, out _);
+
+        // Act
+        drive.PlayAudio(0, 400);
+        audioCallback(588 * 390);
+
+        // Assert
+        drive.GetAudioStatus().Status.Should().Be(CdAudioStatus.Playing);
+        drive.GetAudioStatus().CurrentLba.Should().Be(390);
+        ReadSectorMark(image, 100).Should().Be((1, 100), "the gap from INDEX 00 to INDEX 01 is stored in the file");
+        ReadSectorMark(image, 300).Should().Be((0, 0), "a PREGAP is silence that is not in the file");
+        ReadSectorMark(image, 375).Should().Be((1, 225));
     }
 
     /// <summary>Marks each raw sector with the file number and its index in the file.</summary>

@@ -12,9 +12,14 @@ namespace Spice86.Shared.Emulator.Storage.CdRom;
 /// <summary>Reads a CUE/BIN disc image and exposes it as an <see cref="ICdRomImage"/>.</summary>
 public sealed class CueBinImage : ICdRomImage {
     private const int CookedSectorSize = 2048;
+    private const int RawSectorSize = 2352;
     private const int PvdLba = 16;
 
+    private static readonly byte[] SilentSector = new byte[RawSectorSize];
+
     private readonly List<CdTrack> _tracks = new List<CdTrack>();
+    // Sectors from INDEX 00 to INDEX 01: readable, but not part of the track.
+    private readonly List<CdTrack> _gapsInFiles = new List<CdTrack>();
     private readonly Dictionary<string, IDataSource> _sources = new Dictionary<string, IDataSource>(StringComparer.OrdinalIgnoreCase);
     private readonly List<IDisposable> _ownedDisposables = new List<IDisposable>();
     private readonly CompositeAudioCodecFactory _codecFactory;
@@ -74,23 +79,27 @@ public sealed class CueBinImage : ICdRomImage {
             OpenSource(fileName, sheet.Entries.First(entry => entry.FileName == fileName).FileType).LengthBytes);
 
         foreach (CueTrackLayout layout in layouts) {
-            CdSectorMode mode = MapMode(layout.TrackMode);
-            bool isAudio = IsAudioMode(layout.TrackMode);
-            IDataSource source = OpenSource(layout.FileName, layout.FileType);
-
-            CdTrack track = new CdTrack(
-                number: layout.TrackNumber,
-                startLba: layout.StartLba,
-                lengthSectors: layout.LengthSectors,
-                sectorSize: layout.SectorSize,
-                mode: mode,
-                isAudio: isAudio,
-                pregap: layout.PregapFrames,
-                postgap: layout.PostgapFrames,
-                source: source,
-                fileOffset: layout.FileByteOffset);
-            _tracks.Add(track);
+            _tracks.Add(CreateTrack(layout, layout.StartLba, layout.LengthSectors, layout.FileByteOffset));
+            int gapSectors = layout.Index01Frames - (layout.Index00Frames ?? layout.Index01Frames);
+            if (gapSectors > 0) {
+                _gapsInFiles.Add(CreateTrack(layout, layout.StartLba - gapSectors, gapSectors,
+                    layout.FileByteOffset - (long)gapSectors * layout.SectorSize));
+            }
         }
+    }
+
+    private CdTrack CreateTrack(CueTrackLayout layout, int startLba, int lengthSectors, long fileOffset) {
+        return new CdTrack(
+            number: layout.TrackNumber,
+            startLba: startLba,
+            lengthSectors: lengthSectors,
+            sectorSize: layout.SectorSize,
+            mode: MapMode(layout.TrackMode),
+            isAudio: IsAudioMode(layout.TrackMode),
+            pregap: layout.PregapFrames,
+            postgap: layout.PostgapFrames,
+            source: OpenSource(layout.FileName, layout.FileType),
+            fileOffset: fileOffset);
     }
 
     private IDataSource OpenSource(string filePath, CueFileType fileType) {
@@ -182,7 +191,7 @@ public sealed class CueBinImage : ICdRomImage {
     public IReadOnlyList<CdTrack> Tracks => _tracks;
 
     /// <inheritdoc/>
-    public int TotalSectors => _tracks.Count == 0 ? 0 : _tracks[^1].StartLba + _tracks[^1].LengthSectors;
+    public int TotalSectors => _tracks.Count == 0 ? 0 : _tracks[^1].StartLba + _tracks[^1].LengthSectors + _tracks[^1].Postgap;
 
     /// <inheritdoc/>
     public IsoVolumeDescriptor PrimaryVolume { get; }
@@ -197,7 +206,11 @@ public sealed class CueBinImage : ICdRomImage {
     public int Read(int lba, Span<byte> destination, CdSectorMode mode) {
         CdTrack? track = FindTrack(lba);
         if (track == null) {
-            return 0;
+            if (lba < 0 || lba >= TotalSectors) {
+                return 0;
+            }
+            // Gaps that are not in a file (PREGAP and POSTGAP) are silence.
+            return SectorFraming.CopySector(SilentSector, destination, CdSectorMode.AudioRaw2352, mode);
         }
 
         long fileByteOffset = track.FileOffset + (long)(lba - track.StartLba) * track.SectorSize;
@@ -211,7 +224,7 @@ public sealed class CueBinImage : ICdRomImage {
     }
 
     private CdTrack? FindTrack(int lba) {
-        return _tracks.FirstOrDefault(t => lba >= t.StartLba && lba < t.StartLba + t.LengthSectors);
+        return _tracks.Concat(_gapsInFiles).FirstOrDefault(t => lba >= t.StartLba && lba < t.StartLba + t.LengthSectors);
     }
 
     /// <inheritdoc/>
