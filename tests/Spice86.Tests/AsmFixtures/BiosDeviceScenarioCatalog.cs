@@ -53,9 +53,10 @@ internal static class BiosDeviceScenarioCatalog {
 
     /// <summary>VGA BIOS programs: the scroll-up that must clear every column of the vacated row,
     /// the graphics-mode scroll-up that must actually move the rows it scrolls, and the INT 10h
-    /// AH=F1h EGA RIL register write verified by a read-back of the selected register.</summary>
+    /// AH=F1h EGA RIL register write verified by a read-back of the selected register, and the banks of the
+    /// VBE 256-color modes.</summary>
     public static IReadOnlyList<AsmScenario> VgaScenarios =>
-        [VgaScrollClearsFullRow(), VgaGraphicsScrollMovesRows(), EgaRilWriteRegister()];
+        [VgaScrollClearsFullRow(), VgaGraphicsScrollMovesRows(), EgaRilWriteRegister(), Vbe256ColorBanks()];
 
     /// <summary>Sound programs: the two OPL timer/write-delay programs, the Sound Blaster DSP reset
     /// delay, the MPU-401 command-port acknowledgement handshake, the Sound Blaster port probe and the
@@ -174,6 +175,48 @@ internal static class BiosDeviceScenarioCatalog {
                     "all five register checks should have completed");
             });
         }, [$"{VgaSubDirectory}/{fileName}"]);
+    }
+
+    /// <summary>The VBE 256-color program: it moves the 64 KiB CPU window through the banks of modes 101h and
+    /// 100h, and leaves a 640x400 picture where every pixel of bank N has color N+1, except the last pixel,
+    /// which the BIOS draws.</summary>
+    /// <returns>The scenario for vbe_256_color_banks.com.</returns>
+    public static AsmScenario Vbe256ColorBanks() {
+        const string fileName = "vbe_256_color_banks.com";
+        const string identity = "vbe_256_color_banks";
+        return new AsmScenario(identity, scope => {
+            string directory = scope.CreateWorkingDirectory(identity);
+            string programPath = CopyResourceFile(VgaSubDirectory, fileName, directory);
+            AsmRunSettings settings = new() {
+                BinName = programPath,
+                ScenarioName = identity,
+                MaxCycles = VgaMaxCycles,
+                InstallInterruptVectors = true,
+                CDrive = directory,
+                ConfigureMachine = machine => RegisterTestPortHandler(scope, machine)
+            };
+            return new AsmFixture(settings, [], AssertVbe256ColorPicture);
+        }, [$"{VgaSubDirectory}/{fileName}"]);
+    }
+
+    private static void AssertVbe256ColorPicture(AsmFixtureResult result) {
+        const int width = 640;
+        const int height = 400;
+        const int bankSize = 64 * 1024;
+        const byte lastPixelColor = 0x2A;
+        TestIoPortHandler testHandler =
+            result.Observations.Get<TestIoPortHandler>(TestPortResultsObservation);
+        testHandler.Results.Should().Equal([TestPortSuccess], "the failing test is {0}", testHandler.Details.LastOrDefault());
+        testHandler.Details.Should().Equal([7], "all seven checks should have completed");
+
+        uint[] frame = result.CaptureVideoFrame();
+        uint[] palette = result.VideoState.DacRegisters.PaletteMap;
+        uint[] expected = Enumerable.Range(0, width * height)
+            .Select(pixel => palette[pixel / bankSize + 1]).ToArray();
+        expected[^1] = palette[lastPixelColor];
+        result.VideoRenderer.Width.Should().Be(width);
+        result.VideoRenderer.Height.Should().Be(height);
+        frame.AsSpan().SequenceEqual(expected).Should().BeTrue("each bank must be drawn after the one before it");
     }
 
     /// <summary>The VGA phase-lock program: clock jitter must move one IRQ0 status sample into

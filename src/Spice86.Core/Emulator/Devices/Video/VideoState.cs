@@ -14,6 +14,7 @@ public class VideoState : IVideoState {
         CrtControllerRegisters = new CrtControllerRegisters();
         GraphicsControllerRegisters = new GraphicsControllerRegisters();
         AttributeControllerRegisters = new AttributeControllerRegisters();
+        SuperVgaRegisters = new SuperVgaRegisters();
         BeamTiming = new(this);
     }
 
@@ -34,6 +35,9 @@ public class VideoState : IVideoState {
 
     /// <inheritdoc />
     public AttributeControllerRegisters AttributeControllerRegisters { get; }
+
+    /// <inheritdoc />
+    public SuperVgaRegisters SuperVgaRegisters { get; }
 
     /// <inheritdoc />
     public bool IsRenderingDirty { get; set; }

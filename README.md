@@ -287,7 +287,7 @@ Also, while in Seer, set Settings/Configuration/Assembly/Disassembly Mode to
 |  | No paging support |
 | **Graphics** | Text modes, VGA, EGA, and CGA implemented |
 |  | EGA and CGA modes are best effort (you may find bugs) |
-|  | VESA VBE 1.2 is supported |
+|  | VESA VBE 1.2 is supported, with modes 100h (640x400x256), 101h (640x480x256) and 102h (800x600x16) |
 | **DOS** | Largely complete DOS and INT 21h implementation (DOS 5.0) |
 | **Input** | Keyboard and mouse supported |
 |  | No joystick support |

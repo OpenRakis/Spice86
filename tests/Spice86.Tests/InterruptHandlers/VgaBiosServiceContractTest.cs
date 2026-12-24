@@ -85,6 +85,14 @@ public class VgaBiosServiceContractTest {
                     machine.Spice86.Machine.CpuState.AL = 0;
                 }
             };
+            // AL=05h, BH=01h returns the window position in DX.
+            yield return new ServiceContractCase {
+                Vector = 0x10, SelectorValue = 0x4F,
+                Setup = machine => {
+                    machine.Spice86.Machine.CpuState.AL = 0x05;
+                    machine.Spice86.Machine.CpuState.BX = 0x0100;
+                }
+            };
         }
     }
 

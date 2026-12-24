@@ -41,7 +41,16 @@ public class VgaBios : InterruptHandler, IVideoInt10Handler, IVesaBiosExtension 
         /// <summary>
         /// "Function 02h - Set Super VGA video mode"
         /// </summary>
-        SetMode = 0x02
+        SetMode = 0x02,
+        /// <summary>
+        /// "Function 05h - CPU Video Memory Window Control"
+        /// </summary>
+        WindowControl = 0x05
+    }
+
+    private enum VbeWindowOperation : byte {
+        Select = 0x00,
+        Return = 0x01
     }
 
     /// <summary>
@@ -129,9 +138,8 @@ public class VgaBios : InterruptHandler, IVideoInt10Handler, IVesaBiosExtension 
         /// "The TotalMemory field indicates the amount of memory installed on the VGA
         /// board. Its value represents the number of 64kb blocks of memory currently
         /// installed."
-        /// Total memory: 256KB = 4 blocks of 64KB each.
         /// </summary>
-        public const ushort TotalMemory256KB = 4;
+        public const ushort TotalMemory = VideoMemory.BankCount;
 
         /// <summary>
         /// OEM identification string for Spice86 VBE implementation.
@@ -152,6 +160,11 @@ public class VgaBios : InterruptHandler, IVideoInt10Handler, IVesaBiosExtension 
         /// Offset where the video mode list is written in VBE BIOS-owned storage.
         /// </summary>
         public const ushort ModeListOffset = 0x0200;
+
+        /// <summary>
+        /// Offset of the window function that programs can call in place of INT 10h AX=4F05h.
+        /// </summary>
+        public const ushort WindowFunctionOffset = 0x0300;
 
         /// <summary>
         /// VBE controller info block size in bytes.
@@ -178,10 +191,39 @@ public class VgaBios : InterruptHandler, IVideoInt10Handler, IVesaBiosExtension 
         public const ushort VesaMode800x600x16 = 0x102;
 
         /// <summary>
+        /// VESA mode 100h: 640x400, 256 colors (packed pixel).
+        /// </summary>
+        public const ushort VesaMode640x400x256 = 0x100;
+
+        /// <summary>
+        /// VESA mode 101h: 640x480, 256 colors (packed pixel).
+        /// </summary>
+        public const ushort VesaMode640x480x256 = 0x101;
+
+        /// <summary>
+        /// Internal mode 5Eh corresponding to VESA mode 100h (640x400x256).
+        /// </summary>
+        public const int InternalMode640x400x256 = 0x5E;
+
+        /// <summary>
+        /// Internal mode 5Fh corresponding to VESA mode 101h (640x480x256).
+        /// </summary>
+        public const int InternalMode640x480x256 = 0x5F;
+
+        /// <summary>
         /// Internal VGA mode 6Ah corresponding to VESA mode 102h (800x600x16).
         /// </summary>
         public const int InternalMode800x600x16 = 0x6A;
     }
+
+    private static readonly ushort[] SupportedVesaModes = [
+        VbeConstants.VesaMode640x400x256,
+        VbeConstants.VesaMode640x480x256,
+        VbeConstants.VesaMode800x600x16
+    ];
+
+    // mov ax,4F05h / int 10h / retf
+    private static readonly byte[] WindowFunctionCode = [0xB8, 0x05, 0x4F, 0xCD, 0x10, 0xCB];
 
     /// <summary>
     /// VBE Mode Info Block constants.
@@ -1092,29 +1134,31 @@ public class VgaBios : InterruptHandler, IVideoInt10Handler, IVesaBiosExtension 
     /// VESA VBE 1.2 function dispatcher (INT 10h AH=4Fh).
     /// Dispatches to specific VBE functions based on AL subfunction.
     /// </summary>
-    [InterruptService(0x4F, Reads = CpuValues.Ah | CpuValues.Al | CpuValues.Bx | CpuValues.Cx | CpuValues.Es | CpuValues.Di, Writes = CpuValues.Ax, Memory = ServiceMemoryEffect.ReadWrite, Io = true)]
+    [InterruptService(0x4F, Reads = CpuValues.Ah | CpuValues.Al | CpuValues.Bx | CpuValues.Cx | CpuValues.Dx | CpuValues.Es | CpuValues.Di, Writes = CpuValues.Ax | CpuValues.Dx, Memory = ServiceMemoryEffect.ReadWrite, Io = true)]
     public void VesaFunctions() {
-        State.AX = VesaFunctions(State.AL, State.CX, State.BX, State.DI, State.ES);
+        (State.AX, State.DX) = VesaFunctions(State.AL, State.CX, State.DX, State.BX, State.DI, State.ES);
     }
 
     /// <summary>
     ///     VESA VBE 1.2 function dispatcher: runs the VBE subfunction selected by
-    ///     <paramref name="al"/> and returns the AX status word.
+    ///     <paramref name="al"/> and returns the AX status word and DX.
     /// </summary>
-    public ushort VesaFunctions(byte al, ushort cx, ushort bx, ushort di, ushort es) {
+    public (ushort status, ushort dx) VesaFunctions(byte al, ushort cx, ushort dx, ushort bx, ushort di, ushort es) {
         switch ((VbeFunction)al) {
             case VbeFunction.GetControllerInfo:
-                return VbeGetControllerInfo(es, di);
+                return (VbeGetControllerInfo(es, di), dx);
             case VbeFunction.GetModeInfo:
-                return VbeGetModeInfo(cx, es, di);
+                return (VbeGetModeInfo(cx, es, di), dx);
             case VbeFunction.SetMode:
-                return VbeSetMode(bx);
+                return (VbeSetMode(bx), dx);
+            case VbeFunction.WindowControl:
+                return VbeWindowControl(bx, dx);
             default:
                 if (_logger.IsEnabled(LogLevel.Warning)) {
                     _logger.LogWarning("{ClassName} INT 10 4F{Subfunction:X2} - Unsupported VBE function",
                         nameof(VgaBios), al);
                 }
-                return (ushort)VbeStatus.Failed;
+                return ((ushort)VbeStatus.Failed, dx);
         }
     }
 
@@ -1150,17 +1194,19 @@ public class VgaBios : InterruptHandler, IVideoInt10Handler, IVesaBiosExtension 
         vbeInfo.VideoModeListOffset = modeListOffset;
         vbeInfo.VideoModeListSegment = modeListSegment;
 
-        // Total Memory in 64KB blocks (256KB = 4 blocks)
-        vbeInfo.TotalMemory = VbeConstants.TotalMemory256KB;
+        vbeInfo.TotalMemory = VbeConstants.TotalMemory;
 
         Memory.SetZeroTerminatedString(oemStringAddress, VbeConstants.OemString);
 
-        Memory.WriteUInt16Segmented(modeListSegment, modeListOffset, VbeConstants.VesaMode800x600x16);
-        Memory.WriteUInt16Segmented(modeListSegment, (ushort)(modeListOffset + 2), VbeConstants.ModeListTerminator);
+        foreach (ushort supportedMode in SupportedVesaModes) {
+            Memory.WriteUInt16Segmented(modeListSegment, modeListOffset, supportedMode);
+            modeListOffset += sizeof(ushort);
+        }
+        Memory.WriteUInt16Segmented(modeListSegment, modeListOffset, VbeConstants.ModeListTerminator);
 
         if (_logger.IsEnabled(LogLevel.Debug)) {
             _logger.LogDebug("{ClassName} INT 10 4F00 VbeGetControllerInfo - Returning VBE 1.2 info at {Segment:X4}:{Offset:X4}, OEM {OemSegment:X4}:{OemOffset:X4}, modes {ModeSegment:X4}:{ModeOffset:X4}",
-                nameof(VgaBios), segment, offset, oemStringSegment, oemStringOffset, modeListSegment, modeListOffset);
+                nameof(VgaBios), segment, offset, oemStringSegment, oemStringOffset, modeListSegment, vbeInfo.VideoModeListOffset);
         }
 
         return (ushort)VbeStatus.Success;
@@ -1203,8 +1249,9 @@ public class VgaBios : InterruptHandler, IVideoInt10Handler, IVesaBiosExtension 
         modeInfo.WindowSize = VbeModeInfoConstants.WindowSize64KB;
         modeInfo.WindowASegment = VbeModeInfoConstants.WindowASegmentAddress;
         modeInfo.WindowBSegment = VbeModeInfoConstants.WindowBSegmentAddress;
-        modeInfo.WindowFunctionOffset = 0;
-        modeInfo.WindowFunctionSegment = 0;
+        Memory.LoadData(MemoryUtils.ToPhysicalAddress(VbeConstants.VbeDataSegment, VbeConstants.WindowFunctionOffset), WindowFunctionCode);
+        modeInfo.WindowFunctionOffset = VbeConstants.WindowFunctionOffset;
+        modeInfo.WindowFunctionSegment = VbeConstants.VbeDataSegment;
 
         // Calculate bytes per scan line
         ushort bytesPerLine;
@@ -1314,6 +1361,32 @@ public class VgaBios : InterruptHandler, IVideoInt10Handler, IVesaBiosExtension 
         return (ushort)VbeStatus.Success;
     }
 
+    /// <inheritdoc cref="IVesaBiosExtension.VbeWindowControl"/>
+    public void VbeWindowControl() {
+        (State.AX, State.DX) = VbeWindowControl(State.BX, State.DX);
+    }
+
+    /// <summary>
+    ///     Moves window A to <paramref name="position"/>, or returns its position, as
+    ///     <paramref name="operationAndWindow"/> (BX) selects. Returns the AX status word and DX.
+    /// </summary>
+    public (ushort status, ushort position) VbeWindowControl(ushort operationAndWindow, ushort position) {
+        const byte windowA = 0;
+        byte window = (byte)operationAndWindow;
+        VbeWindowOperation operation = (VbeWindowOperation)(operationAndWindow >> 8);
+        if (window == windowA && operation == VbeWindowOperation.Return) {
+            return ((ushort)VbeStatus.Success, _vgaFunctions.GetWindowBank());
+        }
+        if (window == windowA && operation == VbeWindowOperation.Select && _vgaFunctions.TrySetWindowBank(position)) {
+            return ((ushort)VbeStatus.Success, position);
+        }
+        if (_logger.IsEnabled(LogLevel.Warning)) {
+            _logger.LogWarning("{ClassName} INT 10 4F05 VbeWindowControl - Unsupported BX=0x{OperationAndWindow:X4} DX=0x{Position:X4}",
+                nameof(VgaBios), operationAndWindow, position);
+        }
+        return ((ushort)VbeStatus.Failed, position);
+    }
+
     /// <summary>
     /// Gets the parameters for a VESA mode number.
     /// Returns mode information for VESA modes currently supported by this VGA implementation.
@@ -1322,6 +1395,8 @@ public class VgaBios : InterruptHandler, IVideoInt10Handler, IVesaBiosExtension 
     /// </summary>
     private static (ushort width, ushort height, byte bpp, bool supported) GetVesaModeParams(ushort mode) {
         return mode switch {
+            VbeConstants.VesaMode640x400x256 => (640, 400, 8, true),
+            VbeConstants.VesaMode640x480x256 => (640, 480, 8, true),
             VbeConstants.VesaMode800x600x16 => (800, 600, 4, true),
             _ => (0, 0, 0, false)
         };
@@ -1333,11 +1408,11 @@ public class VgaBios : InterruptHandler, IVideoInt10Handler, IVesaBiosExtension 
     /// Per VBE 1.2 spec, only modes with actual hardware support should be settable.
     /// </summary>
     private static int? MapVesaModeToInternal(ushort vesaMode) {
-        // Only map modes that have actual internal VGA mode support
-        // The emulator currently only supports standard VGA modes + mode 0x6A (800x600x16)
-        // High-color/true-color modes and higher resolutions require SVGA hardware
+        // High-color/true-color modes and higher 256-color resolutions require SVGA hardware
         // that is not emulated, so they return null (unsupported)
         return vesaMode switch {
+            VbeConstants.VesaMode640x400x256 => VbeConstants.InternalMode640x400x256,
+            VbeConstants.VesaMode640x480x256 => VbeConstants.InternalMode640x480x256,
             VbeConstants.VesaMode800x600x16 => VbeConstants.InternalMode800x600x16,
             // All other VESA modes are not supported by the current VGA emulation
             _ => null

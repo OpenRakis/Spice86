@@ -449,6 +449,8 @@ public class VgaIoPortHandler : DefaultIOPortHandler, IStatefulDevice<VgaRegiste
             _generalRegisters.CgaBitsPerPixel,
             _generalRegisters.CgaModeControl,
             _generalRegisters.CgaColorSelect,
+            _videoState.SuperVgaRegisters.IsLinear256ColorMode,
+            _videoState.SuperVgaRegisters.WindowBank,
             _dacRegisters.CaptureState());
     }
 
@@ -484,6 +486,8 @@ public class VgaIoPortHandler : DefaultIOPortHandler, IStatefulDevice<VgaRegiste
         _generalRegisters.CgaBitsPerPixel = state.CgaBitsPerPixel;
         _generalRegisters.CgaModeControl = state.CgaModeControl;
         _generalRegisters.CgaColorSelect = state.CgaColorSelect;
+        _videoState.SuperVgaRegisters.IsLinear256ColorMode = state.IsLinear256ColorMode;
+        _videoState.SuperVgaRegisters.WindowBank = state.WindowBank;
         _dacRegisters.RestoreState(state.Dac);
         _dacRegisters.RebuildAttributeMap(_attributeRegisters);
         _videoState.IsRenderingDirty = true;

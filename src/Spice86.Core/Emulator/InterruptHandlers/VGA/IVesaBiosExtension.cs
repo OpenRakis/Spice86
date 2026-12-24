@@ -46,4 +46,13 @@ public interface IVesaBiosExtension {
     /// Output: AX = Status (All other registers are preserved).
     /// </summary>
     void VbeSetMode();
+
+    /// <summary>
+    /// "Function 05h - CPU Video Memory Window Control.
+    /// This function sets or gets the position of the specified window in the video memory."
+    /// Input: AH = 4Fh, AL = 05h, BH = 00h Select video memory window or 01h Return video memory window,
+    /// BL = Window number (0 = Window A, 1 = Window B), DX = Window position in video memory (in window granularity units, BH = 00h only).
+    /// Output: AX = Status, DX = Window position in video memory (BH = 01h only).
+    /// </summary>
+    void VbeWindowControl();
 }
