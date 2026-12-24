@@ -24,11 +24,6 @@ public class VideoMemory : IVideoMemory, IStatefulDevice<VideoMemoryState> {
     /// </summary>
     public const int BankCount = 8;
 
-    /// <summary>
-    ///     Number of bytes that the standard VGA modes can address.
-    /// </summary>
-    public const int StandardSize = 4 * BankSize;
-
     // The standard VGA modes address 64 KiB in each plane, and higher addresses wrap.
     private const uint StandardPlaneAddressMask = 0xFFFF;
     private readonly byte[] _latches;

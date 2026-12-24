@@ -6,6 +6,7 @@ using NSubstitute;
 
 using Spice86.Core.CLI;
 using Spice86.Core.Emulator.Devices.Video;
+using Spice86.Core.Emulator.InterruptHandlers.VGA;
 using Spice86.Core.Emulator.VM.Clock;
 using Spice86.Core.Emulator.VM.DeviceScheduler;
 using Spice86.Shared.Emulator.Video;
@@ -195,6 +196,32 @@ public sealed class VideoFramePublicationTests {
         }
         scheduler.NextEventTime.Should().NotBeNull();
         parameters.FrameDurationMs.Should().BeApproximately(totalScanlines * parameters.LineDurationMs, 0.0001);
+    }
+
+    /// <summary>One pixel of mode 101h is drawn. The first case is after the first 256 KiB of the video memory.
+    /// In the second case, the display starts 4 bytes before 256 KiB, and row 409 crosses the end of the memory.</summary>
+    [Theory]
+    [InlineData(0x0000, 639, 479, 479 * 640 + 639)]
+    [InlineData(0xFFFF, 0, 0, 409 * 640 + 388)]
+    public void Mode101hShowsAllOfTheVideoMemory(ushort displayStart, ushort column, ushort line, int shownPixel) {
+        // Arrange
+        using AsmFixtureRun run = AsmFixtureRunner.RunEmulated(AsmFixtureCatalog.FlashbackVideo(true), JitMode.InterpretedOnly);
+        VgaBios vgaBios = (VgaBios)run.Machine.VideoInt10Handler;
+        const ushort mode640x480x256 = 0x101;
+        const byte color = 0x2A;
+        vgaBios.VbeSetMode(mode640x480x256);
+        run.Result.VideoState.CrtControllerRegisters.ScreenStartAddress = displayStart;
+        vgaBios.WriteDot(color, column, line);
+        uint[] palette = run.Result.VideoState.DacRegisters.PaletteMap;
+        uint[] expected = new uint[640 * 480];
+        Array.Fill(expected, palette[0]);
+        expected[shownPixel] = palette[color];
+
+        // Act
+        uint[] pixels = run.Result.CaptureVideoFrame();
+
+        // Assert
+        pixels.AsSpan().SequenceEqual(expected).Should().BeTrue("only pixel {0} is drawn", shownPixel);
     }
 
     [Fact]

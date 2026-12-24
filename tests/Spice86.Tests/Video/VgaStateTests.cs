@@ -142,6 +142,26 @@ public sealed class VgaStateTests {
     }
 
     [Fact]
+    public void VbeModeInformationKeepsAProgramLoadedAtALowSegment() {
+        // Arrange
+        const ushort lowEntryPointSegment = 0x140;
+        using Spice86Creator creator = new("externalint", programEntryPointSegment: lowEntryPointSegment);
+        using Spice86DependencyInjection dependencyInjection = creator.Create();
+        Machine machine = dependencyInjection.Machine;
+        const ushort mode640x480x256 = 0x101;
+        const ushort bufferSegment = 0x5000;
+        const uint pspAddress = (lowEntryPointSegment - 0x10) * 0x10;
+        const int pspSize = 0x100;
+        byte[] psp = machine.Memory.ReadRam(pspSize, pspAddress);
+
+        // Act
+        ((VgaBios)machine.VideoInt10Handler).VbeGetModeInfo(mode640x480x256, bufferSegment, 0);
+
+        // Assert
+        machine.Memory.ReadRam(pspSize, pspAddress).Should().Equal(psp);
+    }
+
+    [Fact]
     public void RestoreGivesBackTheSuperVgaModeAndItsBank() {
         // Arrange
         using Spice86Creator creator = new("externalint");

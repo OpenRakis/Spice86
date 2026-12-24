@@ -162,11 +162,6 @@ public class VgaBios : InterruptHandler, IVideoInt10Handler, IVesaBiosExtension 
         public const ushort ModeListOffset = 0x0200;
 
         /// <summary>
-        /// Offset of the window function that programs can call in place of INT 10h AX=4F05h.
-        /// </summary>
-        public const ushort WindowFunctionOffset = 0x0300;
-
-        /// <summary>
         /// VBE controller info block size in bytes.
         /// </summary>
         public const int ControllerInfoBlockSize = 256;
@@ -221,9 +216,6 @@ public class VgaBios : InterruptHandler, IVideoInt10Handler, IVesaBiosExtension 
         VbeConstants.VesaMode640x480x256,
         VbeConstants.VesaMode800x600x16
     ];
-
-    // mov ax,4F05h / int 10h / retf
-    private static readonly byte[] WindowFunctionCode = [0xB8, 0x05, 0x4F, 0xCD, 0x10, 0xCB];
 
     /// <summary>
     /// VBE Mode Info Block constants.
@@ -1249,9 +1241,8 @@ public class VgaBios : InterruptHandler, IVideoInt10Handler, IVesaBiosExtension 
         modeInfo.WindowSize = VbeModeInfoConstants.WindowSize64KB;
         modeInfo.WindowASegment = VbeModeInfoConstants.WindowASegmentAddress;
         modeInfo.WindowBSegment = VbeModeInfoConstants.WindowBSegmentAddress;
-        Memory.LoadData(MemoryUtils.ToPhysicalAddress(VbeConstants.VbeDataSegment, VbeConstants.WindowFunctionOffset), WindowFunctionCode);
-        modeInfo.WindowFunctionOffset = VbeConstants.WindowFunctionOffset;
-        modeInfo.WindowFunctionSegment = VbeConstants.VbeDataSegment;
+        modeInfo.WindowFunctionOffset = VgaRom.WindowFunctionOffset;
+        modeInfo.WindowFunctionSegment = VgaRom.Segment;
 
         // Calculate bytes per scan line
         ushort bytesPerLine;

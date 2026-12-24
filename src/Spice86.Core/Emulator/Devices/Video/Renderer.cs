@@ -437,8 +437,12 @@ public class Renderer : IVgaRenderer {
         }
 
         if (_frameInLinear256ColorMode) {
-            int start = memoryAddressCounter % (_memory.VRam.Length / 4);
-            RenderContiguous256(target, ref destAddr, paletteMap, start, visibleChars * 2);
+            int memoryEnd = _memory.VRam.Length / 4;
+            int start = memoryAddressCounter % memoryEnd;
+            int length = visibleChars * 2;
+            int lengthBeforeEnd = Math.Min(length, memoryEnd - start);
+            RenderContiguous256(target, ref destAddr, paletteMap, start, lengthBeforeEnd);
+            RenderContiguous256(target, ref destAddr, paletteMap, 0, length - lengthBeforeEnd);
             return;
         }
 
@@ -469,9 +473,8 @@ public class Renderer : IVgaRenderer {
         int vramLinearStart = startPhysical * 4;
         int vramByteCount = visibleChars * 4;
 
-        int memorySize = _frameInLinear256ColorMode ? _memory.VRam.Length : VideoMemory.StandardSize;
-        if (vramLinearStart + vramByteCount > memorySize) {
-            vramByteCount = memorySize - vramLinearStart;
+        if (vramLinearStart + vramByteCount > _memory.VRam.Length) {
+            vramByteCount = _memory.VRam.Length - vramLinearStart;
         }
         if (vramByteCount <= 0) {
             return;
