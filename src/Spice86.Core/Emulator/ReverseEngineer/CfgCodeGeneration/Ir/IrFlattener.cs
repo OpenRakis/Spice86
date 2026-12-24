@@ -83,8 +83,7 @@ internal sealed class IrFlattener {
             || signature.Parameters.Count == 0) {
             return call with { Summary = effects };
         }
-        CpuValues mask = signature.Parameters.Aggregate(CpuValues.None,
-            (set, parameter) => set | parameter.Mask);
+        CpuValues mask = signature.ParameterMask;
         IVisitableAstNode[] arguments = [.. call.Arguments.Take(call.Arguments.Count - 1),
             .. signature.Parameters.Select(parameter => IrValueSets.NodeOf(parameter.Mask)),
             call.Arguments[^1]];

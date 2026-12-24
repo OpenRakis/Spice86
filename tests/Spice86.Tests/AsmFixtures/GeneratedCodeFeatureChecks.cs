@@ -214,6 +214,10 @@ internal static class GeneratedCodeFeatureChecks {
         new(Contains, "AX = word1;")
     ];
 
+    public static readonly GeneratedCodeCheck[] CcRecursiveTailCalls = [
+        new(Contains, "public virtual void unknown_F000_00EE_F00EE(ushort index, ushort word1) {")
+    ];
+
     public static readonly GeneratedCodeCheck[] CcSavedRegistersSav = [
         new(Contains, "// Relaxations: SavedSlotsWrittenOnlyByPops")
     ];

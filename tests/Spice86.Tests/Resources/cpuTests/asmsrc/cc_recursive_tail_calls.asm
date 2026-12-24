@@ -8,6 +8,8 @@
 ; S2 a function that jumps to one that stays untyped because of its int; results [46h] [48h].
 ; S3 a function that calls itself once, called twice; results [4Ah] [4Ch].
 ; S4 two functions that call each other, each called by start; results [4Eh] [50h].
+; S5 a function with inputs of its own that calls the one of S3; results [52h] [54h]. It keeps its
+; signature when the function it calls loses its own.
 use16
 start:
     mov ax, 2000h
@@ -62,6 +64,12 @@ start:
     call s4_second
     mov [50h], ax
 
+    mov cx, 4
+    mov bx, 54h
+    xor ax, ax
+    call s5_caller
+    mov [52h], ax
+
     xor ax, ax
     call s2_next
     call s1_next
@@ -115,6 +123,11 @@ s4_second:
     call s4_first
     jmp s4_next
 s4_second_done:
+    ret
+
+s5_caller:
+    mov word [bx], 1
+    call s3_self
     ret
 
 add_from_di:

@@ -21,8 +21,8 @@ internal enum UntypedReason {
     /// <summary>A tail call target stayed untyped, so the method and its unconfirmed targets lose
     /// their signatures: the detail holds the unconfirmed entry.</summary>
     TailCallTargetUntyped,
-    /// <summary>An earlier preparation round lost the method's typed signature, or this round would
-    /// add a parameter to it.</summary>
+    /// <summary>An earlier preparation round lost the method's typed signature, or this round needs a
+    /// parameter that an earlier one dropped.</summary>
     SignatureLost
 }
 

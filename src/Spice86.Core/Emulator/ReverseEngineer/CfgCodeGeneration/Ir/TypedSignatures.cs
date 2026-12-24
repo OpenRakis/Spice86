@@ -37,6 +37,7 @@ using System.Runtime.CompilerServices;
 internal sealed class TypedSignatures {
     private readonly Dictionary<string, TypedSignature> _byMethodName;
     private readonly HashSet<string> _lost = [];
+    private readonly Dictionary<string, CpuValues> _droppedParameters = [];
 
     private TypedSignatures(Dictionary<string, TypedSignature> byMethodName) {
         _byMethodName = byMethodName;
@@ -70,6 +71,11 @@ internal sealed class TypedSignatures {
         return null;
     }
 
+    /// <summary>The bytes <paramref name="node"/> passes as typed arguments:
+    /// <see cref="CpuValues.None"/> when it is no typed call.</summary>
+    public CpuValues ArgumentMaskOf(ProcedureCallHelperNode node) =>
+        TypedCallOf(node)?.ParameterMask ?? CpuValues.None;
+
     /// <summary>Whether <paramref name="node"/> prints the typed call form
     /// (<see cref="TypedCallOf"/> is not <c>null</c>).</summary>
     public bool IsTypedCall(ProcedureCallHelperNode node) => TypedCallOf(node) is not null;
@@ -79,8 +85,9 @@ internal sealed class TypedSignatures {
     /// byte count or an abort, no <c>int</c> or callback, and at least one input or output.
     /// <paramref name="previous"/> holds the signatures the methods were prepared under. A signature can
     /// feed back on itself: typed calls to a method pass its parameters as operands, which changes the
-    /// outputs its callers seem to read. So a method that had a signature there may only drop
-    /// parameters, and a method that lost its signature stays untyped.</summary>
+    /// outputs its callers seem to read. So a parameter that an earlier round dropped does not come
+    /// back: a method that needs one again loses its signature, and a method that lost its signature
+    /// stays untyped.</summary>
     public static TypedSignatures Compute(IReadOnlyList<PreparedMethod> methods,
         IrCallingConventions conventions, TypedSignatures? previous) {
         List<UntypedMethod> untyped = new(methods.Count);
@@ -88,18 +95,20 @@ internal sealed class TypedSignatures {
         foreach ((string name, TypedSignature? signature) in methods
                 .Select(source => (source.Method.MethodName, SignatureOf(source, conventions, untyped)))
                 .Where(entry => entry.Item2 is not null)) {
-            byName[name] = signature!;
+            if (previous is not null && previous._lost.Contains(name)) {
+                untyped.Add(new UntypedMethod(name, UntypedReason.SignatureLost, null));
+            } else {
+                byName[name] = signature!;
+            }
         }
         TypedSignatures signatures = new(byName);
         signatures.RefineSignatures(methods, conventions);
         while (signatures.ResolveTailCalls(untyped)
-                || previous is not null && signatures.DropLostSignatures(previous, untyped)) {
+                || previous is not null && signatures.DropReturnedParameters(previous, untyped)) {
             signatures.RefineSignatures(methods, conventions);
         }
         if (previous is not null) {
-            signatures._lost.UnionWith(previous._lost);
-            signatures._lost.UnionWith(previous._byMethodName.Keys
-                .Where(name => !signatures._byMethodName.ContainsKey(name)));
+            signatures.RecordLosses(previous);
         }
         signatures.Untyped = untyped.DistinctBy(method => method.MethodName).ToList();
         signatures.AssignNames(methods);
@@ -142,13 +151,12 @@ internal sealed class TypedSignatures {
         return drops.Count > 0;
     }
 
-    /// <summary>Drops every signature <paramref name="previous"/> already lost, and every one with a
-    /// parameter it did not have there. Returns whether any signature was dropped.</summary>
-    private bool DropLostSignatures(TypedSignatures previous, List<UntypedMethod> untyped) {
+    /// <summary>Drops every signature with a parameter that <paramref name="previous"/> or a round
+    /// before it dropped. Returns whether any signature was dropped.</summary>
+    private bool DropReturnedParameters(TypedSignatures previous, List<UntypedMethod> untyped) {
         List<string> drops = _byMethodName
-            .Where(entry => previous._lost.Contains(entry.Key)
-                || previous.Of(entry.Key) is { } before
-                    && (entry.Value.ParameterMask & ~before.ParameterMask) != CpuValues.None)
+            .Where(entry => (entry.Value.ParameterMask
+                & previous._droppedParameters.GetValueOrDefault(entry.Key)) != CpuValues.None)
             .Select(entry => entry.Key)
             .ToList();
         foreach (string name in drops) {
@@ -156,6 +164,20 @@ internal sealed class TypedSignatures {
             untyped.Add(new UntypedMethod(name, UntypedReason.SignatureLost, null));
         }
         return drops.Count > 0;
+    }
+
+    /// <summary>Adds the signatures and parameters these signatures lost since
+    /// <paramref name="previous"/> to the ones the rounds before it lost.</summary>
+    private void RecordLosses(TypedSignatures previous) {
+        _lost.UnionWith(previous._lost);
+        foreach ((string name, TypedSignature before) in previous._byMethodName) {
+            if (_byMethodName.TryGetValue(name, out TypedSignature? signature)) {
+                _droppedParameters[name] = previous._droppedParameters.GetValueOrDefault(name)
+                    | (before.ParameterMask & ~signature.ParameterMask);
+            } else {
+                _lost.Add(name);
+            }
+        }
     }
 
     /// <summary>The first tail-call target of <paramref name="signature"/> that is untyped, has
