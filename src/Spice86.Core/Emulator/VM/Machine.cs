@@ -25,6 +25,7 @@ using Spice86.Core.Emulator.InterruptHandlers.SystemClock;
 using Spice86.Core.Emulator.InterruptHandlers.Timer;
 using Spice86.Core.Emulator.InterruptHandlers.VGA;
 using Spice86.Core.Emulator.IOPorts;
+using Spice86.Core.Emulator.LoadableFile;
 using Spice86.Core.Emulator.Memory;
 using Spice86.Core.Emulator.OperatingSystem;
 using Spice86.Core.Emulator.VM.Breakpoint;
@@ -274,6 +275,12 @@ public sealed class Machine : IDisposable {
     public InputEventHub InputEventHub { get; }
 
     /// <summary>
+    /// The program images loaded so far. Its <see cref="LoadedImageRegistry.ImageLoaded"/> event is raised on the
+    /// emulation thread after a program is in memory and before its first instruction runs.
+    /// </summary>
+    public LoadedImageRegistry LoadedImages { get; }
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="Machine"/> class.
     /// </summary>
     public Machine(BiosDataArea biosDataArea,
@@ -317,7 +324,8 @@ public sealed class Machine : IDisposable {
         IPauseHandler pauseHandler,
         InputEventHub inputEventHub,
         DeviceScheduler.DeviceScheduler emulationLoopScheduler,
-        InstalledInterruptHandlers installedInterruptHandlers) {
+        InstalledInterruptHandlers installedInterruptHandlers,
+        LoadedImageRegistry loadedImages) {
         BiosDataArea = biosDataArea;
         BiosEquipmentDeterminationInt11Handler = biosEquipmentDeterminationInt11Handler;
         BiosKeyboardInt9Handler = biosKeyboardInt9Handler;
@@ -360,6 +368,7 @@ public sealed class Machine : IDisposable {
         InputEventHub = inputEventHub;
         EmulationLoopScheduler = emulationLoopScheduler;
         InstalledInterruptHandlers = installedInterruptHandlers;
+        LoadedImages = loadedImages;
     }
 
     /// <summary>

@@ -58,6 +58,7 @@ using Spice86.Core.Emulator.Mcp;
 using Spice86.Core.Emulator.Memory;
 using Spice86.Core.Emulator.Memory.Mmu;
 using Spice86.Core.Emulator.OperatingSystem;
+using Spice86.Core.Emulator.Plugin;
 using Spice86.Core.Emulator.OperatingSystem.Structures;
 using Spice86.Core.Emulator.StateSerialization;
 using Spice86.Core.Emulator.StateSerialization.CfgReload;
@@ -745,7 +746,7 @@ public class Spice86DependencyInjection : IDisposable {
             vgaRenderer, vgaBios, vgaRom,
             dmaSystem, opl, mixer, mouse, mouseDriver,
             vgaFunctionality, pauseHandler, inputEventHub, emulationLoopScheduler,
-            installedInterruptHandlers);
+            installedInterruptHandlers, loadedImageRegistry);
 
         if (loggerService.IsEnabled(LogLevel.Information)) {
             loggerService.LogInformation("Machine created...");
@@ -760,6 +761,13 @@ public class Spice86DependencyInjection : IDisposable {
 
         if (loggerService.IsEnabled(LogLevel.Information)) {
             loggerService.LogInformation("Function overrides added...");
+        }
+
+        foreach (IMachinePlugin plugin in configuration.Plugins) {
+            plugin.Attach(machine, loggerService);
+            if (loggerService.IsEnabled(LogLevel.Information)) {
+                loggerService.LogInformation("Plugin {Plugin} attached...", plugin.GetType().FullName);
+            }
         }
 
         ShutdownCoordinator shutdownCoordinator = new(
