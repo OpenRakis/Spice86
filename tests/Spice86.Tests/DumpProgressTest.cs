@@ -158,6 +158,7 @@ public class DumpProgressTest {
         using TempFile dumpDirectory = new(nameof(DumpWithoutCodeSavesTheRestWhenTheSourceFolderCannotBeWritten));
         AsmRunSettings settings = new() {
             BinName = "add",
+            ScenarioName = nameof(DumpWithoutCodeSavesTheRestWhenTheSourceFolderCannotBeWritten),
             MaxCycles = 100000,
             RecordedDataDirectory = dumpDirectory.Path,
             ReproducibleRun = 1_000_000
@@ -188,6 +189,28 @@ public class DumpProgressTest {
         File.Exists(writer.InputRecordingFile).Should().BeTrue();
         messages.Should().ContainSingle(message => message.StartsWith("spice86dumpCfgGeneratedOverrides could not be written"));
         messages.Should().ContainSingle(message => message.StartsWith("No C# code was generated"));
+    }
+
+    [Fact]
+    public void DumpWithoutCodeKeepsTheOldSourcesWhenTheManifestCannotBeReplaced() {
+        // Arrange: a folder with the name of the manifest, which cannot be deleted or written as a file.
+        using Spice86Creator creator = new("add");
+        using Spice86DependencyInjection run = creator.Create();
+        run.ProgramExecutor.Run();
+        string sourceFolder = Path.Join(run.EmulatorStateSerializer.EmulatorStateSerializationFolder.Folder,
+            "spice86dumpCfgGeneratedOverrides");
+        string manifest = Path.Join(sourceFolder, GeneratedCodeManifest.FileName);
+        File.Delete(manifest);
+        Directory.CreateDirectory(manifest);
+        Dictionary<string, string> sources = ReadFiles(sourceFolder);
+        RemovePartitionRoots(run);
+
+        // Act
+        run.EmulatorStateSerializer.EmulationStateDataWriter.Write();
+
+        // Assert
+        sources.Should().NotBeEmpty();
+        ReadFiles(sourceFolder).Should().BeEquivalentTo(sources);
     }
 
     /// <summary>Removes the roots the partitioner needs, so that partitioning fails.</summary>

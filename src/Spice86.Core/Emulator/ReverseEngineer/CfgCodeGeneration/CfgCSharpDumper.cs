@@ -38,12 +38,15 @@ internal sealed class CfgCSharpDumper {
     /// <summary>
     /// Writes every file of <paramref name="generated"/> into <paramref name="directory"/>, under the
     /// file's own name, and the manifest. An empty program writes its single comment text under the
-    /// overrides file name.
+    /// overrides file name. The manifest is deleted first and written last, so a folder with a manifest has
+    /// all the files it describes.
     /// </summary>
     /// <param name="generated">The generated program, from <see cref="Generate"/>.</param>
     /// <param name="directory">The target directory; created if missing.</param>
     public void Write(GeneratedCSharpProgram generated, string directory) {
         Directory.CreateDirectory(directory);
+        // First, so that a write that fails later does not leave a manifest of files that are gone.
+        File.Delete(Path.Join(directory, GeneratedCodeManifest.FileName));
         DeleteStaleFiles(directory, generated, GeneratedOverrideNames.IsGeneratedSourceFile);
         if (generated.Files.Count == 0) {
             File.WriteAllText(Path.Join(directory, GeneratedOverrideNames.DumpFileSuffix), generated.SourceText);
