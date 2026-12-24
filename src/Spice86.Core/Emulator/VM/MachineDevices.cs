@@ -78,8 +78,14 @@ public enum MachineDevices {
     DosOpenFiles = 2048,
 
     /// <summary>
+    ///     MSCDEX and the CD-ROM drives (<see cref="Spice86.Core.Emulator.OperatingSystem.Dos.Mscdex" />): the disc in
+    ///     the drive, the door and disc change flags, and the audio playback.
+    /// </summary>
+    CdRom = 4096,
+
+    /// <summary>
     ///     Every device whose capture and restore do not touch host files. <see cref="DosOpenFiles" /> is not part
     ///     of it: its restore fails when a host file is missing or locked.
     /// </summary>
-    All = Pic | Pit | A20Gate | Xms | Ems | Vga | Dos | Mouse | Dma | SoundBlaster | Clock
+    All = Pic | Pit | A20Gate | Xms | Ems | Vga | Dos | Mouse | Dma | SoundBlaster | Clock | CdRom
 }

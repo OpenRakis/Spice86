@@ -47,7 +47,6 @@ public sealed class Dos : IStatefulDevice<DosState>, IDriveStatusProvider, IDisc
     private readonly IMemory _memory;
     private readonly ILogger _loggerService;
     private readonly DosDriveStatusProvider _driveStatusProvider;
-    private readonly Mscdex _mscdex;
     private readonly IDriveActivityNotifier _activityNotifier;
     private readonly DosCodePageState _codePageState;
     private readonly ConsoleDevice _consoleDevice;
@@ -179,6 +178,11 @@ public sealed class Dos : IStatefulDevice<DosState>, IDriveStatusProvider, IDisc
     public ExtendedMemoryManager? Xms { get; private set; }
 
     /// <summary>
+    /// The MSCDEX services with the mounted CD-ROM drives.
+    /// </summary>
+    public Mscdex Mscdex { get; }
+
+    /// <summary>
     /// Initializes a new instance.
     /// </summary>
     /// <param name="options">DOS runtime options projected from the command-line configuration.</param>
@@ -244,8 +248,8 @@ public sealed class Dos : IStatefulDevice<DosState>, IDriveStatusProvider, IDisc
         ushort mediaIdSegment = DosTables.ReserveDosPrivateSegment((ushort)DosMediaIdTable.TableSizeInParagraphs);
         DosMediaIdTable mediaIdTable = new(memory,
             MemoryUtils.ToPhysicalAddress(mediaIdSegment, DosMediaIdTable.EntryBaseOffsetInSegment), mediaIdSegment);
-        _mscdex = new Mscdex(state, memory, _loggerService, _activityNotifier);
-        DosDriveManager = new(_mscdex, channelCreator, activityNotifier, options.CDrive, options.Exe, mediaIdTable, _loggerService);
+        Mscdex = new Mscdex(state, memory, _loggerService, _activityNotifier);
+        DosDriveManager = new(Mscdex, channelCreator, activityNotifier, options.CDrive, options.Exe, mediaIdTable, _loggerService);
 
         VirtualFileBase[] dosDevices = AddDefaultDevices(keyboardInt16Handler);
         _consoleDevice = (ConsoleDevice)dosDevices[1];
@@ -287,9 +291,9 @@ public sealed class Dos : IStatefulDevice<DosState>, IDriveStatusProvider, IDisc
 
         FcbManager = new(_memory, FileManager, DosDriveManager, _loggerService, emulatedClock);
         IBatchDisplayCommandHandler batchDisplayCommandHandler = new DosBatchDisplayCommandHandler(_vgaFunctionality);
-        _driveStatusProvider = new DosDriveStatusProvider(DosDriveManager, _mscdex);
+        _driveStatusProvider = new DosDriveStatusProvider(DosDriveManager, Mscdex);
         DosDateTime dosDateTime = new(emulatedClock, _loggerService);
-        ProcessManager = new(_memory, stack, state, MemoryManager, DosTables, FileManager, DosDriveManager, _driveStatusProvider, _mscdex, channelCreator, _activityNotifier, batchDisplayCommandHandler, loadedImageRegistry, recordedRunFacts, envVars, dosDateTime, _loggerService);
+        ProcessManager = new(_memory, stack, state, MemoryManager, DosTables, FileManager, DosDriveManager, _driveStatusProvider, Mscdex, channelCreator, _activityNotifier, batchDisplayCommandHandler, loadedImageRegistry, recordedRunFacts, envVars, dosDateTime, _loggerService);
         DosInt22Handler = new DosInt22Handler(_memory, functionHandlerProvider, stack, state, serviceCallEvents, ProcessManager, _loggerService);
         DosInt21Handler = new DosInt21Handler(_memory, functionHandlerProvider, stack, state, serviceCallEvents,
             keyboardInt16Handler, CountryInfo, _codePageState, dosStringDecoder,
@@ -300,7 +304,7 @@ public sealed class Dos : IStatefulDevice<DosState>, IDriveStatusProvider, IDisc
         DosInt20Handler = new DosInt20Handler(_memory, functionHandlerProvider, stack, state, serviceCallEvents, DosInt21Handler, _loggerService);
         DosInt2aHandler = new DosInt2aHandler(_memory, functionHandlerProvider, stack, state, serviceCallEvents, _loggerService);
         DosInt2FHandler = new DosInt2fHandler(_memory,
-            functionHandlerProvider, stack, state, serviceCallEvents, _loggerService, _mscdex, Xms);
+            functionHandlerProvider, stack, state, serviceCallEvents, _loggerService, Mscdex, Xms);
         DosInt25Handler = new DosDiskInt25Handler(_memory, DosDriveManager,
             functionHandlerProvider, stack, state, serviceCallEvents, floppyDiskTimingService, _loggerService);
         DosInt26Handler = new DosDiskInt26Handler(_memory, DosDriveManager,

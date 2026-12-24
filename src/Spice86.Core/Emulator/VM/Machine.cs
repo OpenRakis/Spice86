@@ -21,6 +21,7 @@ using Spice86.Core.Emulator.InterruptHandlers.Dos.Ems;
 using Spice86.Core.Emulator.InterruptHandlers.Dos.Xms;
 using Spice86.Core.Emulator.InterruptHandlers.Input.Keyboard;
 using Spice86.Core.Emulator.InterruptHandlers.Input.Mouse;
+using Spice86.Core.Emulator.InterruptHandlers.Mscdex;
 using Spice86.Core.Emulator.InterruptHandlers.SystemClock;
 using Spice86.Core.Emulator.InterruptHandlers.Timer;
 using Spice86.Core.Emulator.InterruptHandlers.VGA;
@@ -370,7 +371,8 @@ public sealed class Machine : IDisposable {
     /// Covered devices: the interrupt controllers, the programmable interval timer, the VGA card (registers, DAC,
     /// video memory planes and latches), the mouse device with the INT 33h mouse driver, the DMA controllers, the
     /// Sound Blaster, the A20 line, the XMS and EMS drivers when DOS loaded them, the state the DOS kernel keeps
-    /// outside emulated memory, and the date and time of the emulated clock. The other devices are not covered.
+    /// outside emulated memory, MSCDEX with the CD-ROM drives, and the date and time of the emulated clock. The
+    /// other devices are not covered.
     /// <see cref="MachineDevices.DosOpenFiles"/> adds the DOS open file table. It is not in
     /// <see cref="MachineDevices.All"/>, as it opens and closes host files.
     /// Call this on the emulation thread between two instructions, or while the emulation is paused.
@@ -430,8 +432,12 @@ public sealed class Machine : IDisposable {
         if ((devices & MachineDevices.Clock) != 0) {
             clock = RealTimeClock.Clock.CaptureState();
         }
+        MscdexState? cdRom = null;
+        if ((devices & MachineDevices.CdRom) != 0) {
+            cdRom = Dos.Mscdex.CaptureState();
+        }
         return new MachineDeviceState(pic, pit, vga, dos, mouseDevice, mouseDriver, dma, soundBlaster, a20Gate,
-            xms, ems, clock, dosOpenFiles);
+            xms, ems, clock, dosOpenFiles, cdRom);
     }
 
     /// <summary>
@@ -441,25 +447,23 @@ public sealed class Machine : IDisposable {
     /// Call this on the emulation thread between two instructions, or while the emulation is paused. On a machine
     /// whose clock counts CPU cycles, a caller that also sets <see cref="State.Cycles"/> sets it first.
     /// When the state holds the DOS open file table and the caller also restores host files, it follows the order
-    /// given for <see cref="DosFileManager.RestoreOpenFiles"/>. The table is restored first, so the other devices
-    /// stay as they are when a file cannot be opened.
+    /// given for <see cref="DosFileManager.RestoreOpenFiles"/>. The table is restored right after the CD-ROM drives,
+    /// as a file can be on the captured disc. When a file cannot be opened, the CD-ROM drives go back to their
+    /// state before the call and the other devices stay as they are.
     /// </remarks>
     /// <param name="state">State captured by <see cref="CaptureDeviceState"/>.</param>
     /// <exception cref="InvalidOperationException">
     /// The state holds an XMS or EMS driver state and this machine's DOS did not load that driver,
-    /// its DOS allocation strategy or code page is refused, or its open files cannot be restored. No device is
-    /// changed in these cases, but another problem in a state that was changed after the capture can stop the
-    /// restore partway.
+    /// its DOS allocation strategy or code page is refused, a CD-ROM drive has no image at the state's index, or its
+    /// open files cannot be restored. No device is changed in these cases, but another problem in a state that was
+    /// changed after the capture can stop the restore partway.
     /// </exception>
     /// <exception cref="KeyNotFoundException">
-    /// A drive of the DOS state is not mounted. No device is changed.
+    /// A drive of the DOS state or a CD-ROM drive is not mounted. No device is changed.
     /// </exception>
     public void RestoreDeviceState(MachineDeviceState state) {
         EnsureCanRestore(state);
-        // Before the devices, as it can fail because of the host, and throws before it changes the table.
-        if (state.DosOpenFiles is { } dosOpenFiles) {
-            Dos.FileManager.RestoreOpenFiles(dosOpenFiles);
-        }
+        RestoreCdRomAndOpenFiles(state);
         if (state.Pic is { } pic) {
             DualPic.RestoreState(pic);
         }
@@ -498,6 +502,26 @@ public sealed class Machine : IDisposable {
         }
     }
 
+    /// <summary>
+    /// Runs before the other devices are restored, as opening the files can fail because of the host. The captured
+    /// discs go in first, as the files on them are opened again from the disc in the drive.
+    /// </summary>
+    private void RestoreCdRomAndOpenFiles(MachineDeviceState state) {
+        MscdexState cdRomBefore = Dos.Mscdex.CaptureState();
+        if (state.CdRom is { } cdRom) {
+            Dos.Mscdex.RestoreState(cdRom);
+        }
+        if (state.DosOpenFiles is not { } dosOpenFiles) {
+            return;
+        }
+        try {
+            Dos.FileManager.RestoreOpenFiles(dosOpenFiles);
+        } catch (InvalidOperationException) when (state.CdRom is not null) {
+            Dos.Mscdex.RestoreState(cdRomBefore);
+            throw;
+        }
+    }
+
     private void EnsureCanRestore(MachineDeviceState state) {
         if (state.Xms is not null && Dos.Xms is null) {
             throw new InvalidOperationException("The state holds an XMS driver state and this machine has no XMS driver.");
@@ -510,6 +534,9 @@ public sealed class Machine : IDisposable {
         }
         if (state.Clock is { } clock) {
             RealTimeClock.Clock.EnsureCanRestore(clock);
+        }
+        if (state.CdRom is { } cdRom) {
+            Dos.Mscdex.EnsureCanRestore(cdRom);
         }
     }
 

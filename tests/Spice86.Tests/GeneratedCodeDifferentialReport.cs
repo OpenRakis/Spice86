@@ -391,7 +391,8 @@ internal static class GeneratedCodeDifferentialReport {
         ("xms", state => state.Xms),
         ("ems", state => state.Ems),
         ("clock", state => state.Clock),
-        ("dos-open-files", state => state.DosOpenFiles)
+        ("dos-open-files", state => state.DosOpenFiles),
+        ("cd-rom", state => state.CdRom)
     ];
 
     private static string DescribeDeviceStates(AsmFinalState emulated, AsmFinalState generated, bool skipVideoMemory) {
