@@ -226,7 +226,7 @@ internal sealed class CfgCSharpGenerator {
 
         progress.BeginPhase(DumpPhase.CodePrinting);
         List<PrintedMethod> methodTexts = new(plan.Methods.Count);
-        IrControlTransfers controlTransfers = new(context, plan);
+        IrControlTransfers controlTransfers = new(context, prepared);
         List<(MethodPlan Method, TypedSignature? Signature, IReadOnlyList<ControlTransferManifest> Transfers)>
             manifestMethods = new(plan.Methods.Count);
         List<(SegmentedAddress Address, int Bytes)> droppedStackSlots = [];

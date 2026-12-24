@@ -79,9 +79,10 @@ fails as untested on any other. A computed jump that no run reached has no targe
 a `ReturnElsewhere` can be inside a method, so it is not always one of the method's entries.
 
 A call expects a return at the instruction after it only when the method it calls can reach the
-returning method by jumps. So a `ret` that goes back to the instruction after a call that has already
-returned is a `ReturnElsewhere` too. A `push` and `ret` jump to that address is not listed when the
-called method can reach it, because the recorded edges do not tell it from the real return.
+returning method by jumps. A jump proved never taken does not count. So a `ret` that goes back to the
+instruction after a call that has already returned is a `ReturnElsewhere` too. A `push` and `ret` jump
+to that address is not listed when the called method can reach it, because the recorded edges do not
+tell it from the real return.
 
 The list comes from the exits of the final IR, so it describes the printed code: a branch proved never
 taken is not in it. Not listed either: jumps inside the method, exits that end the program (a final

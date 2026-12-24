@@ -19,21 +19,28 @@ using System.Linq;
 /// Lists where control leaves a method other than by a call or a return to its caller, for the manifest. It
 /// reads the exits of the final IR and the fault handlers of the body, which are what the printer prints.
 /// </summary>
-internal sealed class IrControlTransfers(CfgGeneratorContext context, GenerationPlan plan) {
-    private readonly Dictionary<string, MethodPlan> _methodsByName =
-        plan.Methods.ToDictionary(method => method.MethodName);
+internal sealed class IrControlTransfers {
+    private readonly CfgGeneratorContext _context;
+    private readonly Dictionary<string, MethodPlan> _methodsByName;
 
-    private readonly ILookup<CfgCodePartition, CfgCodePartition> _flowTargets = context.Program.Transfers
-        .Where(transfer => transfer.Kind is CfgCodePartitionTransferKind.CrossPartitionFlow
-            or CfgCodePartitionTransferKind.CyclicCrossPartitionFlow)
-        .ToLookup(transfer => transfer.FromPartition, transfer => transfer.ToPartition);
+    /// <summary>The methods each method goes to by its exits, by name. Returns and faults are not in it.</summary>
+    private readonly ILookup<string, string> _jumpTargets;
+
+    /// <summary>Reads the exits of all <paramref name="methods"/>, whose IR must be final.</summary>
+    public IrControlTransfers(CfgGeneratorContext context, IReadOnlyList<PreparedMethod> methods) {
+        _context = context;
+        _methodsByName = methods.ToDictionary(method => method.Method.MethodName, method => method.Method);
+        _jumpTargets = methods
+            .SelectMany(method => ExitsOf(method).SelectMany(JumpsOf)
+                .Select(jump => jump.TargetMethod).OfType<string>().Distinct()
+                .Select(target => (Source: method.Method.MethodName, Target: target)))
+            .ToLookup(jump => jump.Source, jump => jump.Target);
+    }
 
     /// <summary>The transfers of <paramref name="method"/>, by source address, then target address.</summary>
     public IReadOnlyList<ControlTransferManifest> Of(PreparedMethod method) =>
-        method.IrMethod.Blocks
-            .Select(block => block.Terminator)
-            .OfType<IrExit>()
-            .SelectMany(TransfersOf)
+        ExitsOf(method)
+            .SelectMany(exit => ReturnsOf(exit).Concat(JumpsOf(exit)))
             .Concat(IrAstChildren.Descendants(method.Body)
                 .OfType<CpuFaultTryCatchNode>()
                 .SelectMany(fault => fault.Handlers.Select(handler => Transfer(ControlTransferKind.CpuFault,
@@ -44,18 +51,26 @@ internal sealed class IrControlTransfers(CfgGeneratorContext context, Generation
             .ThenBy(transfer => transfer.Kind)
             .ToList();
 
-    private IEnumerable<ControlTransferManifest> TransfersOf(IrExit exit) {
+    private static IEnumerable<IrExit> ExitsOf(PreparedMethod method) =>
+        method.IrMethod.Blocks.Select(block => block.Terminator).OfType<IrExit>();
+
+    private IEnumerable<ControlTransferManifest> ReturnsOf(IrExit exit) {
+        if (exit.Transfer is not (InterruptReturnNode or ReturnNode { Value: ProcedureReturnHelperNode })
+            || exit.Origin is not CfgInstruction instruction) {
+            return [];
+        }
+        return _context.GetSuccessorEdges(instruction, InstructionSuccessorType.Normal)
+            .Where(LandsElsewhere)
+            .Select(edge => Transfer(ControlTransferKind.ReturnElsewhere, instruction.Address,
+                MethodNameOf(edge.Target), edge.Target.Address));
+    }
+
+    private IEnumerable<ControlTransferManifest> JumpsOf(IrExit exit) {
         SegmentedAddress source = exit.Origin.Address;
         switch (exit.Transfer) {
-            case InterruptReturnNode or ReturnNode { Value: ProcedureReturnHelperNode }
-                when exit.Origin is CfgInstruction instruction:
-                return context.GetSuccessorEdges(instruction, InstructionSuccessorType.Normal)
-                    .Where(LandsElsewhere)
-                    .Select(edge => Transfer(ControlTransferKind.ReturnElsewhere, source,
-                        context.GetMethodName(context.GetPartition(edge.Target)), edge.Target.Address));
             case FailAsUntestedNode
                 when exit.Origin is CfgInstruction { IsJump: true } instruction && IsComputedJump(instruction)
-                    && context.GetSuccessorEdges(instruction, InstructionSuccessorType.Normal).Count == 0:
+                    && _context.GetSuccessorEdges(instruction, InstructionSuccessorType.Normal).Count == 0:
                 return [new ControlTransferManifest(ControlTransferKind.ComputedJump, source.Segment,
                     source.Offset, null, null, null)];
             case CyclicJumpNode cyclic:
@@ -78,17 +93,19 @@ internal sealed class IrControlTransfers(CfgGeneratorContext context, Generation
     private bool LandsElsewhere(ResolvedCfgEdge edge) =>
         edge.PartitionTransferKind == CfgCodePartitionTransferKind.DynamicReturn
         || !edge.Target.Predecessors.OfType<CfgInstruction>()
-            .Any(call => context.TryResolveEdge(call, InstructionSuccessorType.CallToReturn,
+            .Any(call => _context.TryResolveEdge(call, InstructionSuccessorType.CallToReturn,
                     edge.Target.Address) is not null
-                && CalleeReaches(call, context.GetPartition(edge.Source)));
+                && CalleeReaches(call, MethodNameOf(edge.Source)));
 
     /// <summary>Whether a method that <paramref name="call"/> runs is <paramref name="returning"/> or goes to it
     /// by jumps. A faulting instruction returned to by its handler counts as a call of the handler.</summary>
-    private bool CalleeReaches(CfgInstruction call, CfgCodePartition returning) =>
-        context.GetSuccessorEdges(call,
+    private bool CalleeReaches(CfgInstruction call, string returning) =>
+        _context.GetSuccessorEdges(call,
                 call.IsCall ? InstructionSuccessorType.Normal : InstructionSuccessorType.CpuFault)
-            .Any(callee => DepthFirstSearch.CanReach(context.GetPartition(callee.Target), returning,
-                partition => _flowTargets[partition]));
+            .Any(callee => DepthFirstSearch.CanReach(MethodNameOf(callee.Target), returning,
+                method => _jumpTargets[method]));
+
+    private string MethodNameOf(ICfgNode node) => _context.GetMethodName(_context.GetPartition(node));
 
     private ControlTransferManifest TransferToEntry(ICfgNode source, string methodName, int loadOffset) {
         MethodPlan target = _methodsByName[methodName];
