@@ -26,7 +26,7 @@ public sealed class CueTrackLayout
 
     /// <summary>
     /// Gets the INDEX 00 (in-file pregap) position in the backing file, in CUE frames,
-    /// or <see langword="null"/> when the track does not declare INDEX 00.
+    /// or <see langword="null"/> when the track does not declare INDEX 00. It is 0 for the first track of a file.
     /// </summary>
     public int? Index00Frames { get; }
 

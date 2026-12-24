@@ -144,6 +144,24 @@ public class CueBinImageLayoutTests {
     }
 
     [Fact]
+    public void Read_BeforeTheFirstIndexOfAFile_ReturnsTheSectorsOfTheFile() {
+        // Arrange
+        using TempFile tempFile = new("cue_file_prefix");
+        tempFile.CreateFile("disc.bin", CreateNumberedSectors(100, 1));
+        string cuePath = tempFile.CreateTextFile("disc.cue",
+            "FILE \"disc.bin\" BINARY\r\n" +
+            "  TRACK 01 AUDIO\r\n" +
+            "    INDEX 01 00:00:50\r\n");
+
+        // Act
+        using CueBinImage image = new(cuePath);
+
+        // Assert
+        image.Tracks.Select(track => (track.StartLba, track.LengthSectors)).Should().Equal((50, 50));
+        ReadSectorMark(image, 10).Should().Be((1, 10));
+    }
+
+    [Fact]
     public void PlayAudio_PlaysTheGapsBetweenTracks() {
         // Arrange
         using TempFile tempFile = new("cue_play_gaps");
