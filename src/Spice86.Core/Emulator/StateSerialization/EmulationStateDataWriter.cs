@@ -159,25 +159,38 @@ public class EmulationStateDataWriter : EmulationStateDataIoHandler {
     }
 
     private IReadOnlyList<(string Name, SegmentedAddress Address)> WriteGeneratedCSharp(CfgCpuSnapshot cfgCpuSnapshot) {
-        // The generator must only run on a complete, non-truncated graph. A truncated discovery run has no
-        // partitioned program, so the generated-C# dump is skipped rather than aborting the whole state dump.
-        // Genuine generation failures on a full graph still propagate loudly out of WritePhase.
-        if (cfgCpuSnapshot.PartitionedProgram is null) {
-            if (LoggerService.IsEnabled(LogLevel.Information)) {
-                LoggerService.LogInformation(
-                    "Skipping {FileName}: the CFG graph is truncated, so no partitioned program is available for C# generation.",
-                    Path.GetFileName(CfgGeneratedCSharpDirectory));
-            }
+        // Genuine generation failures on a full graph propagate loudly.
+        GeneratedCSharpProgram generated = cfgCpuSnapshot.PartitionedProgram is { } program
+            ? _cfgCSharpDumper.Generate(program, _progress)
+            : GeneratedCSharpProgram.Empty(cfgCpuSnapshot.Exported.Graph.Truncated
+                ? GeneratedCSharpProgram.TruncatedReason
+                : GeneratedCSharpProgram.PartitioningFailedReason);
+        if (generated.EmptyReason is { } reason) {
+            WriteEmptyCSharp(generated, reason);
             return [];
         }
-
-        GeneratedCSharpProgram generated = _cfgCSharpDumper.Generate(cfgCpuSnapshot.PartitionedProgram, _progress);
         WritePhase(DumpPhase.CodeSource, CfgGeneratedCSharpDirectory, () => _cfgCSharpDumper.Write(generated, CfgGeneratedCSharpDirectory));
         WritePhase(DumpPhase.CodeProject, GeneratedProjectDirectory, () => _cfgCSharpDumper.WriteProject(
-            cfgCpuSnapshot.PartitionedProgram, generated, GeneratedProjectDirectory, ComputeExpectedChecksum()));
+            generated, GeneratedProjectDirectory, ComputeExpectedChecksum()));
         return generated.DataSymbolLabels
             .Select(label => (label.Name, label.Address))
             .ToList();
+    }
+
+    /// <summary>Writes the result of a dump without code. It keeps the project of an earlier dump, which can
+    /// hold code the user rewrote. A write failure is only a warning, so that the rest of the dump, which does
+    /// not depend on the generated code, is still saved.</summary>
+    private void WriteEmptyCSharp(GeneratedCSharpProgram generated, string reason) {
+        try {
+            WritePhase(DumpPhase.CodeSource, CfgGeneratedCSharpDirectory, () => _cfgCSharpDumper.Write(generated, CfgGeneratedCSharpDirectory));
+        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            _progress.EndPhase();
+            _progress.Warning($"{Path.GetFileName(CfgGeneratedCSharpDirectory)} could not be written, so its files can be "
+                + $"from an earlier dump: {ex.Message}");
+        }
+        string project = Path.GetFileName(GeneratedProjectDirectory);
+        _progress.Warning($"No C# code was generated. {reason} "
+            + $"{project} was not written. If the folder has a project, it is from an earlier dump.");
     }
 
     /// <summary>

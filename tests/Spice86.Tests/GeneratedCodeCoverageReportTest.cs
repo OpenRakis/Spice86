@@ -42,7 +42,8 @@ public sealed class GeneratedCodeCoverageReportTest {
         string exportFolder = folder.CreateDirectory("hash");
         string generatedFile = Path.Join(
             CreateGeneratedDirectory(exportFolder), "CfgGeneratedOverrides.cs");
-        File.WriteAllText(generatedFile, "// No CFG partitions were observed.\n");
+        File.WriteAllText(generatedFile,
+            GeneratedCSharpProgram.Empty(GeneratedCSharpProgram.NoPartitionsReason).SourceText);
 
         // Act
         string row = GeneratedCodeCoverageReport.BuildRow("fact", "/x/prog.com", folder.Path);
@@ -53,6 +54,22 @@ public sealed class GeneratedCodeCoverageReportTest {
         columns[3].Should().BeEmpty();
         columns[4].Should().BeEmpty();
         columns[5].Should().BeEmpty();
+    }
+
+    /// <summary>A dump whose CFG could not be partitioned reports status no-generated-code.</summary>
+    [Fact]
+    public void FailedPartitioningIsReportedAsNoGeneratedCode() {
+        // Arrange
+        using TempFile folder = new("coverage");
+        string generatedDirectory = CreateGeneratedDirectory(folder.CreateDirectory("hash"));
+        File.WriteAllText(Path.Join(generatedDirectory, "CfgGeneratedOverrides.cs"),
+            GeneratedCSharpProgram.Empty(GeneratedCSharpProgram.PartitioningFailedReason).SourceText);
+
+        // Act
+        string row = GeneratedCodeCoverageReport.BuildRow("fact", "/x/prog.com", folder.Path);
+
+        // Assert
+        row.Split('\t')[2].Should().Be("no-generated-code");
     }
 
     /// <summary>A generated C# dump that compiles reports status ok with the method and line counts of

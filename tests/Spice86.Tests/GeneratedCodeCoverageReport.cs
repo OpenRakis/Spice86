@@ -2,6 +2,8 @@ namespace Spice86.Tests;
 
 using Microsoft.CodeAnalysis;
 
+using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Model;
+
 using System.Collections.Immutable;
 
 using Xunit;
@@ -20,7 +22,6 @@ internal static class GeneratedCodeCoverageReport {
     /// <summary>Name of the directory holding the generated C# dump files compiled by the report. The copy under GeneratedProject is a duplicate and is ignored.</summary>
     public const string GeneratedDirectoryName = "spice86dumpCfgGeneratedOverrides";
 
-    private const string NoPartitionsMarker = "// No CFG partitions were observed.";
     private const string NoGeneratedCodeStatus = "no-generated-code";
     private const string EmptyStatus = "empty";
     private const string OkStatus = "ok";
@@ -54,9 +55,9 @@ internal static class GeneratedCodeCoverageReport {
 
     /// <summary>
     /// Builds one report row: test name, program file name, status, compile error ids, method count
-    /// and line count of the generated C#. Status is <c>no-generated-code</c> when no dump was written,
-    /// <c>empty</c> when the dump holds no partition, <c>ok</c> when it compiles and
-    /// <c>compile-error</c> when it does not. The error, method and line columns are empty unless a
+    /// and line count of the generated C#. Status is <c>no-generated-code</c> when no dump was written
+    /// or the CFG could not be partitioned, <c>empty</c> when the dump holds no partition, <c>ok</c>
+    /// when it compiles and <c>compile-error</c> when it does not. The error, method and line columns are empty unless a
     /// dump was compiled.
     /// </summary>
     /// <param name="testName">Name of the test that ran the program.</param>
@@ -74,8 +75,12 @@ internal static class GeneratedCodeCoverageReport {
             return JoinColumns(testName, program, NoGeneratedCodeStatus, "", "", "");
         }
         string[] sources = generatedFiles.Select(File.ReadAllText).ToArray();
-        if (sources.Length == 1 && sources[0].StartsWith(NoPartitionsMarker, StringComparison.Ordinal)) {
+        if (sources.Contains(EmptySourceText(GeneratedCSharpProgram.NoPartitionsReason))) {
             return JoinColumns(testName, program, EmptyStatus, "", "", "");
+        }
+        if (sources.Contains(EmptySourceText(GeneratedCSharpProgram.PartitioningFailedReason))
+            || sources.Contains(EmptySourceText(GeneratedCSharpProgram.TruncatedReason))) {
+            return JoinColumns(testName, program, NoGeneratedCodeStatus, "", "", "");
         }
         GeneratedCompilation compilation = new GeneratedOverrideCompiler().Compile(sources);
         using MemoryStream peStream = compilation.PeStream;
@@ -91,6 +96,8 @@ internal static class GeneratedCodeCoverageReport {
         int lines = compilation.SyntaxTrees.Sum(tree => tree.GetText().Lines.Count);
         return JoinColumns(testName, program, status, errorIds, methods.ToString(), lines.ToString());
     }
+
+    private static string EmptySourceText(string reason) => GeneratedCSharpProgram.Empty(reason).SourceText;
 
     private static string? FindGeneratedDirectory(string exportFolder) {
         if (!Directory.Exists(exportFolder)) {

@@ -1,11 +1,13 @@
 namespace Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Model;
 
+using System.Text.RegularExpressions;
+
 /// <summary>
 /// Single source of truth for the names the C# generator bakes into its output: the generated namespace,
 /// the supplier class, the override class, and the dump file name. Centralized so the emitter, the dumper,
 /// and the state-dump file naming cannot drift out of sync.
 /// </summary>
-internal static class GeneratedOverrideNames {
+internal static partial class GeneratedOverrideNames {
     public const string GeneratedNamespace = "Spice86.Generated";
     public const string SupplierClassName = "CfgGeneratedOverrideSupplier";
     public const string OverrideClassName = "CfgGeneratedOverrides";
@@ -15,6 +17,23 @@ internal static class GeneratedOverrideNames {
 
     /// <summary>The file (without directory) holding the generated override supplier class.</summary>
     public const string SupplierFileName = SupplierClassName + ".cs";
+
+    /// <summary>Whether <paramref name="fileName"/> is a source file name the generator uses: an
+    /// override file, or a globals or tables class of a segment register or of a known segment.</summary>
+    public static bool IsGeneratedSourceFile(string fileName) =>
+        IsOverrideSourceFile(fileName) || DataClassFileName().IsMatch(fileName);
+
+    /// <summary>Whether <paramref name="fileName"/> is a name the generator uses for the supplier or
+    /// for a part of the override class.</summary>
+    public static bool IsOverrideSourceFile(string fileName) =>
+        fileName == SupplierFileName || OverridePartFileName().IsMatch(fileName);
+
+    [GeneratedRegex("^" + OverrideClassName
+        + @"(\.[0-9A-F]{4}(\.[0-9]+)?|\.Support\.(Wiring|Guards|Stubs(\.[0-9]+)?))?\.cs$")]
+    private static partial Regex OverridePartFileName();
+
+    [GeneratedRegex(@"^([C-G]s|Image(Minus)?[0-9A-F]{4}|Segment[0-9A-F]{4})(Globals|Tables)\.cs$")]
+    private static partial Regex DataClassFileName();
 
     /// <summary>The support file (without directory) holding the class declaration, segment
     /// fields, entry delegates and constructor registrations of the override class.</summary>

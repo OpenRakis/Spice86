@@ -9,11 +9,30 @@ using Spice86.Shared.Emulator.Memory;
 using System.Text;
 
 internal sealed class GeneratedCSharpProgram {
+    /// <summary>The <see cref="EmptyReason"/> of a program whose CFG is empty.</summary>
+    public const string NoPartitionsReason = "No CFG partitions were observed. The CFG is empty because no "
+        + "instruction ran and no recorded CFG was reloaded.";
+
+    /// <summary>The <see cref="EmptyReason"/> of a program whose CFG failed to partition.</summary>
+    public const string PartitioningFailedReason = "The CFG could not be partitioned into functions. The error "
+        + "logged for it has the cause.";
+
+    /// <summary>The <see cref="EmptyReason"/> of a program whose exported CFG is not complete.</summary>
+    public const string TruncatedReason = "The exported CFG is truncated.";
+
+    /// <summary>A program without files.</summary>
+    /// <param name="reason">Why there is no code.</param>
+    public static GeneratedCSharpProgram Empty(string reason) =>
+        new() { Files = [], Manifest = new GeneratedCodeManifest([]), EmptyReason = reason };
+
+    /// <summary>Why there is no code, or <c>null</c> when there is.</summary>
+    public string? EmptyReason { get; init; }
+
     /// <summary>
     /// The generated files in concatenation order: the supplier file, the main overrides file (fields
     /// and constructor), one or more files per code segment holding the methods, then one globals class
-    /// file per segment register the program accesses at constant offsets. Empty when no CFG partitions
-    /// were observed.
+    /// file per segment register the program accesses at constant offsets. Empty when no code was
+    /// generated.
     /// </summary>
     public required IReadOnlyList<GeneratedSourceFile> Files { get; init; }
 
@@ -25,13 +44,13 @@ internal sealed class GeneratedCSharpProgram {
 
     /// <summary>
     /// Golden form of the program: every file preceded by a <c>// ==== file: &lt;name&gt; ====</c>
-    /// marker line, files separated by one empty line. A single comment line when no CFG partitions
-    /// were observed.
+    /// marker line, files separated by one empty line. A single comment line with
+    /// <see cref="EmptyReason"/> when no code was generated.
     /// </summary>
     public string SourceText {
         get {
             if (Files.Count == 0) {
-                return "// No CFG partitions were observed.\n";
+                return $"// {EmptyReason}\n";
             }
             StringBuilder builder = new();
             for (int i = 0; i < Files.Count; i++) {

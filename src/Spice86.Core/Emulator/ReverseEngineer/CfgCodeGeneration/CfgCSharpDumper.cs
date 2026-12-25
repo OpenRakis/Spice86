@@ -29,7 +29,7 @@ internal sealed class CfgCSharpDumper {
     /// </summary>
     public GeneratedCSharpProgram Generate(CfgPartitionedProgram program, DumpProgressReporter progress) {
         if (program.Partitions.Count == 0) {
-            return new GeneratedCSharpProgram { Files = [], Manifest = new GeneratedCodeManifest([]) };
+            return GeneratedCSharpProgram.Empty(GeneratedCSharpProgram.NoPartitionsReason);
         }
 
         return _generator.Generate(program, progress);
@@ -37,16 +37,19 @@ internal sealed class CfgCSharpDumper {
 
     /// <summary>
     /// Writes every file of <paramref name="generated"/> into <paramref name="directory"/>, under the
-    /// file's own name. An empty program writes its single comment text under the overrides file name.
+    /// file's own name, and the manifest. An empty program writes its single comment text under the
+    /// overrides file name. The manifest is deleted first and written last, so a folder with a manifest has
+    /// all the files it describes.
     /// </summary>
     /// <param name="generated">The generated program, from <see cref="Generate"/>.</param>
     /// <param name="directory">The target directory; created if missing.</param>
     public void Write(GeneratedCSharpProgram generated, string directory) {
         Directory.CreateDirectory(directory);
-        DeleteStaleGeneratedFiles(directory, generated);
+        // First, so that a write that fails later does not leave a manifest of files that are gone.
+        File.Delete(Path.Join(directory, GeneratedCodeManifest.FileName));
+        DeleteStaleFiles(directory, generated, GeneratedOverrideNames.IsGeneratedSourceFile);
         if (generated.Files.Count == 0) {
             File.WriteAllText(Path.Join(directory, GeneratedOverrideNames.DumpFileSuffix), generated.SourceText);
-            return;
         }
         foreach (GeneratedSourceFile file in generated.Files) {
             File.WriteAllText(Path.Join(directory, file.Name), file.Text);
@@ -60,17 +63,15 @@ internal sealed class CfgCSharpDumper {
     }
 
 
-    /// <summary>Deletes the generated source files an earlier dump left directly in
-    /// <paramref name="directory"/> that <paramref name="generated"/> does not rewrite: a re-dump
+    /// <summary>Deletes the files directly in <paramref name="directory"/> whose name matches
+    /// <paramref name="isGenerated"/> and that <paramref name="generated"/> does not rewrite: a re-dump
     /// with another segment set would otherwise leave a partial class that no longer compiles.</summary>
-    private static void DeleteStaleGeneratedFiles(string directory, GeneratedCSharpProgram generated) {
+    private static void DeleteStaleFiles(string directory, GeneratedCSharpProgram generated,
+        Func<string, bool> isGenerated) {
         HashSet<string> kept = generated.Files.Select(file => file.Name).ToHashSet();
         foreach (string path in Directory.EnumerateFiles(directory)) {
             string name = Path.GetFileName(path);
-            bool isGenerated = name == GeneratedOverrideNames.SupplierFileName
-                || (name.StartsWith(GeneratedOverrideNames.OverrideClassName, StringComparison.Ordinal)
-                    && name.EndsWith(".cs", StringComparison.Ordinal));
-            if (isGenerated && !kept.Contains(name)) {
+            if (isGenerated(name) && !kept.Contains(name)) {
                 File.Delete(path);
             }
         }
@@ -79,18 +80,14 @@ internal sealed class CfgCSharpDumper {
     /// <summary>
     /// Emits a self-contained, runnable project (csproj + Program.cs + <paramref name="generated"/>'s source
     /// text as the overrides file) into <paramref name="projectDirectory"/>. Re-running overwrites the files in
-    /// place and removes the generated files of an earlier dump. An empty program (no partitions observed)
-    /// emits nothing, mirroring the <see cref="Generate"/> guard.
+    /// place and removes the other override files of an earlier dump. Users rewrite the generated code in this
+    /// project, so the globals and tables classes of an earlier dump stay: each one compiles on its own. For the
+    /// same reason, do not call it for an empty program.
     /// </summary>
-    /// <param name="program">The partitioned CFG program the overrides were generated for.</param>
     /// <param name="generated">The generated program, from <see cref="Generate"/>.</param>
     /// <param name="projectDirectory">The target project folder; created if missing.</param>
     /// <param name="expectedChecksum">Uppercase SHA-256 hex of the program, baked into Program.cs.</param>
-    public void WriteProject(CfgPartitionedProgram program, GeneratedCSharpProgram generated, string projectDirectory, string expectedChecksum) {
-        if (program.Partitions.Count == 0) {
-            return;
-        }
-
+    public void WriteProject(GeneratedCSharpProgram generated, string projectDirectory, string expectedChecksum) {
         Directory.CreateDirectory(projectDirectory);
 
         string csProjPath = Path.Join(projectDirectory, GeneratedProjectScaffolder.CsProjFileName);
@@ -98,7 +95,7 @@ internal sealed class CfgCSharpDumper {
 
         File.WriteAllText(csProjPath, BuildCsProjAndPropsForCurrentInstall(projectDirectory));
         File.WriteAllText(programPath, GeneratedProjectScaffolder.BuildProgramCs(expectedChecksum));
-        DeleteStaleGeneratedFiles(projectDirectory, generated);
+        DeleteStaleFiles(projectDirectory, generated, GeneratedOverrideNames.IsOverrideSourceFile);
         foreach (GeneratedSourceFile file in generated.Files) {
             File.WriteAllText(Path.Join(projectDirectory, file.Name), file.Text);
         }

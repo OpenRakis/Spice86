@@ -6,7 +6,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration;
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Model;
-using Spice86.Core.Emulator.ReverseEngineer.FunctionPartitioning.Model;
 
 using Xunit;
 
@@ -24,18 +23,6 @@ public class CfgCSharpDumperTest {
     private static readonly GeneratedCodeManifest EmptyManifest = new([]);
 
     private static CfgCSharpDumper NewDumper() => new(new CfgCSharpGenerator(), NullLogger.Instance);
-
-    private static CfgPartitionedProgram NonEmptyProgram() => new() {
-        Partitions = [new CfgCodePartition {
-            Id = 1,
-            Kind = CfgCodePartitionKind.Observed,
-            Name = "partition1",
-            Blocks = [],
-            Entries = []
-        }],
-        Transfers = [],
-        Inputs = GeneratorInputs.Empty
-    };
 
     [Fact]
     public void WriteWritesEveryFileIntoTheDirectoryUnderItsName() {
@@ -60,7 +47,7 @@ public class CfgCSharpDumperTest {
     public void WriteOfAnEmptyProgramWritesTheSingleCommentText() {
         // Arrange
         string directory = Path.Join(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
-        GeneratedCSharpProgram program = new() { Manifest = EmptyManifest, Files = [] };
+        GeneratedCSharpProgram program = GeneratedCSharpProgram.Empty(GeneratedCSharpProgram.NoPartitionsReason);
 
         try {
             // Act
@@ -85,7 +72,7 @@ public class CfgCSharpDumperTest {
 
         try {
             // Act
-            NewDumper().WriteProject(NonEmptyProgram(), program, directory, "00");
+            NewDumper().WriteProject(program, directory, "00");
 
             // Assert
             File.ReadAllText(legacyPath).Should().Be(MainFile.Text,
@@ -98,11 +85,23 @@ public class CfgCSharpDumperTest {
         }
     }
 
-    [Fact]
-    public void SecondWriteLeavesNoFileOfTheFirstProgram() {
+    [Theory]
+    [InlineData("CfgGeneratedOverrides.F000.cs")]
+    [InlineData("CfgGeneratedOverrides.F000.2.cs")]
+    [InlineData("CfgGeneratedOverrides.Support.Wiring.cs")]
+    [InlineData("CfgGeneratedOverrides.Support.Guards.cs")]
+    [InlineData("CfgGeneratedOverrides.Support.Stubs.cs")]
+    [InlineData("CfgGeneratedOverrides.Support.Stubs.2.cs")]
+    [InlineData("DsGlobals.cs")]
+    [InlineData("ImageMinus0010Tables.cs")]
+    [InlineData("Segment2000Globals.cs")]
+    public void SecondWriteLeavesNoFileOfTheFirstProgram(string staleFile) {
         // Arrange
         string directory = Path.Join(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
-        GeneratedCSharpProgram first = new() { Manifest = EmptyManifest, Files = [SupplierFile, MainFile, SegmentFile] };
+        GeneratedCSharpProgram first = new() {
+            Manifest = EmptyManifest,
+            Files = [SupplierFile, MainFile, new GeneratedSourceFile(staleFile, "// first program\n")]
+        };
         GeneratedCSharpProgram second = new() { Manifest = EmptyManifest, Files = [SupplierFile, MainFile] };
         CfgCSharpDumper dumper = NewDumper();
 
@@ -113,54 +112,62 @@ public class CfgCSharpDumperTest {
             dumper.Write(second, directory);
 
             // Assert
-            File.Exists(Path.Join(directory, SegmentFile.Name)).Should().BeFalse(
-                "the second program has no F000 segment file");
+            File.Exists(Path.Join(directory, staleFile)).Should().BeFalse("the second program has no such file");
         } finally {
             Directory.Delete(directory, recursive: true);
         }
     }
 
     [Fact]
-    public void SecondWriteProjectLeavesNoFileOfTheFirstProgram() {
+    public void SecondWriteProjectRemovesOnlyTheOverrideFilesOfTheFirstProgram() {
         // Arrange
         string directory = Path.Join(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
-        GeneratedCSharpProgram first = new() { Manifest = EmptyManifest, Files = [SupplierFile, MainFile, SegmentFile] };
+        GeneratedSourceFile globalsFile = new("Segment2000Globals.cs", "// globals\n");
+        GeneratedCSharpProgram first = new() { Manifest = EmptyManifest, Files = [SupplierFile, MainFile, SegmentFile, globalsFile] };
         GeneratedCSharpProgram second = new() { Manifest = EmptyManifest, Files = [SupplierFile, MainFile] };
         CfgCSharpDumper dumper = NewDumper();
 
         try {
-            dumper.WriteProject(NonEmptyProgram(), first, directory, "00");
+            dumper.WriteProject(first, directory, "00");
+            string globalsPath = Path.Join(directory, globalsFile.Name);
+            File.AppendAllText(globalsPath, "// user edit\n");
 
             // Act
-            dumper.WriteProject(NonEmptyProgram(), second, directory, "00");
+            dumper.WriteProject(second, directory, "00");
 
             // Assert
             File.Exists(Path.Join(directory, SegmentFile.Name)).Should().BeFalse(
-                "the second program has no F000 segment file");
+                "the second program has no F000 segment file, and a part of the first one does not compile with it");
+            File.ReadAllText(globalsPath).Should().Be(globalsFile.Text + "// user edit\n",
+                "a globals class compiles on its own and can hold the user's changes");
         } finally {
             Directory.Delete(directory, recursive: true);
         }
     }
 
-    [Fact]
-    public void SecondWriteKeepsTheUserFiles() {
-        // Arrange: after a first project write, the folder also holds a user file the generator
-        // knows nothing of.
+    [Theory]
+    [InlineData("Notes.cs")]
+    [InlineData("CfgGeneratedOverridesCustom.cs")]
+    [InlineData("CfgGeneratedOverrides.Custom.cs")]
+    [InlineData("Image10000Globals.cs")]
+    public void SecondWriteKeepsTheUserFiles(string userFile) {
+        // Arrange
         string directory = Path.Join(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         GeneratedCSharpProgram program = new() { Manifest = EmptyManifest, Files = [SupplierFile, MainFile] };
         CfgCSharpDumper dumper = NewDumper();
 
         try {
-            dumper.WriteProject(NonEmptyProgram(), program, directory, "00");
-            File.WriteAllText(Path.Join(directory, "Notes.cs"), "// user notes\n");
+            dumper.WriteProject(program, directory, "00");
+            File.WriteAllText(Path.Join(directory, userFile), "// user code\n");
 
             // Act
-            dumper.WriteProject(NonEmptyProgram(), program, directory, "00");
+            dumper.Write(program, directory);
+            dumper.WriteProject(program, directory, "00");
 
             // Assert
             File.Exists(Path.Join(directory, "Program.cs")).Should().BeTrue();
             File.Exists(Path.Join(directory, "Spice86.Generated.csproj")).Should().BeTrue();
-            File.Exists(Path.Join(directory, "Notes.cs")).Should().BeTrue();
+            File.Exists(Path.Join(directory, userFile)).Should().BeTrue("the generator never uses this name");
         } finally {
             Directory.Delete(directory, recursive: true);
         }
