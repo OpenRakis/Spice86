@@ -249,6 +249,12 @@ internal static class GeneratedCodeFeatureChecks {
         new(Contains, "(_, DL) = NearCall(biosSegment, 0x001A, () => unknown_F000_0039_F0039(AX, 0, CarryFlag));")
     ];
 
+    public static readonly GeneratedCodeCheck[] ConventionFlagParameters = [
+        new(Contains, "() => unknown_F000_0057_F0057(word1, flag1));"),
+        new(Contains, "flag1 = false;"),
+        new(Contains, "        unknown_F000_006D_F006D(DS, CarryFlag);\n        return;")
+    ];
+
     public static readonly GeneratedCodeCheck[] ConventionResolvedCalls = [
         new(Contains, "(AL, CX) = NearCall(biosSegment, 0x0120, () => unknown_F000_0123_F0123(word1));"),
         new(Contains, "NearCall(biosSegment, 0x004F, () => unknown_F000_0142_F0142(0x1111, DS));"),
