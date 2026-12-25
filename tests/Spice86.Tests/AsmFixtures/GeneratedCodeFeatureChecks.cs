@@ -209,6 +209,11 @@ internal static class GeneratedCodeFeatureChecks {
         new(Contains, "/// <summary>Inputs: BX, DS, flags, DF. Outputs: AX, BX, DS, flags, DF. Changes: AX, BX, DS, flags, DF.</summary>")
     ];
 
+    public static readonly GeneratedCodeCheck[] CcNestedCalls = [
+        new(Contains, "public virtual ushort unknown_F000_0044_F0044(ushort word1, ushort index, ushort word2) {"),
+        new(Contains, "unknown_F000_007E_F007E(ushort word1, ushort word2, ushort index, ushort index2, ushort word3) {")
+    ];
+
     public static readonly GeneratedCodeCheck[] CcSavedRegisters = [
         new(Contains, "(DI, SI) = Stack.Restore2();"),
         new(Contains, "AX = word1;")

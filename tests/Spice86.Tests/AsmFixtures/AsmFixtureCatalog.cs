@@ -1118,6 +1118,9 @@ internal static class AsmFixtureCatalog {
                 return ResultRegionFixture(new AsmRunSettings { BinName = binName }, ResultRegion(0x4A,
                     (0x40, 2, 0x0018), (0x42, 2, 0x0009), (0x44, 2, 0x0009),
                     (0x46, 2, 0x0005), (0x48, 2, 0x0001)));
+            case "cc_nested_calls":
+                return ResultRegionFixture(new AsmRunSettings { BinName = binName }, ResultRegion(0x46,
+                    (0x40, 2, 0x010B), (0x42, 2, 0x0305), (0x44, 2, 0x0008)));
             case "cc_register_leaf":
                 return ResultRegionFixture(new AsmRunSettings { BinName = binName }, ResultRegion(0x56,
                     (0x40, 2, 0x0007), (0x42, 2, 0x0030), (0x44, 1, 0x11), (0x45, 1, 0x22),
