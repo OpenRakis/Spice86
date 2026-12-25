@@ -52,6 +52,8 @@ When self-modifying code produces multiple variants at the same address and they
 
 A `SelectorNode` is always considered live - it can't go stale because it reads memory every time.
 
+Execution breakpoints do not fire on a `SelectorNode`, only on the variant it picks, so they fire once per executed instruction. When the breakpoint changes the bytes of that instruction, the CPU runs the new instruction without firing the breakpoint again. A selector does count as one cycle, and cycle breakpoints are checked on it.
+
 ## Signatures and Fields
 
 ### Signature
