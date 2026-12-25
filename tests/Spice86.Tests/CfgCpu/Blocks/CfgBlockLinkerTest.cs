@@ -263,6 +263,20 @@ public class CfgBlockLinkerTest : IDisposable {
     }
 
     [Fact]
+    public void ReplaceInstruction_MergesReturnJumpTargets() {
+        CfgInstruction[] instructions = BuildBlock(1);
+        CfgInstruction newInstr = CreateInstruction(new SegmentedAddress(0x2000, 0));
+        SegmentedAddress oldTarget = new(TargetSegment, 0);
+        SegmentedAddress newTarget = new(TargetSegment, 1);
+        instructions[0].ReturnJumpTargets.Add(oldTarget);
+        newInstr.ReturnJumpTargets.Add(newTarget);
+
+        _linker.ReplaceInstruction(instructions[0], newInstr);
+
+        newInstr.ReturnJumpTargets.Should().BeEquivalentTo([oldTarget, newTarget]);
+    }
+
+    [Fact]
     public void ReplaceInstruction_NonLiveOldWithLiveNew_FixesCounter() {
         CfgInstruction[] instructions = BuildBlock(3);
         CfgBlock block = GetContainingBlock(instructions[0]);

@@ -18,10 +18,11 @@ internal sealed class CfgPartitionEdgeAnnotator {
         foreach (CfgPartitionEdgeRecord edge in edgeIndex.EdgeRecords) {
             CfgCodePartition sourcePartition = partitionByBlock[edge.SourceBlock];
             CfgCodePartition targetPartition = partitionByBlock[edge.TargetBlock];
-            if (sourcePartition.Id == targetPartition.Id) {
+            CfgCodePartitionTransferKind transferKind = ClassifyPartitionExit(edge, index, sourcePartition);
+            // A dynamic return leaves the method even when it goes to an entry of the same one.
+            if (sourcePartition.Id == targetPartition.Id && transferKind != CfgCodePartitionTransferKind.DynamicReturn) {
                 continue;
             }
-            CfgCodePartitionTransferKind transferKind = ClassifyPartitionExit(edge, index, sourcePartition);
             CfgCodePartitionTransfer transfer = new() {
                 FromPartition = sourcePartition,
                 ToPartition = targetPartition,
@@ -53,6 +54,9 @@ internal sealed class CfgPartitionEdgeAnnotator {
         }
         if (edge.Kind == ClassifiedEdgeKind.CpuFault) {
             return CfgCodePartitionTransferKind.CpuFault;
+        }
+        if (edge.Kind == ClassifiedEdgeKind.ReturnJump) {
+            return CfgCodePartitionTransferKind.DynamicReturn;
         }
         if (edge.Kind == ClassifiedEdgeKind.RetTarget) {
             // Only CallContinuation qualifies: MisalignedCallContinuation means the ret

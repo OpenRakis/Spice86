@@ -49,6 +49,7 @@ public class CfgGraphReloadTest {
         ["selfmodifycall"],
         ["selfmodifyterminator"],
         ["lockprefix"],
+        ["return_jump_shared_return"],
     ];
 
     /// <summary>
@@ -148,6 +149,19 @@ public class CfgGraphReloadTest {
             // the canonical (sorted) JSON the exporter already produces deterministically.
             Assert.Equal(SerializeDump(original), SerializeDump(reExported));
         }
+    }
+
+    /// <summary>
+    /// <see cref="ReloadedGraphReExportsToSameDump"/> compares two exports, so it cannot see a field that
+    /// neither of them writes.
+    /// </summary>
+    [Fact]
+    public void DumpListsTheJumpTargetOfAReturn() {
+        CfgReloadDump dump = CaptureDump("return_jump_shared_return");
+
+        CfgReloadNodeInfo sharedReturn = Assert.Single(dump.Nodes, node => node.ReturnJumpTargets is not null);
+        Assert.Equal("F000:0036", sharedReturn.Addr);
+        Assert.Equal(["F000:0024"], sharedReturn.ReturnJumpTargets ?? []);
     }
 
     [Theory]

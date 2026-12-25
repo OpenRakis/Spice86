@@ -82,6 +82,7 @@ At this stage there are no partitions yet. The partitioner only knows which bloc
 - execution-context entry points become observed roots;
 - call targets become observed function roots;
 - CPU fault targets become observed execution-context roots;
+- targets of a return used as a jump become observed roots, also when they are the continuation of a call;
 - callback successors that moved CS:IP (an EXEC child's entry, a terminate's resume landing) become observed roots with an `execChildEntry` entry - the target runs a fresh activation and must not inline into the stub's partition.
 
 At least one observed root is required for a non-empty graph. If root collection finds none, partitioning fails with an `InvalidOperationException`; a graph with no execution-context entry, call target, or CPU fault handler target does not contain enough evidence to partition safely. After this validation, the partitioner grows ownership from the roots. If any block is still ownerless, it runs a rescue pass (see below) and re-grows. A block that is ownerless **and** has no incoming edge at all is genuine lost control-flow evidence and fails the ownerless-block guard; that signals the emulator/export path needs a fix.
@@ -250,10 +251,13 @@ Return transfer classification is intentionally delayed until this stage. The an
 | `MisalignedCallContinuation` | A post-call continuation reached after a suspicious or non-standard return. |
 | `RedirectedCallContinuation` | A post-call continuation whose return consumed the call's own frame but landed elsewhere (rewritten return address). |
 | `RetTarget` | A return instruction transferring to an observed return target. |
+| `ReturnJump` | A return instruction that went to its target at least once while no tracked call matched it, such as `push` and `ret` used as a jump. |
 | `CpuFault` | A faulting instruction transferring to a CPU fault handler context. |
 | `Jump` | A jump instruction transferring to its target. |
 
 These are internal edge kinds used by the partitioner. They are later converted into serialized partition transfer kinds.
+
+A `ReturnJump` target can be the instruction after a call that has already returned. The successor types alone cannot tell that jump from the real return of the call: both are a `Normal` edge from the return to the continuation. The emulator matches each return with the tracked calls when it executes, so it records the jump on the return instruction (`CfgInstruction.ReturnJumpTargets`, `returnJumpTargets` in the reload dump). One return can do both, for example a `ret` that two pieces of code share. Its edge is then a `ReturnJump`, because the jump needs an entry at the target.
 
 A `RedirectedCallContinuation` edge is recorded only when the return's stack pointer exactly matches the call frame's post-call stack address, which proves the call's own frame was consumed — a newer live frame always sits lower on the same stack segment, so a candidate shadowed by a newer frame at a higher or equal address is a stale frame and does not match. A fault handler that returns to the faulting instruction records `CallToReturn` instead: the CPU's own return address for a fault is the faulting instruction. Known limit: a stack match proves the call's frame was consumed, not that the target is code of the caller — a callee that rewrites its return address to another routine at the same stack level pulls that routine into the caller's partition unless it is already a root. Behaviour stays correct because the generated dispatch emits a real transfer; only the code structure is affected.
 
@@ -266,7 +270,8 @@ Current root sources are:
 - Execution-context entry points.
 - Call targets.
 - CPU fault handler targets.
-- Dynamic return targets when no aligned call-continuation evidence exists.
+- Targets of a `ReturnJump`.
+- Other return targets when no aligned call-continuation evidence exists.
 - Self-contained graph components created by non-assembly control transfers, such as code override continuations.
 - Rescue roots for ownership-preserving regions left ownerless after the grow phase (cycles entered only through return/fault/call edges, e.g. a suppressed aligned return target with no in-cycle call target or context entry).
 
@@ -289,6 +294,7 @@ It does not traverse:
 - `Call`, because the callee should be a separate partition.
 - `CpuFault`, because the handler is a separate execution context.
 - `RetTarget`, because a return must first be classified as structured or dynamic.
+- `ReturnJump`, because its target is a root.
 - Edges into another root, unless the edge loops back to the same root.
 
 At this stage a block can have more than one preliminary owner. That means it is shared code. `CfgPartitionAssembler` groups connected shared blocks into synthetic partitions. Non-shared blocks are assigned to the observed or entry partition that owns them.
@@ -321,7 +327,7 @@ Current entry kinds include:
 | `executionContextEntry` | Entry came from an execution context, such as startup or a fault/interrupt-like context. |
 | `functionEntry` | Entry came from a call target. |
 | `graphComponentEntry` | Entry came from a self-contained exported graph component, usually after non-assembly control flow such as a code override jump. |
-| `returnTargetEntry` | Entry came from a return target that does not match aligned call-continuation evidence. |
+| `returnTargetEntry` | Entry came from the target of a `ReturnJump`, or from a return target that does not match aligned call-continuation evidence. |
 | `sharedEntry` | Entry chosen for a synthetic shared partition. |
 | `execChildEntry` | Entry came from a stub callback that moved CS:IP to a fresh execution context - an EXEC child's program entry or a terminate's resume landing (`ClassifiedEdgeKind.CallbackMovedTarget`). Unlike `executionContextEntry` it is not an unknown way in: its callers are the `ExecChild` sites that name it, so the conventions bound its inputs and outputs by the parent continuations' demand instead of the whole reportable machine state. |
 
@@ -329,14 +335,14 @@ In short: `entries` records the observed evidence for entering the partition.
 
 ## Transfers
 
-A transfer is an outgoing control-flow edge from one partition to another. Transfers are emitted from classified instruction edges whose source and target blocks belong to different partitions.
+A transfer is an outgoing control-flow edge from one partition to another. Transfers are emitted from classified instruction edges whose source and target blocks belong to different partitions. A dynamic return to an entry of its own partition is a transfer too, because it leaves the generated method and enters it again.
 
 | Transfer kind | Meaning |
 |---|---|
 | `callOut` | A call from this partition into another partition. |
 | `cpuFault` | A faulting instruction transfers to a CPU fault handler partition. |
 | `alignedReturn` | A return whose target matches an observed call continuation. This behaves like a normal function return. |
-| `dynamicReturn` | A return whose target does not match an observed call continuation. This behaves more like a stack-sourced jump. |
+| `dynamicReturn` | A `ReturnJump`, or a return whose target does not match an observed call continuation. This behaves more like a stack-sourced jump. |
 | `crossPartitionFlow` | A non-call, non-fault, non-return transfer to another partition. |
 | `cyclicCrossPartitionFlow` | A cross-partition flow transfer that participates in an activation cycle. |
 

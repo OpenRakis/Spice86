@@ -6,6 +6,7 @@ using NSubstitute;
 
 using Spice86.Core.Emulator.CPU;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
+using Spice86.Core.Emulator.CPU.Exceptions;
 using Spice86.Core.Emulator.Function;
 using Spice86.Core.Emulator.Memory;
 using Spice86.Core.Emulator.Memory.Mmu;
@@ -34,8 +35,8 @@ public class FunctionHandlerReturnTrackingTest {
         context.FunctionHandler.Call(callType, firstEntry, ReturnAddress(0x0101), null, "first");
         context.FunctionHandler.Call(callType, secondEntry, ReturnAddress(0x0201), null, "second");
         context.FunctionHandler.Call(callType, thirdEntry, ReturnAddress(0x0301), null, "third");
-        // The callee pushed extra data, so the stack no longer sits at any frame's post-call level.
-        context.State.SP = (ushort)(context.State.SP - 2);
+        // The callee dropped the frames above the match, so the stack no longer sits at any frame's post-call level.
+        context.State.SP = (ushort)(context.State.SP + 2);
         WriteReturnAddressOnStack(context, callType, ReturnAddress(0x0201));
 
         context.FunctionHandler.Ret(callType, null);
@@ -165,6 +166,127 @@ public class FunctionHandlerReturnTrackingTest {
         context.FunctionHandler.DumpCallStack().Should().Contain("callee");
         retInstruction.CurrentCorrespondingCall.Should().BeNull();
         context.FunctionCatalogue.FunctionInformations[calleeEntry].UnalignedReturns.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void ReturnToOpenDeeperCallAddressIsRecordedAsJumpAndKeepsFrames() {
+        // Arrange: a recursive call, then a push and ret to the address where the outer call returns.
+        TestContext context = CreateContext();
+        CfgInstruction retInstruction = CreateInstruction(0x3000, 0xC3, InstructionKind.Return);
+        context.FunctionHandler.Call(CallType.NEAR16, EntryAddress(0x2000), ReturnAddress(0x1003), null, "outer");
+        context.State.SP = (ushort)(context.State.SP - 2);
+        context.FunctionHandler.Call(CallType.NEAR16, EntryAddress(0x2100), ReturnAddress(0x2003), null, "inner");
+        context.State.SP = (ushort)(context.State.SP - 2);
+        WriteReturnAddressOnStack(context, CallType.NEAR16, ReturnAddress(0x1003));
+
+        // Act
+        context.FunctionHandler.Ret(CallType.NEAR16, retInstruction);
+
+        // Assert
+        retInstruction.CurrentCorrespondingCall.Should().BeNull();
+        retInstruction.ReturnJumpTargets.Should().Equal(ReturnAddress(0x1003));
+        context.FunctionHandler.DumpCallStack().Should().Contain("outer").And.Contain("inner");
+    }
+
+    [Theory]
+    [InlineData(CallType.NEAR16, false)]
+    [InlineData(CallType.NEAR32, false)]
+    [InlineData(CallType.FAR16, false)]
+    [InlineData(CallType.FAR32, false)]
+    [InlineData(CallType.FAR32, true)]
+    [InlineData(CallType.INTERRUPT, false)]
+    [InlineData(CallType.INTERRUPT, true)]
+    [InlineData(CallType.INTERRUPT32, false)]
+    public void RetPastStackSegmentEndFaultsAndKeepsTrackedCall(CallType callType, bool withTrackedCall) {
+        // Arrange: the frame does not fit below the end of the segment, nor of the memory.
+        TestContext context = CreateContext();
+        if (withTrackedCall) {
+            context.FunctionHandler.Call(CallType.FAR16, EntryAddress(0x2000), ReturnAddress(0x1003), null, "callee");
+        }
+        context.State.SS = 0xFFFF;
+        context.State.SP = 0xFFFF;
+
+        // Act
+        Action act = () => context.FunctionHandler.Ret(callType, null);
+
+        // Assert
+        act.Should().Throw<CpuStackSegmentFaultException>();
+        context.FunctionHandler.DumpCallStack().Contains("callee").Should().Be(withTrackedCall);
+    }
+
+    [Theory]
+    [InlineData(CallType.NEAR32, 0x0100)]
+    [InlineData(CallType.FAR32, 0x0100)]
+    [InlineData(CallType.INTERRUPT32, 0x0100)]
+    // The CS slot does not fit below the end of the segment, but the return checks EIP first.
+    [InlineData(CallType.FAR32, 0xFFFA)]
+    [InlineData(CallType.INTERRUPT32, 0xFFFA)]
+    public void ReturnToEipAboveSegmentLimitIsLeftToTheInstruction(CallType callType, int stackPointer) {
+        // Arrange
+        TestContext context = CreateContext();
+        CfgInstruction retInstruction = CreateInstruction(0x3000, 0xC3, InstructionKind.Return);
+        context.State.SP = (ushort)stackPointer;
+        context.Memory.UInt32[0x3000, (ushort)stackPointer] = 0x14000;
+
+        // Act: once with no tracked call, once with a tracked call
+        context.FunctionHandler.Ret(callType, retInstruction);
+        context.FunctionHandler.Call(CallType.FAR16, EntryAddress(0x2000), ReturnAddress(0x1003), null, "callee");
+        context.FunctionHandler.Ret(callType, retInstruction);
+
+        // Assert
+        retInstruction.ReturnJumpTargets.Should().BeEmpty();
+        context.FunctionHandler.DumpCallStack().Should().Contain("callee");
+    }
+
+    [Theory]
+    [InlineData(CallType.FAR32, 0xFFFA)]
+    // Only the flags are past the end of the segment.
+    [InlineData(CallType.INTERRUPT, 0xFFFB)]
+    [InlineData(CallType.INTERRUPT32, 0xFFF7)]
+    public void ReturnThatFaultsAfterItsTargetIsNotRecordedAsJump(CallType callType, int stackPointer) {
+        // Arrange
+        TestContext context = CreateContext();
+        CfgInstruction retInstruction = CreateInstruction(0x3000, 0xCF, InstructionKind.Return);
+        context.State.SP = (ushort)stackPointer;
+
+        // Act: once with no tracked call, once with a tracked call
+        Action act = () => context.FunctionHandler.Ret(callType, retInstruction);
+        act.Should().Throw<CpuStackSegmentFaultException>();
+        context.FunctionHandler.Call(CallType.FAR16, EntryAddress(0x2000), ReturnAddress(0x1003), null, "callee");
+
+        // Assert
+        act.Should().Throw<CpuStackSegmentFaultException>();
+        retInstruction.ReturnJumpTargets.Should().BeEmpty();
+        context.FunctionHandler.DumpCallStack().Should().Contain("callee");
+    }
+
+    [Fact]
+    public void PeekWrapsAtEndOfStackSegment() {
+        // Arrange: iret pops IP at 3000:FFFE and CS at 3000:0000.
+        TestContext context = CreateContext();
+        context.State.SP = 0xFFFE;
+        context.Memory.UInt16[0x3000, 0xFFFE] = 0x1234;
+        context.Memory.UInt16[0x3000, 0x0000] = 0x5678;
+
+        // Act
+        SegmentedAddress? returnAddress = context.FunctionHandler.PeekReturnAddressOnMachineStack(CallType.INTERRUPT);
+
+        // Assert
+        returnAddress.Should().Be(new SegmentedAddress(0x5678, 0x1234));
+    }
+
+    [Fact]
+    public void ReturnWithoutTrackedCallIsRecordedAsJump() {
+        // Arrange
+        TestContext context = CreateContext();
+        CfgInstruction retInstruction = CreateInstruction(0x3000, 0xC3, InstructionKind.Return);
+        WriteReturnAddressOnStack(context, CallType.NEAR16, ReturnAddress(0x4000));
+
+        // Act
+        context.FunctionHandler.Ret(CallType.NEAR16, retInstruction);
+
+        // Assert
+        retInstruction.ReturnJumpTargets.Should().Equal(ReturnAddress(0x4000));
     }
 
     [Fact]

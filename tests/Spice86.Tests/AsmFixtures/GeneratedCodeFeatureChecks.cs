@@ -397,6 +397,15 @@ internal static class GeneratedCodeFeatureChecks {
         new(MethodSignature, "public virtual Action unknown_016E_0100_017E0() {")
     ];
 
+    /// <summary>The target of each jump starts a method. The continuation of the recursive call does not:
+    /// only the return of that call goes there.</summary>
+    public static readonly GeneratedCodeCheck[] ReturnJumpSameFunction = [
+        new(MethodSignature, "public virtual Action unknown_F000_004C_F004C() {"),
+        new(MethodSignature, "public virtual Action unknown_F000_0064_F0064() {"),
+        new(MethodSignature, "public virtual Action unknown_F000_007A_F007A() {"),
+        new(DoesNotContain, "unknown_F000_0092_F0092")
+    ];
+
     public static readonly GeneratedCodeCheck[] SaveRestorePairs = [
         new(Contains, "UInt16[word1, index + 8] = arg02;")
     ];

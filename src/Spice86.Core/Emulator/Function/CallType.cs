@@ -19,6 +19,9 @@ public enum CallType {
     /// <summary>For this call, CS, IP, and the flags are on the stack.</summary>
     INTERRUPT,
 
+    /// <summary>For this call, CS, EIP, and the 32-bit flags are on the stack.</summary>
+    INTERRUPT32,
+
     /// <summary>Same as INTERRUPT but not triggered by an instruction.</summary>
     EXTERNAL_INTERRUPT,
 

@@ -1,5 +1,5 @@
-; ownerlesscallcycle: reproduces a CFG function-partitioning failure on an
-; ownership-preserving call/loop cycle that no partition root can reach.
+; ownerlesscallcycle: an ownership-preserving call/loop cycle that is entered
+; only by a return used as a jump.
 ;
 ; The loop body forms a two-block ownership-preserving cycle:
 ;   loop_call (A): call helper        ; aligned call, continuation is loop_cont
@@ -9,12 +9,10 @@
 ; jump, so nothing calls A and A is not a call target.
 ;
 ; The loop is bootstrapped by pushing loop_cont and executing RET, i.e. a return
-; whose target is loop_cont. The partitioner classifies that as a return-target
-; edge, but suppresses promoting it to a root because loop_cont is also an
-; aligned call-continuation target. With that suppression and no call target,
-; execution-context entry, or CPU fault target inside the cycle, neither A nor B
-; gets a partition root: the whole cycle is ownerless. Before the
-; ownerless-region rescue, partitioning threw on this shape.
+; whose target is loop_cont. No call is open there, so the emulator records it as
+; a jump and loop_cont becomes a partition root, although it is also an aligned
+; call-continuation target. Without that record (an older reload dump), no root
+; reaches the cycle and the ownerless-region rescue has to give it one.
 ;
 ; compile it with fasm
 use16
@@ -25,9 +23,8 @@ start:
     mov sp, 0100h
     mov byte [cs:counter], 0
 
-    ; Bootstrap the loop by "returning" into its continuation block. This return
-    ; target is suppressed for root promotion because it is also the aligned
-    ; call-continuation of loop_call below.
+    ; Bootstrap the loop by "returning" into its continuation block, which is also
+    ; the aligned call-continuation of loop_call below.
     mov ax, loop_cont
     push ax
     ret

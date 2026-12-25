@@ -10,6 +10,7 @@ internal enum ClassifiedEdgeKind {
     MisalignedCallContinuation,
     RedirectedCallContinuation,
     RetTarget,
+    ReturnJump,
     CpuFault,
     Jump,
     /// <summary>A <c>callback</c> successor other than the next in-memory instruction: the stub

@@ -1003,6 +1003,18 @@ register_locals_across.spec	program	0	0	2	0	65	59	50	29	54	65	7	0	268	15	deviceC
 register_locals_across.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	25	0	-
 rep.spec	program	0	0	0	0	232	99	31	44	103	102	1	0	376	56	AluCalls<=0 CheckExternalEvents<=12 GotoStatements<=0 RawMemoryAccesses<=61 StatusFlagReads<=0
 rep.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	6	0	AluCalls<=0 CheckExternalEvents<=0 GotoStatements<=0 RawMemoryAccesses<=0 StatusFlagReads<=0
+return_jump_in_recursion.spec	program	0	0	0	0	5	7	5	1	2	2	0	0	59	1	-
+return_jump_in_recursion.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	23	0	-
+return_jump_interrupt32.spec	program	0	0	0	0	5	6	6	0	0	0	0	0	34	1	-
+return_jump_interrupt32.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	13	0	-
+return_jump_other_function.spec	program	0	0	0	0	4	9	9	0	0	0	0	0	48	1	-
+return_jump_other_function.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	22	0	-
+return_jump_same_function.spec	program	1	0	0	0	16	13	12	0	0	0	0	0	87	2	-
+return_jump_same_function.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	29	0	-
+return_jump_shared_return.spec	program	0	0	0	0	3	5	5	0	0	0	0	0	30	1	-
+return_jump_shared_return.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	16	0	-
+return_jump_top_level.spec	program	0	0	0	0	5	6	5	0	0	0	0	0	29	1	-
+return_jump_top_level.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
 returnedterminator.spec	program	0	0	0	0	0	2	2	0	0	0	0	0	6	0	-
 returnedterminator.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	4	0	-
 romwrite.spec	program	0	0	0	0	4	2	2	3	9	9	0	0	29	0	-

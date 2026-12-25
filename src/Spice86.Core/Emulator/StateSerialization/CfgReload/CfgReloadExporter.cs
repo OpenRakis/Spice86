@@ -116,13 +116,19 @@ internal sealed class CfgReloadExporter {
 
     private static CfgReloadNodeInfo BuildInstructionInfo(CfgInstruction instruction) {
         string sigHex = SigHex.Encode(instruction.Signature.SignatureValue);
+        string[]? returnJumpTargets = instruction.ReturnJumpTargets is { Count: > 0 } targets
+            ? targets.Select(address => address.ToString())
+                .OrderBy(s => s, StringComparer.Ordinal)
+                .ToArray()
+            : null;
         return new CfgReloadNodeInfo {
             Id = instruction.Id,
             Type = CfgReloadNodeType.Instruction,
             Addr = instruction.Address.ToString(),
             Bytes = sigHex,
             MaxSucc = instruction.MaxSuccessorsCount,
-            Speculative = instruction.IsSpeculative ? true : null
+            Speculative = instruction.IsSpeculative ? true : null,
+            ReturnJumpTargets = returnJumpTargets
         };
     }
 

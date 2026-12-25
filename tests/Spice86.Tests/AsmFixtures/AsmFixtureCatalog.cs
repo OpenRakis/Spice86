@@ -1740,6 +1740,96 @@ internal static class AsmFixtureCatalog {
         return MemoryFixture(settings, expectedMemory);
     }
 
+    /// <summary>Runs return_jump_same_function: ret, retf and iret jump to the instruction after a finished
+    /// call of their own function, and a recursive call returns there.</summary>
+    public static AsmFixture ReturnJumpSameFunction() {
+        byte[] expectedMemory = new byte[0x0C];
+        expectedMemory[0x00] = 0x03; // runs of near_top
+        expectedMemory[0x02] = 0x04; // runs of far_top
+        expectedMemory[0x04] = 0x05; // runs of interrupt_top
+        expectedMemory[0x06] = 0x02; // returns of the call in recursive
+        expectedMemory[0x08] = 0x03; // runs of the three leaves
+        expectedMemory[0x0B] = 0x01; // high byte of the final SP, 0x100
+        AsmRunSettings settings = new() {
+            BinName = "return_jump_same_function",
+            MaxCycles = 1000
+        };
+        return MemoryFixture(settings, expectedMemory);
+    }
+
+    /// <summary>Runs return_jump_other_function: a ret jumps to the instruction after a finished call of
+    /// another function, from a function of its own and from shared code.</summary>
+    public static AsmFixture ReturnJumpOtherFunction() {
+        byte[] expectedMemory = new byte[0x06];
+        expectedMemory[0x00] = 0x06; // runs of caller_top
+        expectedMemory[0x02] = 0x01; // runs of leaf
+        expectedMemory[0x05] = 0x01; // high byte of the final SP, 0x100
+        AsmRunSettings settings = new() {
+            BinName = "return_jump_other_function",
+            MaxCycles = 1000
+        };
+        return MemoryFixture(settings, expectedMemory);
+    }
+
+    /// <summary>Runs return_jump_shared_return: one ret goes to the same address as the return of a call
+    /// and as a jump.</summary>
+    public static AsmFixture ReturnJumpSharedReturn() {
+        byte[] expectedMemory = new byte[0x06];
+        expectedMemory[0x00] = 0x03; // runs of caller_top
+        expectedMemory[0x02] = 0x01; // runs of leaf
+        expectedMemory[0x05] = 0x01; // high byte of the final SP, 0x100
+        AsmRunSettings settings = new() {
+            BinName = "return_jump_shared_return",
+            MaxCycles = 1000
+        };
+        return MemoryFixture(settings, expectedMemory);
+    }
+
+    /// <summary>Runs return_jump_top_level: a ret jumps to the instruction after a finished call in the code
+    /// that starts the program, while no call is open.</summary>
+    public static AsmFixture ReturnJumpTopLevel() {
+        byte[] expectedMemory = new byte[0x06];
+        expectedMemory[0x00] = 0x03; // runs of start_top
+        expectedMemory[0x02] = 0x01; // runs of leaf
+        expectedMemory[0x05] = 0x01; // high byte of the final SP, 0x100
+        AsmRunSettings settings = new() {
+            BinName = "return_jump_top_level",
+            MaxCycles = 1000
+        };
+        return MemoryFixture(settings, expectedMemory);
+    }
+
+    /// <summary>Runs return_jump_interrupt32: an iretd jumps to the instruction after a finished call of its
+    /// own function.</summary>
+    public static AsmFixture ReturnJumpInterrupt32() {
+        byte[] expectedMemory = new byte[0x06];
+        expectedMemory[0x00] = 0x03; // runs of loop_top
+        expectedMemory[0x02] = 0x01; // runs of leaf
+        expectedMemory[0x05] = 0x01; // high byte of the final SP, 0x100
+        AsmRunSettings settings = new() {
+            BinName = "return_jump_interrupt32",
+            MaxCycles = 1000
+        };
+        return MemoryFixture(settings, expectedMemory);
+    }
+
+    /// <summary>Runs return_jump_in_recursion: a ret jumps to the address where an outer run of the
+    /// function still expects its own call to return.</summary>
+    public static AsmFixture ReturnJumpInRecursion() {
+        byte[] expectedMemory = new byte[0x0C];
+        expectedMemory[0x00] = 0x03; // runs of recursive_top
+        expectedMemory[0x02] = 0x01; // the jump in recursive ran
+        expectedMemory[0x04] = 0x03; // runs of helper_top
+        expectedMemory[0x06] = 0x01; // the jump in helper ran
+        expectedMemory[0x08] = 0x01; // returns to the call of helper
+        expectedMemory[0x0B] = 0x01; // high byte of the final SP, 0x100
+        AsmRunSettings settings = new() {
+            BinName = "return_jump_in_recursion",
+            MaxCycles = 1000
+        };
+        return MemoryFixture(settings, expectedMemory);
+    }
+
     /// <summary>Runs convention_conditional_flag_input: the four stored DL bytes prove the callee's
     /// <c>setc</c> sees the caller's CF when <c>shl ax,cl</c> leaves it unchanged (CL=0).</summary>
     public static AsmFixture ConventionConditionalFlagInput() {
@@ -1888,7 +1978,7 @@ internal static class AsmFixtureCatalog {
             result.Memory.UInt32[0x046C].Should().Be(1u, "intchain: the INT 8 handler increments the BIOS tick counter once"));
     }
 
-    /// <summary>Runs ownerlesscallcycle: the rescued cycle turned the counter byte and AL to 3.</summary>
+    /// <summary>Runs ownerlesscallcycle: the call cycle turned the counter byte and AL to 3.</summary>
     public static AsmFixture OwnerlessCallCycle() {
         return ResultFixture(new AsmRunSettings { BinName = "ownerlesscallcycle", MaxCycles = 1000 }, result => {
             result.Memory.UInt8[0xF000, result.Memory.UInt16[0, 0x612]].Should().Be(3,

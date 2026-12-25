@@ -75,6 +75,8 @@ internal sealed class CfgPartitionEdgeCollector {
             (true, _, _, InstructionSuccessorType.CallToReturn) => ClassifiedEdgeKind.CallContinuation,
             (true, _, _, InstructionSuccessorType.CallToMisalignedReturn) => ClassifiedEdgeKind.MisalignedCallContinuation,
             (true, _, _, InstructionSuccessorType.CallToRedirectedReturn) => ClassifiedEdgeKind.RedirectedCallContinuation,
+            (_, true, _, InstructionSuccessorType.Normal) when instruction.ReturnJumpTargets.Contains(target.Address)
+                => ClassifiedEdgeKind.ReturnJump,
             (_, true, _, InstructionSuccessorType.Normal) => ClassifiedEdgeKind.RetTarget,
             (_, _, true, InstructionSuccessorType.Normal) => ClassifiedEdgeKind.Jump,
             _ => ClassifiedEdgeKind.FallthroughOrInternal,

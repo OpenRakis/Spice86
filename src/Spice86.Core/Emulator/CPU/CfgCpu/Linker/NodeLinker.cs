@@ -207,6 +207,7 @@ public class NodeLinker : InstructionReplacer {
         // Carry the speculative-wiring provenance too, so the replacement instruction keeps the ability
         // to have those edges re-typed by a later observed link.
         newInstruction.SpeculativelyWiredSuccessors.UnionWith(oldInstruction.SpeculativelyWiredSuccessors);
+        newInstruction.ReturnJumpTargets.UnionWith(oldInstruction.ReturnJumpTargets);
     }
 
     private void AttachToNext(ICfgNode current, ICfgNode next) {
