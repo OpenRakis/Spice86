@@ -666,6 +666,12 @@ internal static class AsmScenarioCatalog {
             // NearCallReturnedElsewhere reports a redirected return.
             AsmScenario.FromFixture("multimisalignedcall", AsmFixtureCatalog.MultiMisalignedCall),
             AsmScenario.FromFixture("redirectedreturn", AsmFixtureCatalog.RedirectedReturn),
+            // call_returns_into_other_function lands past the operand byte too, but the landing is the entry
+            // of another method: the calling method goes there when the call has returned.
+            AsmScenario.FromFixture("call_returns_into_other_function", AsmFixtureCatalog.CallReturnsIntoOtherFunction),
+            // call_next_instruction calls the address its return would go to, but never returns there: the edge
+            // to that address is the call.
+            AsmScenario.FromFixture("call_next_instruction", AsmFixtureCatalog.CallNextInstruction),
             AsmScenario.FromFixture("stalestackframes", AsmFixtureCatalog.StaleStackFrames),
             // stack_esp_high_bits proves the stack helpers write only the low 16 bits of ESP:
             // the mov esp write of the high half must survive push/pop and 16-bit and 32-bit
@@ -839,6 +845,9 @@ internal static class AsmScenarioCatalog {
                 .WithEngineAssertions(AsmScenarioEngineAssertions.PartitionSharedTail)),
             PartitionScenario("partition_multi_entry_dominated_shared", AsmScenarioEngineAssertions.PartitionMultiEntryDominatedShared),
             PartitionScenario("partition_multi_entry_irreducible_shared", AsmScenarioEngineAssertions.PartitionMultiEntryIrreducibleShared),
+            // Two entries of one method at the same offset in two segments: the load offset of the second entry
+            // equals the offset of the primary one, which is entered with load offset 0.
+            AsmScenario.FromFixture("partition_multi_entry_same_offset", AsmFixtureCatalog.PartitionMultiEntrySameOffset),
             // The shared region's two exits are each reached from both entries and do not reach each other, so
             // the blocks no single entry dominates form two unconnected regions. Partitioning must keep both.
             PartitionScenario("partition_multi_entry_disconnected_shared", AsmScenarioEngineAssertions.PartitionMultiEntryDisconnectedShared),

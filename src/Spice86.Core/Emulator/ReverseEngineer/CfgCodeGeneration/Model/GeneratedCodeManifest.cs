@@ -88,7 +88,12 @@ public sealed record GeneratedCodeManifest(IReadOnlyList<GeneratedMethodManifest
 /// <param name="Sites">The branch probes printed in the method, in site number order.</param>
 public sealed record GeneratedMethodManifest(string Name, IReadOnlyList<MethodEntryManifest> Entries,
     IReadOnlyList<MethodValueManifest> Parameters, IReadOnlyList<MethodValueManifest> Outputs,
-    IReadOnlyList<ProbeSiteManifest> Sites);
+    IReadOnlyList<ProbeSiteManifest> Sites) {
+    /// <summary>Where control leaves the method for code of the program other than by calling a method or by
+    /// returning to its caller, by source address. Exits that end the program and paths that fail as
+    /// untested are not listed.</summary>
+    public IReadOnlyList<ControlTransferManifest> Transfers { get; init; } = [];
+}
 
 /// <summary>An address a generated method can be entered at.</summary>
 /// <param name="Segment">The code segment.</param>
