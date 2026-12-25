@@ -20,7 +20,10 @@ internal enum UntypedReason {
     ReturnEffectDiffers,
     /// <summary>A tail call target stayed untyped, so the method and its unconfirmed targets lose
     /// their signatures: the detail holds the unconfirmed entry.</summary>
-    TailCallTargetUntyped
+    TailCallTargetUntyped,
+    /// <summary>An earlier preparation round lost the method's typed signature, or this round needs a
+    /// parameter that an earlier one dropped.</summary>
+    SignatureLost
 }
 
 /// <summary>One method the typed-signature analysis refused, the first rule that refused it and an

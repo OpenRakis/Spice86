@@ -41,8 +41,10 @@ hardware interrupts and scheduled events still matter.
    that does not converge within the round cap gets the conservative set and is reported in the
    dump log. `ProgramAnalysis` then computes the program-wide analyses, and a second preparation
    round re-prepares methods under the observed conventions until the consumed facts cover the
-   demand. Round-1 preparation, the re-preparation rounds and the two calling-convention fixed
-   points run in parallel with `GeneratorOptions.MaxDegreeOfParallelism` (internal, default the
+   demand. Each consumed fact moves in one direction, so the rounds end: a parameter that a typed
+   signature dropped does not come back, and a method that lost its signature stays untyped.
+   Round-1 preparation, the re-preparation rounds and the two calling-convention fixed points run in
+   parallel with `GeneratorOptions.MaxDegreeOfParallelism` (internal, default the
    processor count); merges in plan order, printing and branch-probe generation stay sequential
    (probe numbering is part of the output). Components used during preparation are immutable after
    construction or locked (`HardwareInterruptEffectBuilder`, the call-landing table of
