@@ -1,10 +1,10 @@
 namespace Spice86.Tests.UI;
 
+using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 
+using AvaloniaHex;
 using AvaloniaHex.Document;
-
-using Xunit;
 
 using FluentAssertions;
 
@@ -44,7 +44,7 @@ typedef struct PlayerState {
     private const ushort SegmentedPlayerOffset = 0x0020;
     private const int SegmentedPlayerLinearAddress = (SegmentedPlayerSegment << 4) + SegmentedPlayerOffset;
 
-    [Fact]
+    [AvaloniaFact]
     public void StructureView_ParsesProvidedHeader_AndExposesStructureInAutoCompleteSource() {
         // Arrange
         byte[] programImage = CreateProgramImage();
@@ -60,7 +60,7 @@ typedef struct PlayerState {
         viewModel.IsAddressableMemory.Should().BeTrue();
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void StructureView_UsesAbsoluteAddress_AndHydratesMembersFromProgramMemory() {
         // Arrange
         byte[] programImage = CreateProgramImage();
@@ -86,7 +86,7 @@ typedef struct PlayerState {
         viewModel.StructureMemory.Length.Should().Be((ulong)PlayerStateSize);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void StructureView_UsesSegmentOffsetAddress_AndReadsExpectedRecord() {
         // Arrange
         byte[] programImage = CreateProgramImage();
@@ -111,7 +111,7 @@ typedef struct PlayerState {
         posNode.Value.Should().Be("0x0309FFF6");
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void StructureView_RefreshesHydratedValues_WhenPauseEventIsRaised() {
         // Arrange
         byte[] programImage = CreateProgramImage();
@@ -133,7 +133,7 @@ typedef struct PlayerState {
         refreshedHpNode.Value.Should().Be("512 [0x0200]");
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void StructureView_UsesSelectionSliceProgram_AsNonAddressableDocument() {
         // Arrange
         byte[] programImage = CreateProgramImage();
@@ -152,6 +152,62 @@ typedef struct PlayerState {
         StructureMemberNode hpNode = RequireRootMember(viewModel, "hp");
         nameNode.Value.Should().Be("\"INDYJONE\"");
         hpNode.Value.Should().Be("300 [0x012C]");
+    }
+
+    [AvaloniaFact]
+    public void StructureView_AllowsMemoryEdits_OnlyWhilePaused() {
+        // Arrange
+        using StructureViewModel viewModel = CreateAddressableViewModel(CreateProgramImage(), out _, out _, out PauseHandler pauseHandler);
+        StructureView view = new() { DataContext = viewModel };
+        ShowWindowAndWait(view);
+        HexEditor hexEditor = view.GetControl<HexEditor>("StructureHexEditor");
+        bool enabledBeforePause = hexEditor.IsEffectivelyEnabled;
+
+        // Act
+        pauseHandler.RequestPause("structure-view-ui-test-edit");
+        ProcessUiEvents();
+        bool enabledWhilePaused = hexEditor.IsEffectivelyEnabled;
+        pauseHandler.Resume();
+        ProcessUiEvents();
+        bool enabledAfterResume = hexEditor.IsEffectivelyEnabled;
+
+        // Assert
+        (enabledBeforePause, enabledWhilePaused, enabledAfterResume).Should().Be((false, true, false));
+
+        // Cleanup
+        CloseWindowAndWait(view);
+    }
+
+    [AvaloniaFact]
+    public void MemoryDocument_IgnoresEdits_WhenNotPaused() {
+        // Arrange
+        using StructureViewModel viewModel = CreateAddressableViewModel(CreateProgramImage(), out _, out Memory memory, out PauseHandler pauseHandler);
+        memory.UInt8[0x10] = 1;
+
+        // Act
+        viewModel.StructureMemory.WriteBytes(0x10, [2]);
+        byte afterEditWhileRunning = memory.UInt8[0x10];
+        pauseHandler.RequestPause("structure-view-ui-test-write");
+        viewModel.StructureMemory.WriteBytes(0x10, [3]);
+
+        // Assert
+        (afterEditWhileRunning, memory.UInt8[0x10]).Should().Be(((byte)1, (byte)3));
+    }
+
+    [AvaloniaFact]
+    public void StructureView_DisposesItsViewModel_WhenClosed() {
+        // Arrange
+        using StructureViewModel viewModel = CreateAddressableViewModel(CreateProgramImage(), out _);
+        int disposed = 0;
+        viewModel.Disposed += (_, _) => disposed++;
+        StructureView view = new() { DataContext = viewModel };
+        ShowWindowAndWait(view);
+
+        // Act
+        CloseWindowAndWait(view);
+
+        // Assert
+        disposed.Should().Be(1);
     }
 
     private static StructType RequireStructure(StructureViewModel viewModel, string name) {
@@ -195,11 +251,11 @@ typedef struct PlayerState {
 
         ILogger logger = Substitute.For<ILogger>();
         pauseHandler = CreatePauseHandler(logger);
-        DataMemoryDocument document = new(memory, 0, (uint)programImage.Length);
+        DataMemoryDocument document = new(memory, pauseHandler, 0, (uint)programImage.Length);
 
         StructureInformation info = ParseHeader();
         Hydrator hydrator = CreateHydrator();
-        return new StructureViewModel(info, state, hydrator, document, pauseHandler);
+        return new StructureViewModel(info, state, hydrator, document, pauseHandler, CreateUIDispatcher());
     }
 
     private StructureViewModel CreateNonAddressableViewModel(byte[] slice) {
@@ -210,7 +266,7 @@ typedef struct PlayerState {
         StructureInformation info = ParseHeader();
         Hydrator hydrator = CreateHydrator();
         MemoryBinaryDocument document = new(slice);
-        return new StructureViewModel(info, state, hydrator, document, pauseHandler);
+        return new StructureViewModel(info, state, hydrator, document, pauseHandler, CreateUIDispatcher());
     }
 
     private static byte[] CreateProgramImage() {

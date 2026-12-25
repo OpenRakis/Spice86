@@ -52,7 +52,11 @@ public partial class StructureViewModel : ViewModelBase, IDisposable {
     [ObservableProperty]
     private IBinaryDocument _structureMemory;
 
+    [ObservableProperty]
+    private bool _isPaused;
+
     private readonly IPauseHandler _pauseHandler;
+    private readonly IUIDispatcher _uiDispatcher;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="StructureViewModel" /> class.
@@ -62,8 +66,10 @@ public partial class StructureViewModel : ViewModelBase, IDisposable {
     /// <param name="hydrator">The hydrator used for creating structure members from binary data.</param>
     /// <param name="data">The binary document representing the memory to be displayed and interacted with.</param>
     /// <param name="pauseHandler">The pause handler for the emulator</param>
+    /// <param name="uiDispatcher">The dispatcher of the UI thread.</param>
     public StructureViewModel(StructureInformation structureInformation, State state,
-        Hydrator hydrator, IBinaryDocument data, IPauseHandler pauseHandler) {
+        Hydrator hydrator, IBinaryDocument data, IPauseHandler pauseHandler,
+        IUIDispatcher uiDispatcher) {
         _state = state;
         _structureInformation = structureInformation;
         _hydrator = hydrator;
@@ -72,7 +78,11 @@ public partial class StructureViewModel : ViewModelBase, IDisposable {
         _availableStructures = new AvaloniaList<StructType>(structureInformation.Structs.Values);
         _isAddressableMemory = data is DataMemoryDocument;
         _pauseHandler = pauseHandler;
+        _uiDispatcher = uiDispatcher;
         _pauseHandler.Paused += OnPaused;
+        _pauseHandler.Resumed += PostIsPaused;
+        // After the subscriptions, so that no change is missed.
+        _isPaused = pauseHandler.IsPaused;
     }
 
     /// <summary>
@@ -96,6 +106,11 @@ public partial class StructureViewModel : ViewModelBase, IDisposable {
     /// allowing the subscriber to react and adjust the view accordingly.
     /// </summary>
     public event EventHandler<AddressChangedMessage>? RequestScrollToAddress;
+
+    /// <summary>
+    /// Event that is raised when the view model is disposed, so that its creator can release it.
+    /// </summary>
+    public event EventHandler? Disposed;
 
     /// <summary>
     /// Handles changes to the structure information, updating the available structures and re-selecting the previously
@@ -135,8 +150,11 @@ public partial class StructureViewModel : ViewModelBase, IDisposable {
     /// Update the view when the application is paused.
     /// </summary>
     private void OnPaused() {
+        PostIsPaused();
         Update();
     }
+
+    private void PostIsPaused() => _uiDispatcher.Post(() => IsPaused = _pauseHandler.IsPaused);
 
     /// <summary>
     /// Updates the view based on the current selection and state, such as the selected structure and memory address.
@@ -183,6 +201,8 @@ public partial class StructureViewModel : ViewModelBase, IDisposable {
     /// </summary>
     public void Dispose() {
         _pauseHandler.Paused -= OnPaused;
+        _pauseHandler.Resumed -= PostIsPaused;
+        Disposed?.Invoke(this, EventArgs.Empty);
         GC.SuppressFinalize(this);
     }
 }

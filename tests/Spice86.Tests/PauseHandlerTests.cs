@@ -61,6 +61,39 @@ public class PauseHandlerTests {
     }
 
     [Fact]
+    public async Task TryRunWhilePaused_KeepsThePauseUntilTheActionReturns() {
+        using PauseHandler handler = new(NullLogger.Instance);
+        using ManualResetEventSlim resuming = new(false);
+        handler.RequestPause();
+        Task resume = Task.CompletedTask;
+        bool pausedDuringAction = false;
+
+        bool ran = handler.TryRunWhilePaused(() => {
+            resume = Task.Run(() => {
+                resuming.Set();
+                handler.Resume();
+            });
+            resuming.Wait(GuardTimeout);
+            pausedDuringAction = !resume.Wait(TimeSpan.FromMilliseconds(100)) && handler.IsPaused;
+        });
+        await resume;
+
+        ran.Should().BeTrue();
+        pausedDuringAction.Should().BeTrue("the resume waits for the action");
+        handler.IsPaused.Should().BeFalse();
+    }
+
+    [Fact]
+    public void TryRunWhilePaused_WhenNotPaused_DoesNotRunTheAction() {
+        using PauseHandler handler = new(NullLogger.Instance);
+        bool executed = false;
+
+        handler.TryRunWhilePaused(() => executed = true).Should().BeFalse();
+
+        executed.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task RequestPauseAndWait_WhenResumedBeforeAcknowledgement_Throws() {
         using PauseHandler handler = new(NullLogger.Instance);
         // Register an execution thread that never acknowledges, so the request stays pending.

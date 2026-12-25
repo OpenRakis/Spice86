@@ -467,7 +467,7 @@ public partial class MemoryViewModel : ViewModelWithErrorDialogAndMemoryBreakpoi
             !GetIsMemoryRangeValid(startAddress, endAddress, 0)) {
             return;
         }
-        DataMemoryDocument = new DataMemoryDocument(_memory,
+        DataMemoryDocument = new DataMemoryDocument(_memory, _pauseHandler,
             startAddress.Value, endAddress.Value);
         DataMemoryDocument.MemoryReadInvalidOperation += OnMemoryReadInvalidOperation;
     }

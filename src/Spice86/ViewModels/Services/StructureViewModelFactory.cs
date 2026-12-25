@@ -28,14 +28,17 @@ public class StructureViewModelFactory : IStructureViewModelFactory {
     private readonly Configuration _configuration;
     private readonly ILogger _logger;
     private readonly IPauseHandler _pauseHandler;
+    private readonly IUIDispatcher _uiDispatcher;
 
     public event EventHandler? StructureInformationChanged;
 
-    public StructureViewModelFactory(Configuration configuration, State state, ILogger logger, IPauseHandler pauseHandler) {
+    public StructureViewModelFactory(Configuration configuration, State state, ILogger logger, IPauseHandler pauseHandler,
+        IUIDispatcher uiDispatcher) {
         _logger = logger;
         _state = state;
         _configuration = configuration;
         _pauseHandler = pauseHandler;
+        _uiDispatcher = uiDispatcher;
 
         if (!TryGetHeaderFilePath(out string headerFilePath)) {
             return;
@@ -55,8 +58,10 @@ public class StructureViewModelFactory : IStructureViewModelFactory {
             throw new InvalidOperationException("Factory not initialized.");
         }
 
-        var viewModel = new StructureViewModel(_structureInformation, _state, _hydrator, data, _pauseHandler);
+        var viewModel = new StructureViewModel(_structureInformation, _state, _hydrator, data, _pauseHandler,
+            _uiDispatcher);
         StructureInformationChanged += viewModel.OnStructureInformationChanged;
+        viewModel.Disposed += (_, _) => StructureInformationChanged -= viewModel.OnStructureInformationChanged;
 
         return viewModel;
     }

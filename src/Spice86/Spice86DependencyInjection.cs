@@ -882,7 +882,7 @@ public class Spice86DependencyInjection : IDisposable {
             cfgCpuTabPlugin.Register(_debuggerTabRegistry);
 
             StructureViewModelFactory structureViewModelFactory = new(configuration,
-                state, loggerService, pauseHandler);
+                state, loggerService, pauseHandler, mainWindowServices.UiDispatcher);
 
             MemoryTabPlugin memoryTabPlugin = new(memory, memoryDataExporter, state, stack,
                 breakpointsViewModel, pauseHandler, messenger, mainWindowServices.UiDispatcher,

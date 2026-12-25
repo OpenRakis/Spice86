@@ -75,4 +75,12 @@ public class AddressReadWriteBreakpoints {
         _writeBreakPoints.TriggerMatchingBreakPoints(address);
     }
 
+    /// <summary>
+    /// Triggers only the write breakpoints that track parsed code at the specified address.
+    /// </summary>
+    /// <param name="address">The address a write that skips breakpoints is about to change.</param>
+    internal void MonitorUnmonitoredWrite(uint address) {
+        _writeBreakPoints.TriggerCodeTrackingBreakPoints(address);
+    }
+
 }
