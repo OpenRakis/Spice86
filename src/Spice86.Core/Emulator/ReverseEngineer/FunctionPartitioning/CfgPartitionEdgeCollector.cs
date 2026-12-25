@@ -69,6 +69,9 @@ internal sealed class CfgPartitionEdgeCollector {
             // entry, a terminate's resume landing): the target is not this activation's code.
             return ClassifiedEdgeKind.CallbackMovedTarget;
         }
+        if (successorType == InstructionSuccessorType.Normal && IsIntoFallthroughToContinuation(instruction, target)) {
+            return ClassifiedEdgeKind.FallthroughOrInternal;
+        }
         return (instruction.IsCall, instruction.IsReturn, instruction.IsJump, successorType) switch {
             (_, _, _, InstructionSuccessorType.CpuFault) => ClassifiedEdgeKind.CpuFault,
             (true, _, _, InstructionSuccessorType.Normal) => ClassifiedEdgeKind.Call,
@@ -80,6 +83,16 @@ internal sealed class CfgPartitionEdgeCollector {
             _ => ClassifiedEdgeKind.FallthroughOrInternal,
         };
     }
+
+    /// <summary>
+    /// Whether a Normal edge is the fallthrough of an <c>into</c> whose interrupt also returned to
+    /// <paramref name="target"/>: the target is then code of this activation, not the entry of a callee.
+    /// </summary>
+    private static bool IsIntoFallthroughToContinuation(CfgInstruction instruction, ICfgNode target) =>
+        instruction.IsConditionalCall
+        && target.Address == instruction.NextInMemoryAddress32.ToSegmentedAddress()
+        && instruction.SuccessorsPerType.TryGetValue(InstructionSuccessorType.CallToReturn, out ISet<ICfgNode>? continuations)
+        && continuations.Contains(target);
 
     private static void AddEdgeRecord(
         List<CfgPartitionEdgeRecord> edgeRecords,

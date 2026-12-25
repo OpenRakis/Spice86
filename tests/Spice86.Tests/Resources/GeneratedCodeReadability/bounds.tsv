@@ -527,6 +527,8 @@ cmos_ports.ivt.spec	program	0	0	0	9	10	13	9	1	4	3	0	0	61	2	deviceCalls.Cmos>=7
 cmos_ports.ivt.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	110	1	-
 cmpneg.spec	program	0	0	0	0	0	5	5	0	0	0	0	0	84	1	-
 cmpneg.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
+code_after_call_runs_twice.spec	program	0	0	0	0	33	19	19	0	0	0	0	0	71	3	-
+code_after_call_runs_twice.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	19	0	-
 commit_file_buffers.a20.ivt.spec	program	0	0	0	1	15	16	14	3	20	21	7	0	78	5	StringServiceCalls>=1 serviceCalls.Dos>=13
 commit_file_buffers.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	137	1	-
 compiled_compiler_idioms.ivt.spec	program	1	0	0	0	2064	1269	793	242	762	547	94	0	3661	222	serviceCalls.Dos>=7
@@ -885,6 +887,8 @@ interrupt_handler_changes_register.spec	program	0	0	2	0	5	10	10	0	0	0	0	0	33	1	d
 interrupt_handler_changes_register.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
 interrupt_handler_partial_inputs.spec	program	0	0	3	0	8	13	13	1	2	3	0	0	44	4	deviceCalls.Pit>=1
 interrupt_handler_partial_inputs.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	8	0	-
+into_both_outcomes.spec	program	6	1	0	0	29	39	36	5	6	7	0	0	164	5	-
+into_both_outcomes.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	48	0	-
 ioports.failport.spec	program	0	0	0	28	4	13	13	8	18	22	0	0	75	6	-
 ioports.failport.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
 irqpending.spec	program	0	0	2	0	11	12	9	2	3	4	0	0	50	3	-

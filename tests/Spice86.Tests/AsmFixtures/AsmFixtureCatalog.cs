@@ -1572,6 +1572,13 @@ internal static class AsmFixtureCatalog {
                     result.Memory.UInt16[0x2000, 0x602].Should().Be(0x2000, $"{binName}: start sets SS to 0x2000");
                     result.Memory.UInt16[0x2000, 0x600].Should().Be(0x1000, $"{binName}: the stack is balanced at the end");
                 });
+            case "code_after_call_runs_twice":
+                return ResultRegionFixture(new AsmRunSettings { BinName = binName }, ResultRegion(0x43,
+                    (0x40, 1, 0x02), (0x41, 1, 0x02), (0x42, 1, 0x02)));
+            case "into_both_outcomes":
+                return ResultRegionFixture(new AsmRunSettings { BinName = binName, MaxCycles = 1000 }, ResultRegion(0x5A,
+                    (0x40, 2, 0x0007), (0x42, 1, 0x80), (0x43, 1, 0x01), (0x44, 1, 0x81), (0x45, 1, 0x04),
+                    (0x46, 1, 0x01), (0x47, 1, 0x01), (0x48, 1, 0x01), (0x49, 1, 0x02), (0x4A, 1, 0x02), (0x4B, 1, 0x03)));
             case "data_global_offset_fault":
                 return ResultRegionFixture(new AsmRunSettings {
                         BinName = binName, CpuModel = CpuModel.INTEL_80386 },

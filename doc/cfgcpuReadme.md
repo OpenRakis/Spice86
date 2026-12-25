@@ -129,6 +129,8 @@ Link types:
 | `CallToRedirectedReturn` | Return consumed the call's own frame but landed elsewhere (rewritten return address) |
 | `CpuFault` | Transition caused by an exception/interrupt |
 
+A call can reach the instruction after it directly and by its return, and that link then carries both types: the instruction after an `INTO` is a `Normal` successor when the overflow flag was clear and a `CallToReturn` successor when the interrupt returned. A call whose target is the instruction after it is the other case. Every other link keeps its first observed type. A speculative link has one guessed type, which the first observed type replaces.
+
 How linking resolves, depending on node types:
 
 - **CfgInstruction → CfgInstruction** - look up `SuccessorsPerAddress[next.Address]`. Missing? Create the link. Present but a different object? That's a successor conflict (see below).

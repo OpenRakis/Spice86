@@ -27,6 +27,7 @@ internal sealed class CfgPartitionEdgeAnnotator {
                 ToPartition = targetPartition,
                 FromNode = edge.SourceNode,
                 TargetNode = edge.TargetNode,
+                SuccessorType = edge.SuccessorType,
                 Kind = transferKind,
                 CallContinuationNode = transferKind == CfgCodePartitionTransferKind.CallOut
                     ? index.FindCallContinuation(edge)?.TargetNode

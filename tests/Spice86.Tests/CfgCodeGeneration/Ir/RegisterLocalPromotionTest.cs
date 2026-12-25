@@ -166,7 +166,8 @@ public sealed class RegisterLocalPromotionTest {
         CfgCodePartition handler = Partition(2, handlerBlock);
         CfgCodePartitionTransfer faultTransfer = new() {
             FromPartition = mainPartition, ToPartition = handler, FromNode = div,
-            TargetNode = faultHandler, Kind = CfgCodePartitionTransferKind.CpuFault
+            TargetNode = faultHandler, SuccessorType = InstructionSuccessorType.CpuFault,
+            Kind = CfgCodePartitionTransferKind.CpuFault
         };
         GeneratedCSharpProgram program = GenerateProgram([mainPartition, handler], [faultTransfer]);
 
