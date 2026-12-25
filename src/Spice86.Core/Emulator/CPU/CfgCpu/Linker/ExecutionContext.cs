@@ -46,4 +46,14 @@ public class ExecutionContext {
     /// True when last executed triggered a CPU fault
     /// </summary>
     public bool CpuFault { get; set; } = false;
+
+    /// <summary>
+    /// Drops what the last executed node says about the next one, because CS:IP was changed from outside.
+    /// The next node then comes from memory at CS:IP and no edge is recorded to it.
+    /// </summary>
+    internal void ForgetExecutionFlow() {
+        LastExecuted = null;
+        NodeToExecuteNextAccordingToGraph = null;
+        CpuFault = false;
+    }
 }

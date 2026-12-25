@@ -62,7 +62,7 @@ public class SelectorBlockAssignmentTest {
     /// the handler at <c>F000:0017</c>, and the patched return-point at <c>F000:0010</c> ends up
     /// guarded by a SelectorNode dispatching between <c>nop</c> and <c>hlt</c>. The call's
     /// <c>NextInMemoryAddress</c> matches the selector's address but the call IS a block terminator,
-    /// so Case T cannot fire and <c>AssignBlockForNext</c> must open a block for the selector.
+    /// so Case T cannot fire and <c>StartBlockAt</c> must open a block for the selector.
     /// </para>
     /// </summary>
     [Fact]

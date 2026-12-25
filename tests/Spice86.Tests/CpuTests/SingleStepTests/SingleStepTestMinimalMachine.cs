@@ -25,7 +25,7 @@ using Spice86.Shared.Utils;
 public class SingleStepTestMinimalMachine : IDisposable {
     private readonly IList<uint> _modifiedAddresses = new List<uint>();
     private readonly CfgNodeExecutionCompiler _cfgNodeExecutionCompiler;
-    public SingleStepTestMinimalMachine(CpuModel cpuModel) {
+    public SingleStepTestMinimalMachine(CpuModel cpuModel, bool enableSpeculativeExploration = false) {
 
         State state = new State(cpuModel);
         State = state;
@@ -38,6 +38,7 @@ public class SingleStepTestMinimalMachine : IDisposable {
         Memory memory = new(memoryBreakpoints, new Ram(A20Gate.EndOfHighMemoryArea + 1u), new A20Gate(), mmu, false);
         Memory = memory;
         EmulatorBreakpointsManager emulatorBreakpointsManager = new(pauseHandler, state, memory, memoryBreakpoints, ioBreakpoints);
+        EmulatorBreakpointsManager = emulatorBreakpointsManager;
         for (uint address = 0; address < memory.Length; address++) {
             // monitor what is written in ram so that we can restore it to 0 after
             AddressBreakPoint breakPoint = new AddressBreakPoint(BreakPointType.MEMORY_WRITE, address,
@@ -49,12 +50,13 @@ public class SingleStepTestMinimalMachine : IDisposable {
             new(emulatorBreakpointsManager.IoReadWriteBreakpoints, state, loggerService, false);
         CallbackHandler callbackHandler = new(state, loggerService);
         DualPic dualPic = new(ioPortDispatcher, state, loggerService, false);
+        DualPic = dualPic;
         _ = new SstPortHandler(state, loggerService, ioPortDispatcher);
         FunctionCatalogue functionCatalogue = new();
         CfgNodeExecutionCompiler executionCompiler = new CfgNodeExecutionCompiler(new CfgNodeExecutionCompilerMonitor(loggerService), loggerService, JitMode.InterpretedOnly, TestJitSettings.Rewriter, TestJitSettings.GeneratorIr);
         _cfgNodeExecutionCompiler = executionCompiler;
         Cpu = new CfgCpu(memory, state, ioPortDispatcher, callbackHandler, dualPic,
-            emulatorBreakpointsManager, pauseHandler, functionCatalogue, false, false, true, true, false, loggerService,
+            emulatorBreakpointsManager, pauseHandler, functionCatalogue, false, false, true, true, enableSpeculativeExploration, loggerService,
             loggerState, executionCompiler, new SequentialIdAllocator());
     }
 
@@ -72,7 +74,9 @@ public class SingleStepTestMinimalMachine : IDisposable {
 
     public CfgCpu Cpu { get; }
     public State State { get; }
+    public DualPic DualPic { get; }
     public Memory Memory { get; }
+    public EmulatorBreakpointsManager EmulatorBreakpointsManager { get; }
 
     /// <summary>
     /// 386EX various on-board peripherals seemed to reply non FFFF values on some ports. we need to support that.

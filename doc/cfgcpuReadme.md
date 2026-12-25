@@ -52,6 +52,8 @@ When self-modifying code produces multiple variants at the same address and they
 
 A `SelectorNode` is always considered live - it can't go stale because it reads memory every time.
 
+Execution breakpoints do not fire on a `SelectorNode`, only on the variant it picks, so they fire once per executed instruction. When the breakpoint changes the bytes of that instruction, the CPU runs the new instruction without firing the breakpoint again. A selector does count as one cycle, and cycle breakpoints are checked on it.
+
 ## Signatures and Fields
 
 ### Signature
@@ -283,6 +285,23 @@ An `ExecutionContext` tracks graph state within a single flow of control:
 - `Depth` - nesting level (0 for the main program, incremented for interrupts).
 
 `ExecutionContextManager` pushes a new context on hardware interrupts and pops it on return, keeping CFG tracking independent per nesting level. Each context records its expected return address; when execution reaches that address, the corresponding context is restored and depth decremented.
+
+### Resuming at Another Address
+
+A debugger, a tool or an override resumes at a chosen address by writing `State.IpSegmentedAddress` (or `CS` and `IP`), then resuming if the emulator is paused. It can do so:
+
+- while the emulator is paused, or between two calls to `CfgCpu.ExecuteNext`. `ExecuteNext` compares CS:IP with the value its previous call left.
+- from the action of an execution or cycle breakpoint. `ExecuteOneNode` compares CS:IP with the address of the node after the breakpoints ran.
+
+It is not supported from a memory, I/O or interrupt breakpoint, or from a device handler: these run in the middle of an instruction, which can still write CS:IP. Such code requests a pause and changes CS:IP once the emulator is paused.
+
+When CS:IP changed:
+
+- The next instruction comes from memory at the new address. The queued node does not run. When the change was made between two steps, its breakpoints do not fire either.
+- `LastExecuted`, `NodeToExecuteNextAccordingToGraph` and `CpuFault` of the current context are cleared, so no edge links the previous instruction to the new address. When no entry point leads to the new address through code that ran, it is registered as one and starts its own block, so that the CFG dump and the code generator can include it. Speculative nodes do not count: they are removed when memory changes before they run.
+- The execution context, the function call stack and the interrupt shadow stay as they are. A redirect out of an interrupt handler does not end the handler's context, also when a breakpoint on its `iret` redirects to the return address.
+- A CPU that waits in `HLT` stops waiting (`State.IsHalted` is cleared) and runs the new instruction.
+- `ExecuteNext` asks for a hardware interrupt at its end, as always. After a redirect from a breakpoint, it asks at the new address, before the new instruction runs. A redirect between two steps is not a point where the CPU asks: the new instruction runs first, whether the CPU was in `HLT` or not. The observer passed to `HardwareInterruptGate.HoldDelivery` is called at these same points, so a tool that replays interrupts gets no call between such a redirect and the new instruction.
 
 ## End-to-End Example: Self-Modifying Code
 

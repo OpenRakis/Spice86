@@ -11,6 +11,7 @@ using Spice86.Core.Emulator.CPU.CfgCpu.InstructionExecutor.Expressions;
 using Spice86.Core.Emulator.CPU.CfgCpu.Linker;
 using Spice86.Core.Emulator.CPU.CfgCpu.Logging;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
+using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction.SelfModifying;
 using Spice86.Core.Emulator.CPU.Exceptions;
 using Spice86.Core.Emulator.CPU.InterruptDelivery;
 using Spice86.Core.Emulator.Devices.ExternalInput;
@@ -33,6 +34,12 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
     private readonly CpuHeavyLogger? _cpuHeavyLogger;
     private readonly EmulatorBreakpointsManager _emulatorBreakpointsManager;
     private readonly IPauseHandler _pauseHandler;
+
+    /// <summary>
+    /// CS:IP as the last step left it. A different CS:IP at the next step means that something outside the CPU
+    /// changed it, and that the queued node is not the one to run.
+    /// </summary>
+    private SegmentedAddress _addressAfterLastStep;
 
     public CfgCpu(IMemory memory, State state, IOPortDispatcher ioPortDispatcher, CallbackHandler callbackHandler,
         DualPic dualPic, EmulatorBreakpointsManager emulatorBreakpointsManager,
@@ -74,7 +81,14 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
     private ExecutionContext CurrentExecutionContext => _executionContextManager.CurrentExecutionContext;
 
     public ICfgNode ToExecute() {
-        return CfgNodeFeeder.GetLinkedCfgNodeToExecute(CurrentExecutionContext);
+        ICfgNode toExecute = CfgNodeFeeder.GetLinkedCfgNodeToExecute(CurrentExecutionContext);
+        if (CurrentExecutionContext is { LastExecuted: null, NodeToExecuteNextAccordingToGraph: null }
+            && toExecute is CfgInstruction instruction
+            && !_executionContextManager.IsReachableFromEntryPoint(instruction)) {
+            // Of the code that ran, only a redirect leads here: without an entry point, the dump could not explain or would miss this code.
+            _executionContextManager.RegisterEntryPoint(instruction);
+        }
+        return toExecute;
     }
 
     /// <summary>
@@ -97,12 +111,17 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
     /// cold path steps a single node. <see cref="HandleExternalInterrupt"/> fires exactly once
     /// at the boundary, on the last node actually executed. While the CPU is halted by HLT, no node runs:
     /// cycles still advance and the CPU waits for a hardware interrupt.
+    /// When CS:IP was changed since the previous call, execution resumes at the new address and a halt ends.
+    /// Each call asks for a hardware interrupt at its end, also when a breakpoint changed CS:IP during the call.
     /// </summary>
     public void ExecuteNext() {
+        ResumeAtNewAddressIfRedirected();
         if (_state.IsHalted) {
             _emulatorBreakpointsManager.CheckCpuCycleBreakPoints();
             _state.IncCycles();
+            ResumeAtNewAddressIfRedirected();
             DeliverExternalInterrupt();
+            _addressAfterLastStep = _state.IpSegmentedAddress;
             return;
         }
 
@@ -125,26 +144,47 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
             _executionContextManager.ExecutingNode = nextToExecute;
         }
 
-        HandleExternalInterrupt(lastExecuted);
+        // A breakpoint that changes the instruction it stops on makes another node run in place of lastExecuted.
+        HandleExternalInterrupt(CurrentExecutionContext.LastExecuted ?? lastExecuted);
+        _addressAfterLastStep = _state.IpSegmentedAddress;
+    }
+
+    private void ResumeAtNewAddressIfRedirected() {
+        if (_state.IP != _addressAfterLastStep.Offset || _state.CS != _addressAfterLastStep.Segment) {
+            CurrentExecutionContext.ForgetExecutionFlow();
+            _state.IsHalted = false;
+        }
     }
 
     /// <summary>
     /// Executes a single CFG node: updates CS:IP logging, runs the compiled execution,
     /// handles any <see cref="CpuException"/> via the instruction execution helper, increments
     /// cycles, and records last-executed / next-to-execute state. Returns <c>false</c> when a
-    /// CpuException was observed, signalling the caller to stop stepping.
+    /// CpuException was observed or a breakpoint redirected the CPU or changed the instruction, signalling
+    /// the caller to stop stepping.
     /// </summary>
     internal bool ExecuteOneNode(ICfgNode node) {
         _executionContextManager.ExecutingNode = node;
+        bool instructionChanged = false;
         if (_emulatorBreakpointsManager.HasActiveBreakpoints) {
-            _emulatorBreakpointsManager.CheckExecutionBreakPointsAt(
-                MemoryUtils.ToPhysicalAddress(node.Address.Segment, node.Address.Offset));
+            if (node is SelectorNode) {
+                // Execution breakpoints fire on the instruction it selects, which follows at the same address.
+                _emulatorBreakpointsManager.CheckCpuCycleBreakPoints();
+            } else {
+                _emulatorBreakpointsManager.CheckExecutionBreakPointsAt(
+                    MemoryUtils.ToPhysicalAddress(node.Address.Segment, node.Address.Offset));
+            }
             // Wait before validating CS:IP: a debugger can redirect execution while the CPU
             // is paused, and the validation must then observe the redirected state.
             _pauseHandler.WaitIfPaused();
             if (_state.CS != node.Address.Segment || _state.IP != node.Address.Offset) {
-                CurrentExecutionContext.NodeToExecuteNextAccordingToGraph = null;
+                CurrentExecutionContext.ForgetExecutionFlow();
                 return false;
+            }
+            if (!node.IsLive) {
+                instructionChanged = true;
+                node = LinkChangedInstruction(node);
+                _executionContextManager.ExecutingNode = node;
             }
         }
 
@@ -172,7 +212,22 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
         CurrentExecutionContext.LastExecuted = node;
         CurrentExecutionContext.NodeToExecuteNextAccordingToGraph = nextToExecute;
 
-        return !faulted;
+        return !faulted && !instructionChanged;
+    }
+
+    /// <summary>
+    /// Returns the instruction now in memory at CS:IP after a breakpoint changed <paramref name="staleNode"/>, which
+    /// was about to run. It runs in the same step, so its breakpoints do not fire again.
+    /// </summary>
+    private CfgInstruction LinkChangedInstruction(ICfgNode staleNode) {
+        // The previous instruction already leads to staleNode and may not accept another successor, so the graph has to
+        // replace staleNode or put a selector in front of it. After a selector, or with no previous instruction,
+        // there is no such edge to change.
+        CurrentExecutionContext.NodeToExecuteNextAccordingToGraph =
+            CurrentExecutionContext.LastExecuted is CfgInstruction ? staleNode : null;
+        // Records the edge. The result can be a selector node, which has no choice left to make.
+        ToExecute();
+        return CfgNodeFeeder.GetInstructionFromMemoryAtIp();
     }
 
     /// <summary>
@@ -214,6 +269,7 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
         _executionContextManager.CurrentExecutionContext.FunctionHandler.Call(CallType.MACHINE, _state.IpSegmentedAddress, null, null);
         // expected return address from machine start is never defined.
         _executionContextManager.SignalNewExecutionContext(_state.IpSegmentedAddress, SegmentedAddress.ZERO);
+        _addressAfterLastStep = _state.IpSegmentedAddress;
     }
 
     public void SignalEnd() {
@@ -226,7 +282,8 @@ public class CfgCpu : IFunctionHandlerProvider, IClearable {
     /// <param name="toExecute">The CFG node currently being executed, which may influence interrupt and context handling.</param>
     private void HandleExternalInterrupt(ICfgNode toExecute) {
         // Before any external interrupt has a chance to execute, check if we landed in a place where context should be switched.
-        if (toExecute.CanCauseContextRestore) {
+        // A breakpoint that redirects away from an IRET ends the step before the IRET runs: it is then not the last executed node.
+        if (toExecute.CanCauseContextRestore && ReferenceEquals(toExecute, CurrentExecutionContext.LastExecuted)) {
             // We only attempt to restore contexts after IRET
             // Otherwise, we may hit via regular flow an instruction that is at the return address of an existing IRET and that is waiting to be restored, and restore it.
             _executionContextManager.RestoreExecutionContextIfNeeded(_state.IpSegmentedAddress);

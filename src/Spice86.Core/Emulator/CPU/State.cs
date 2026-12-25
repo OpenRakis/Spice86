@@ -326,7 +326,9 @@ public class State(CpuModel cpuModel) {
     /// </summary>
     public uint IpPhysicalAddress => MemoryUtils.ToPhysicalAddress(CS, IP);
     /// <summary>
-    /// The segmented address representation of the instruction pointer in memory
+    /// The segmented address representation of the instruction pointer in memory. <br/>
+    /// To resume at another address, change it (or CS and IP) while the emulator is paused, between two CPU steps or from an
+    /// execution or cycle breakpoint: the next instruction to run is then the one at the new address. This also ends a HLT.
     /// </summary>
     public SegmentedAddress IpSegmentedAddress {
         get => new(CS, IP);
