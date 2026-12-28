@@ -76,6 +76,13 @@ public class AddressReadWriteBreakpoints {
     }
 
     /// <summary>
+    /// The first address from <paramref name="address"/> on, and before <paramref name="end"/>, that can have write
+    /// breakpoints; <paramref name="end"/> when there is none.
+    /// </summary>
+    internal uint FindNextMonitoredWrite(uint address, uint end) =>
+        (uint)_writeBreakPoints.FindNextAddressWithBreakPoints(address, end);
+
+    /// <summary>
     /// Triggers only the write breakpoints that track parsed code at the specified address.
     /// </summary>
     /// <param name="address">The address a write that skips breakpoints is about to change.</param>

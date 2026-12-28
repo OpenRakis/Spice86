@@ -75,12 +75,25 @@ public sealed class Memory : Indexable.Indexable, IMemory {
 
     /// <inheritdoc />
     public void SneakilyWrite(uint address, byte value) {
-        // This write can come from a breakpoint of a monitored write, which still needs its own value.
+        TriggerCodeTracking(address, value);
+        _memoryDevices[address].Write(address, value);
+    }
+
+    /// <inheritdoc />
+    public void OnContentSwitched(uint address, uint length) {
+        uint end = address + length;
+        for (uint current = _memoryBreakpoints.FindNextMonitoredWrite(address, end); current < end;
+             current = _memoryBreakpoints.FindNextMonitoredWrite(current + 1, end)) {
+            TriggerCodeTracking(current, SneakilyRead(current));
+        }
+    }
+
+    private void TriggerCodeTracking(uint address, byte value) {
+        // This can run in a breakpoint of a monitored write, which still needs its own value.
         byte monitoredValue = CurrentlyWritingByte;
         CurrentlyWritingByte = value;
         _memoryBreakpoints.MonitorUnmonitoredWrite(address);
         CurrentlyWritingByte = monitoredValue;
-        _memoryDevices[address].Write(address, value);
     }
 
     /// <inheritdoc />

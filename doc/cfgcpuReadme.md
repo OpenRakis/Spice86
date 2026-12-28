@@ -168,6 +168,8 @@ When the CPU writes to a monitored byte and the new value differs from the old, 
 
 `IMemory.WriteRam` and `IMemory.SneakilyWrite` skip breakpoints, except those marked `BreakPoint.TracksCode`. The breakpoints above carry that mark, so these writes also evict the instructions they change.
 
+When the EMS driver maps another page into the page frame, no byte is written. It calls `IMemory.OnContentSwitched`, which compares the monitored bytes of the parsed instructions there with the new page and evicts the instructions that differ.
+
 ### Changed Bytes of the Loaded Images
 
 `ChangedMemoryMap` records which bytes of the loaded program images changed after their loader finished, so generated code can treat never-modified image bytes as constants. It subscribes to `LoadedImageRegistry.ImageLoaded` and registers one `MultiAddressBreakPoint` at every watched byte that has not changed yet; a byte is marked and loses the breakpoint the first time a write stores a value different from the stored one, so a write outside the images, or to an already-changed byte, costs one bit test. The write paths that bypass breakpoints (`Memory.WriteRam`, `Memory.SneakilyWrite`) do not reach the map: a byte they change is not the program changing it. The watched areas and the merged changed ranges ride along in the reload dump so a reloaded run restores the same snapshot for the generator.
