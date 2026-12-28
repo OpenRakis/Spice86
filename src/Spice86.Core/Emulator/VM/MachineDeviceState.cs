@@ -9,6 +9,7 @@ using Spice86.Core.Emulator.Devices.Video;
 using Spice86.Core.Emulator.InterruptHandlers.Dos.Ems;
 using Spice86.Core.Emulator.InterruptHandlers.Dos.Xms;
 using Spice86.Core.Emulator.InterruptHandlers.Input.Mouse;
+using Spice86.Core.Emulator.InterruptHandlers.Mscdex;
 using Spice86.Core.Emulator.Memory;
 using Spice86.Core.Emulator.OperatingSystem;
 using Spice86.Core.Emulator.VM.Clock;
@@ -37,6 +38,7 @@ using Spice86.Core.Emulator.VM.Clock;
 /// <param name="Ems">State of the EMS driver, or <see langword="null" />.</param>
 /// <param name="Clock">Date and time of the emulated clock, or <see langword="null" />.</param>
 /// <param name="DosOpenFiles">The DOS open file table, or <see langword="null" />.</param>
+/// <param name="CdRom">State of MSCDEX and the CD-ROM drives, or <see langword="null" />.</param>
 public sealed record MachineDeviceState(
     DualPicState? Pic,
     PitTimerState? Pit,
@@ -50,4 +52,5 @@ public sealed record MachineDeviceState(
     XmsState? Xms,
     EmsState? Ems,
     EmulatedClockState? Clock,
-    DosOpenFilesState? DosOpenFiles);
+    DosOpenFilesState? DosOpenFiles,
+    MscdexState? CdRom);

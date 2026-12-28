@@ -3,6 +3,7 @@ namespace Spice86.Core.Emulator.InterruptHandlers.Mscdex;
 
 
 using Spice86.Core.Emulator.CPU;
+using Spice86.Core.Emulator.Devices;
 using Spice86.Core.Emulator.Devices.CdRom;
 using Spice86.Core.Emulator.Devices.CdRom.Subchannel;
 using Spice86.Core.Emulator.Memory;
@@ -12,11 +13,13 @@ using Spice86.Shared.Interfaces;
 using Spice86.Shared.Utils;
 
 using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
 
 /// <summary>
 /// Handles MSCDEX INT 2Fh AH=15h subfunctions, dispatching on the AL register.
 /// </summary>
-public sealed class Mscdex {
+public sealed class Mscdex : IStatefulDevice<MscdexState> {
     private const ushort MscdexVersionMajor = 2;
     private const ushort MscdexVersionMinor = 23;
 
@@ -166,6 +169,69 @@ public sealed class Mscdex {
 
         return false;
     }
+
+    /// <inheritdoc />
+    public MscdexState CaptureState() {
+        ImmutableArray<MscdexDriveState> drives = [.. _drives.Select(entry => {
+            MscdexAudioState audioState = GetAudioState(entry);
+            return new MscdexDriveState(entry.DriveLetter, audioState.StartLba, audioState.Length, entry.Drive.CaptureState());
+        })];
+        return new MscdexState(drives, [.. _channelOutputMap], [.. _channelVolumes]);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The state's drives must be registered, with the same disc images in the same order: only the index of the
+    /// image is checked, not the disc it holds. The drives go back to the state's order. A drive registered since
+    /// the capture stays as it is and comes after them.
+    /// </remarks>
+    /// <exception cref="KeyNotFoundException">A drive of the state is not registered. Nothing is changed.</exception>
+    /// <exception cref="InvalidOperationException">A drive has no image at the state's index. Nothing is changed.</exception>
+    public void RestoreState(MscdexState state) {
+        EnsureCanRestore(state);
+        RestoreDriveOrder(state);
+        foreach (MscdexDriveState driveState in state.Drives) {
+            MscdexDriveEntry entry = GetRegisteredDrive(driveState.DriveLetter);
+            entry.Drive.RestoreState(driveState.Drive);
+            MscdexAudioState audioState = GetAudioState(entry);
+            audioState.StartLba = driveState.AudioStartLba;
+            audioState.Length = driveState.AudioLength;
+        }
+        state.ChannelOutputMap.CopyTo(_channelOutputMap);
+        state.ChannelVolumes.CopyTo(_channelVolumes);
+    }
+
+    /// <summary>
+    /// Throws when <see cref="RestoreState"/> would refuse the state, and changes nothing.
+    /// </summary>
+    internal void EnsureCanRestore(MscdexState state) {
+        foreach (MscdexDriveState driveState in state.Drives) {
+            int imageCount = GetRegisteredDrive(driveState.DriveLetter).Drive.ImageCount;
+            int imageIndex = driveState.Drive.ImageIndex;
+            if (imageIndex < 0 || imageIndex >= imageCount) {
+                throw new InvalidOperationException(
+                    $"The state holds CD-ROM image {imageIndex} of drive {driveState.DriveLetter}: and the drive has {imageCount} image(s).");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Programs address a drive by its position in the list, and mounting a drive again moves it to the end.
+    /// </summary>
+    private void RestoreDriveOrder(MscdexState state) {
+        MscdexDriveEntry[] ordered = state.Drives.Select(driveState => driveState.DriveLetter)
+            .Union(_drives.Select(entry => entry.DriveLetter))
+            .Select(GetRegisteredDrive)
+            .ToArray();
+        if (!ordered.SequenceEqual(_drives)) {
+            _drives.Clear();
+            _drives.AddRange(ordered);
+        }
+    }
+
+    private MscdexDriveEntry GetRegisteredDrive(char driveLetter) =>
+        _drives.Find(entry => entry.DriveLetter == driveLetter)
+        ?? throw new KeyNotFoundException($"The state holds CD-ROM drive {driveLetter}: and it is not mounted.");
 
     /// <summary>
     /// Dispatches the MSCDEX subfunction selected by <see cref="State.AL"/>.

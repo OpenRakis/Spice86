@@ -72,6 +72,15 @@ public sealed class CdAudioPlayer {
         }
     }
 
+    /// <summary>Captures a playback while no audio callback is moving its position.</summary>
+    /// <param name="playback">The playback this player streams.</param>
+    /// <returns>The state of the playback.</returns>
+    public CdAudioPlaybackState CapturePlayback(CdAudioPlayback playback) {
+        lock (_playbackMutex) {
+            return new CdAudioPlaybackState(playback.StartLba, playback.EndLba, playback.CurrentLba, playback.Status);
+        }
+    }
+
     /// <summary>Applies MSCDEX channel-control routing and gain to the live CD audio mixer channel.</summary>
     /// <param name="leftOutput">Mapped destination for the left CD channel.</param>
     /// <param name="leftVolume">Gain for the left CD channel in the 0-255 MSCDEX range.</param>

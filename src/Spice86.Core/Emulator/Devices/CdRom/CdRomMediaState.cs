@@ -29,6 +29,14 @@ public sealed class CdRomMediaState {
         _mediaChanged = true;
     }
 
+    /// <summary>Puts back the door and media-changed flags of a captured drive state.</summary>
+    /// <param name="state">The drive state that holds the flags.</param>
+    internal void Restore(CdRomDriveState state) {
+        IsDoorOpen = state.IsDoorOpen;
+        IsLocked = state.IsLocked;
+        _mediaChanged = state.MediaChanged;
+    }
+
     /// <summary>
     /// Returns the current value of the media-changed flag and then clears it.
     /// </summary>

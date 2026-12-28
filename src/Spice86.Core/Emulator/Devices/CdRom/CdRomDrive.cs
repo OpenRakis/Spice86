@@ -15,6 +15,7 @@ public sealed class CdRomDrive : ICdRomDrive {
     private ICdRomImage _image;
     private CdAudioPlayback? _audioPlayback;
     private readonly CdAudioPlayer _audioPlayer;
+    private CdAudioChannelControl _audioChannelControl = new(LeftOutput: 0, LeftVolume: 255, RightOutput: 1, RightVolume: 255);
 
     /// <inheritdoc/>
     public ICdRomImage Image => _image;
@@ -183,7 +184,38 @@ public sealed class CdRomDrive : ICdRomDrive {
 
     /// <inheritdoc/>
     public void ApplyChannelControl(byte leftOutput, byte leftVolume, byte rightOutput, byte rightVolume) {
+        _audioChannelControl = new CdAudioChannelControl(leftOutput, leftVolume, rightOutput, rightVolume);
         _audioPlayer.ApplyChannelControl(leftOutput, leftVolume, rightOutput, rightVolume);
+    }
+
+    /// <inheritdoc/>
+    public CdRomDriveState CaptureState() {
+        CdAudioPlaybackState? playback = _audioPlayback is null ? null : _audioPlayer.CapturePlayback(_audioPlayback);
+        return new CdRomDriveState(_currentIndex, MediaState.IsDoorOpen, MediaState.IsLocked, MediaState.MediaChanged,
+            playback, _audioChannelControl);
+    }
+
+    /// <inheritdoc/>
+    /// <exception cref="InvalidOperationException">The drive has no image at the state's index. Nothing is changed.</exception>
+    public void RestoreState(CdRomDriveState state) {
+        if (state.ImageIndex < 0 || state.ImageIndex >= _images.Count) {
+            throw new InvalidOperationException(
+                $"The state holds CD-ROM image {state.ImageIndex} and the drive has {_images.Count} image(s).");
+        }
+        // Returns once no audio callback runs, so none reads the image or moves the position meanwhile.
+        _audioPlayer.StopPlayback();
+        _currentIndex = state.ImageIndex;
+        _image = _images[_currentIndex];
+        MediaState.Restore(state);
+        CdAudioChannelControl control = state.AudioChannelControl;
+        ApplyChannelControl(control.LeftOutput, control.LeftVolume, control.RightOutput, control.RightVolume);
+        _audioPlayback = state.AudioPlayback is not { } playback ? null : new CdAudioPlayback(playback.StartLba, playback.EndLba) {
+            CurrentLba = playback.CurrentLba,
+            Status = playback.Status
+        };
+        if (IsAudioPlaying) {
+            _audioPlayer.StartPlayback();
+        }
     }
 
     /// <inheritdoc/>
