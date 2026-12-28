@@ -259,6 +259,7 @@ public sealed class IrInterruptServiceCallsTest {
                     ToPartition = mainPartition,
                     FromNode = handlerCode[^1],
                     TargetNode = stubTarget,
+                    SuccessorType = InstructionSuccessorType.Normal,
                     Kind = CfgCodePartitionTransferKind.CrossPartitionFlow
                 }
             ], handler);

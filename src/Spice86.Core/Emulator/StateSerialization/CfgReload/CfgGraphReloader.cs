@@ -119,12 +119,7 @@ internal sealed class CfgGraphReloader {
             from.Successors.Add(to);
             to.Predecessors.Add(from);
             if (from is CfgInstruction fromInstruction) {
-                InstructionSuccessorType type = ParseSuccessorType(edge.Type);
-                if (!fromInstruction.SuccessorsPerType.TryGetValue(type, out ISet<ICfgNode>? successorsForType)) {
-                    successorsForType = new HashSet<ICfgNode>();
-                    fromInstruction.SuccessorsPerType[type] = successorsForType;
-                }
-                successorsForType.Add(to);
+                fromInstruction.AddSuccessorOfType(ParseSuccessorType(edge.Type), to);
             }
         }
 

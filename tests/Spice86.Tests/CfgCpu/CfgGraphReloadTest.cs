@@ -44,6 +44,8 @@ public class CfgGraphReloadTest {
     /// </summary>
     public static IEnumerable<object[]> RoundTripBins => [
         ["segpr"],
+        ["into_both_outcomes"],
+        ["code_after_call_runs_twice"],
         ["divfaultloop"],
         ["selfmodifyvalue"],
         ["selfmodifycall"],

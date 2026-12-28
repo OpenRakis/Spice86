@@ -55,19 +55,8 @@ internal sealed class GeneratorAnalysis {
             .BuildAll(partitionByNode.Keys.Select(node => node.Address.Segment), program.Inputs.ProgramImages)
             .ToDictionary(field => field.Segment, field => field.FieldName);
 
-        // Re-key transfers from (from,to) onto the typed CFG edges they correspond to. One transfer can
-        // fan out to several typed successor edges; an empty fan-out means the recorded transfer has no
-        // matching CFG edge, which is a hard inconsistency rather than a tolerated gap.
-        List<(ResolvedCfgEdge Edge, CfgCodePartitionTransfer Transfer)> typedTransferEdges = [];
-        foreach (CfgCodePartitionTransfer transfer in program.Transfers) {
-            List<(ResolvedCfgEdge Edge, CfgCodePartitionTransfer Transfer)> transferEdges = GetTypedTransferEdges(transfer).ToList();
-            if (transferEdges.Count == 0) {
-                throw new NotSupportedException($"Partition transfer {transfer.Kind} from {transfer.From} to {transfer.Target} does not match any typed CFG successor edge.");
-            }
-            typedTransferEdges.AddRange(transferEdges);
-        }
-        Dictionary<ResolvedCfgEdge, CfgCodePartitionTransfer> transfersByEdge = typedTransferEdges
-            .ToDictionary(entry => entry.Edge, entry => entry.Transfer);
+        Dictionary<ResolvedCfgEdge, CfgCodePartitionTransfer> transfersByEdge = program.Transfers.ToDictionary(
+            transfer => new ResolvedCfgEdge(transfer.FromNode, transfer.TargetNode, transfer.SuccessorType, transfer.Kind));
 
         // Entries deduplicated by node and ordered by address; index 0 is the primary entry (loadOffset 0).
         Dictionary<CfgCodePartition, IReadOnlyList<CfgCodePartitionEntry>> entriesByPartition = program.Partitions.ToDictionary(
@@ -187,19 +176,6 @@ internal sealed class GeneratorAnalysis {
     private static SegmentedAddress PrimaryEntryAddress(CfgCodePartition partition) => PrimaryEntry(partition).Address;
 
     private static int PrimaryEntryNodeId(CfgCodePartition partition) => PrimaryEntry(partition).Node.Id;
-
-    private static IEnumerable<(ResolvedCfgEdge Edge, CfgCodePartitionTransfer Transfer)> GetTypedTransferEdges(CfgCodePartitionTransfer transfer) {
-        // A transfer records only from/to nodes. To attach it to typed CFG edges we look up which successor
-        // types of the source instruction actually reach the target: a single (from,to) pair can appear under
-        // several successor types (e.g. both a normal and a call-return edge), yielding one tuple per type.
-        if (transfer.FromNode is not CfgInstruction instruction) {
-            return [(new ResolvedCfgEdge(transfer.FromNode, transfer.TargetNode, InstructionSuccessorType.Normal, transfer.Kind), transfer)];
-        }
-
-        return instruction.SuccessorsPerType
-            .Where(entry => entry.Value.Contains(transfer.TargetNode))
-            .Select(entry => (new ResolvedCfgEdge(transfer.FromNode, transfer.TargetNode, entry.Key, transfer.Kind), transfer));
-    }
 
     private static string AddressSuffix(SegmentedAddress address) =>
         $"{address.Segment:X4}_{address.Offset:X4}_{address.Linear:X5}";

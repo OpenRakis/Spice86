@@ -80,19 +80,20 @@ internal static class SuccessorConsistency {
                 $"Instruction {instruction.Id} SuccessorsPerAddress does not map {successor.Address} " +
                 $"to successor {successor.Id}.");
         }
-        Dictionary<ICfgNode, InstructionSuccessorType> typeBySuccessor = new();
         foreach ((InstructionSuccessorType type, ISet<ICfgNode> bucket) in instruction.SuccessorsPerType) {
             foreach (ICfgNode successor in bucket.Where(s => !instruction.Successors.Contains(s))) {
                 throw new XunitException(
                     $"Instruction {instruction.Id} lists {successor.Id} under type {type} but it is not a successor.");
             }
-            foreach (ICfgNode successor in bucket) {
-                if (typeBySuccessor.TryGetValue(successor, out InstructionSuccessorType existingType)) {
-                    throw new XunitException(
-                        $"Instruction {instruction.Id} lists successor {successor.Id} under two types " +
-                        $"({existingType} and {type}).");
-                }
-                typeBySuccessor[successor] = type;
+        }
+        // Only the observed edge from a call that reaches the instruction after it directly can have several types.
+        foreach (ICfgNode successor in instruction.Successors.Where(s => !instruction.CallReachesNextInMemoryDirectly
+            || s.Address != instruction.NextInMemoryAddress32.ToSegmentedAddress()
+            || instruction.SpeculativelyWiredSuccessors.Contains(s))) {
+            int typeCount = instruction.SuccessorsPerType.Values.Count(bucket => bucket.Contains(successor));
+            if (typeCount > 1) {
+                throw new XunitException(
+                    $"Instruction {instruction.Id} lists successor {successor.Id} under {typeCount} types.");
             }
         }
         foreach (ICfgNode successor in instruction.SpeculativelyWiredSuccessors.Where(s => !instruction.Successors.Contains(s))) {

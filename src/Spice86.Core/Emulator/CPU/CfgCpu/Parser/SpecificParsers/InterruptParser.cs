@@ -35,7 +35,7 @@ public class InterruptParser : BaseInstructionParser {
     }
 
     public CfgInstruction ParseInterruptOverflow(ParsingContext context) {
-        CfgInstruction instr = new(_idAllocator.AllocateId(), context.Address, context.OpcodeField, context.Prefixes, null) { Kind = InstructionKind.Call };
+        CfgInstruction instr = new(_idAllocator.AllocateId(), context.Address, context.OpcodeField, context.Prefixes, null) { Kind = InstructionKind.Call | InstructionKind.Conditional };
         ValueNode overflowFlag = _astBuilder.Flag.Overflow();
         ValueNode vectorNumber = _astBuilder.Constant.ToNode((byte)4);
         InstructionNode displayAst = new InstructionNode(InstructionOperation.INTO);
