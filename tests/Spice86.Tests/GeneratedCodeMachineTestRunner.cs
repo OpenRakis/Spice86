@@ -449,6 +449,7 @@ internal sealed class GeneratedCodeMachineTestRunner {
         WriteUntypedCensus(UntypedCensusLine.Format(GoldenKey(settings), generatedProgram.UntypedMethods));
         // GeneratedCodeMetricsAssertions.WriteTightenedBounds(parts);
         GeneratedCodeMetricsAssertions.AssertInvariants(parts, generatedProgram.SourceText, methods);
+        PrintedControlTransfers.AssertInManifest(generatedProgram, compilation.SyntaxTrees, GoldenKey(settings));
         return compiler.CompileSupplier(compilation);
     }
 
@@ -637,6 +638,7 @@ internal sealed class GeneratedCodeMachineTestRunner {
             new CfgCSharpGenerator(collectCensuses: true, verify: true, printAsmComments: false,
                 scope.Fixture.Settings.GenerationPolicy).Generate(program);
         AssertAddressMapCoversEveryInstruction(program, generatedProgram);
+        RecordedControlTransfers.AssertInManifest(program, generatedProgram.Manifest, GoldenKey(scope.Fixture.Settings));
         GeneratedCodeMetricsAssertions.AssertEventCheckFollowsInterruptEnablingInstructions(
             GoldenKey(scope.Fixture.Settings), program, generatedProgram);
         IrLiftCheck.Check(program, GoldenKey(scope.Fixture.Settings));
