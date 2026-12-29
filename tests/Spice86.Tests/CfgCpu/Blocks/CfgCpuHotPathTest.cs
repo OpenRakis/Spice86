@@ -185,11 +185,11 @@ public class CfgCpuHotPathTest : IDisposable {
             };
         });
 
-        ICfgNode lastExecuted = Cpu.ExecuteBlock(block);
+        Cpu.ExecuteBlock(block);
 
         trace.Should().Equal(Enumerable.Range(0, faultIndex + 1),
             "hot path must stop after the faulting instruction");
-        lastExecuted.Should().BeSameAs(instructions[faultIndex]);
+        Cpu.ExecutionContextManager.CurrentExecutionContext.LastExecuted.Should().BeSameAs(instructions[faultIndex]);
     }
 
     private static (CfgBlock Block, CfgInstruction[] Instructions) BuildBlock(int size, Action<CfgInstruction, int> configure) {
