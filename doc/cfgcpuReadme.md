@@ -291,7 +291,7 @@ An `ExecutionContext` tracks graph state within a single flow of control:
 A debugger, a tool or an override resumes at a chosen address by writing `State.IpSegmentedAddress` (or `CS` and `IP`), then resuming if the emulator is paused. It can do so:
 
 - while the emulator is paused, or between two calls to `CfgCpu.ExecuteNext`. `ExecuteNext` compares CS:IP with the value its previous call left.
-- from the action of an execution or cycle breakpoint. `ExecuteOneNode` compares CS:IP with the address of the node after the breakpoints ran.
+- from the action of an execution or cycle breakpoint. `HandleBreakpointsBefore` compares CS:IP with the address of the node after the breakpoints ran.
 
 It is not supported from a memory, I/O or interrupt breakpoint, or from a device handler: these run in the middle of an instruction, which can still write CS:IP. Such code requests a pause and changes CS:IP once the emulator is paused.
 
