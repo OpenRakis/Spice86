@@ -22,7 +22,6 @@ public class BlockDevice : VirtualDeviceBase {
     /// <summary>
     /// An optional 7-byte field with the signature of the block device.
     /// </summary>
-    [Range(0,7)]
     public string Signature { get; }
 
     public override ushort Information { get; }
