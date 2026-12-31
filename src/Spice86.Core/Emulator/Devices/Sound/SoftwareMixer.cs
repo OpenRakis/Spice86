@@ -26,7 +26,6 @@ public sealed class SoftwareMixer : ISoundChannelCreator, IDisposable {
     private static readonly int DefaultPrebufferMs = System.OperatingSystem.IsWindows() ? 25 : 20;
     private static readonly bool DefaultAllowNegotiate = !System.OperatingSystem.IsWindows();
 
-    // This shows up nicely as 50% and -6.00 dB in the MIXER command's output
     private const float Minus6db = 0.501f;
 
     private readonly AudioPlayerFactory _audioPlayerFactory;
@@ -164,7 +163,7 @@ public sealed class SoftwareMixer : ISoundChannelCreator, IDisposable {
     /// The mixer thread can be waiting on the main thread to produce audio in these
     /// queues. We need to stop them before acquiring a mutex lock to avoid a
     /// deadlock. These are called infrequently when global mixer state is changed
-    /// (mostly on device init/destroy and in the MIXER command line program).
+    /// (mostly on device init/destroy).
     /// Individual channels also have a mutex which can be safely acquired without
     /// stopping these queues.
     /// </summary>
