@@ -31,7 +31,7 @@
     <PackageVersion Include="FastExpressionCompiler" Version="6.0.0" />
     <PackageVersion Include="FluentAssertions" Version="8.12.1" />
     <PackageVersion Include="FluentIcons.Avalonia" Version="2.1.348" />
-    <PackageVersion Include="Iced" Version="1.22.0" />
+    <PackageVersion Include="Iced" Version="1.23.0" />
     <PackageVersion Include="JetBrains.Annotations" Version="2026.2.0" />
     <PackageVersion Include="JvE.Structurizer" Version="1.2.0" />
     <PackageVersion Include="MeltySynth" Version="2.4.1" />
