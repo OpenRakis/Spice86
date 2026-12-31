@@ -69,7 +69,7 @@ public class MnemonicRenderer(AsmRenderingConfig config) {
     ];
 
     public string MnemonicToString(InstructionOperation operation) {
-        string mnemonic = Translate(operation).ToLower();
+        string mnemonic = Translate(operation).ToLowerInvariant();
         if (config.HideJumpLength && MnemonicToHideLength.Contains(operation)) {
             mnemonic = mnemonic.Replace("_short", "").Replace("_near", "");
         }

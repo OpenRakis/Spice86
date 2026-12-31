@@ -63,8 +63,8 @@ public class RegisterRenderer {
 
     private string UpperOrLower(string s) {
         if (_config.UpperCase) {
-            return s.ToUpper();
+            return s.ToUpperInvariant();
         }
-        return s.ToLower();
+        return s.ToLowerInvariant();
     }
 }

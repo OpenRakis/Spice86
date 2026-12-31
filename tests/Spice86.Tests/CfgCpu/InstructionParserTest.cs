@@ -1,10 +1,14 @@
 namespace Spice86.Tests.CfgCpu;
 
+using System.Globalization;
+
 using FluentAssertions;
 
+using Spice86.Core.CLI;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Instruction;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Instruction.ControlFlow;
 using Spice86.Core.Emulator.CPU.CfgCpu.Ast.Visitor;
+using Spice86.Core.Emulator.CPU.CfgCpu.InstructionRenderer;
 using Spice86.Core.Emulator.CPU.CfgCpu.ParsedInstruction;
 using Spice86.Shared.Emulator.Memory;
 using Spice86.Shared.Utils;
@@ -22,6 +26,19 @@ public sealed class InstructionParserTest : SpeculativeTestBase {
             Memory.UInt8[physAddr + (uint)i] = bytes[i];
         }
         return Parser.ParseInstructionAt(address);
+    }
+
+    [Fact]
+    public void RenderInstruction_TurkishCulture_KeepsAsciiMnemonicAndRegister() {
+        CfgInstruction instruction = WriteBytesAndParse(new SegmentedAddress(0, 0x100), 0x46);
+        AstInstructionRenderer renderer = new(AsmRenderingConfig.Create(AsmRenderingStyle.DosBox));
+        CultureInfo previous = CultureInfo.CurrentCulture;
+        try {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("tr-TR");
+            instruction.DisplayAst.Accept(renderer).Should().Be("inc  si");
+        } finally {
+            CultureInfo.CurrentCulture = previous;
+        }
     }
 
     [Theory]
