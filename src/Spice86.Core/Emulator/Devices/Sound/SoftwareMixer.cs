@@ -279,15 +279,6 @@ public sealed class SoftwareMixer : ISoundChannelCreator, IDisposable {
         }
     }
 
-    private void SetGlobalChorus() {
-        LockMixerThread();
-        try {
-            SetGlobalChorusUnlocked();
-        } finally {
-            UnlockMixerThread();
-        }
-    }
-
     /// <summary>
     /// Adds a new mixer channel with the specified configuration and registers it with the mixer.
     /// </summary>
