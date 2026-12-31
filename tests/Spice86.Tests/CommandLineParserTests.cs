@@ -260,7 +260,7 @@ public class CommandLineParserTests {
     }
 
     private sealed class MissingValueProbe : Command<Configuration> {
-        protected override int Execute(CommandContext context, Configuration settings, CancellationToken cancellationToken) {
+        public override int Execute(CommandContext context, Configuration settings, CancellationToken cancellationToken) {
             return settings.Exe == "__default_command" ? 0 : 1;
         }
     }
