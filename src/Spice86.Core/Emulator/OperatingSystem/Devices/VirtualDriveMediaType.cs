@@ -7,10 +7,10 @@ internal enum VirtualDriveMediaType {
     /// <summary>Fixed hard disk drive.</summary>
     Fixed = 0,
 
-    /// <summary>3.5-inch or 5.25-inch floppy disk drive (future support).</summary>
+    /// <summary>3.5-inch or 5.25-inch floppy disk drive.</summary>
     Floppy = 1,
 
-    /// <summary>CD-ROM drive with MSCDEX support (future support).</summary>
+    /// <summary>CD-ROM drive with MSCDEX support.</summary>
     CdRom = 2,
 
     /// <summary>Unknown or unspecified drive type.</summary>

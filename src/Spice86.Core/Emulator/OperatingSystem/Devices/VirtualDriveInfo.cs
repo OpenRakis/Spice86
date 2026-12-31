@@ -2,10 +2,10 @@ namespace Spice86.Core.Emulator.OperatingSystem.Devices;
 
 /// <summary>
 /// Represents a virtual drive (block device) with properties for identification and IOCTL support.
-/// This class is the central aggregation point for drive operations, designed to support:
-/// - Fixed hard drives (current)
-/// - Floppy disk drives (future)
-/// - CD-ROM drives with MSCDEX support (future)
+/// This class is the central aggregation point for drive operations, designed to emulate:
+/// - Fixed hard drives
+/// - Floppy disk drives
+/// - CD-ROM drives with MSCDEX support
 /// </summary>
 /// <remarks>
 /// The VirtualDriveInfo class encapsulates both device identity and behavior, keeping drive
