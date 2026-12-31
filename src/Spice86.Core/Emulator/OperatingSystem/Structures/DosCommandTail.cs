@@ -61,7 +61,12 @@ public class DosCommandTail : MemoryBasedDataStructure {
         }
     }
 
-    [Range(0, MaxCharacterLength)]
+    /// <summary>
+    /// DOS Command used to start the program, verbatim. Includes program name, and all arguments, including trailing spaces.
+    /// </summary>
+    /// <remarks>
+    /// Maximum length is <see cref="MaxSize"/>
+    /// </remarks>
     public string Command {
         get {
             byte[] bytes = new byte[Length];
@@ -86,11 +91,17 @@ public class DosCommandTail : MemoryBasedDataStructure {
         }
     }
 
+    /// <summary>
+    /// Maximum length of the DOS Command tail string, including \r character.
+    /// </summary>
     public const int MaxSize = 128;
     /// <summary>
     /// Maximum character length: length-byte + 126 chars max + \r
     /// </summary>
     public const int MaxCharacterLength = MaxSize - 2;
 
+    /// <summary>
+    /// The location of the DOS Command tail in the PSP structure.
+    /// </summary>
     public const int OffsetInPspSegment = 0x80;
 }

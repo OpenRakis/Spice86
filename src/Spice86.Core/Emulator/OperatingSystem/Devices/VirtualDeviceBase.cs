@@ -44,7 +44,6 @@ public abstract class VirtualDeviceBase : VirtualFileBase, IVirtualDevice {
     /// <remarks>
     /// Limited to 8 ASCII encoded characters. A block device does not have a name, but an assigned block device letter.
     /// </remarks>
-    [Range(0, 8)]
     public override string Name => Header.Name;
 
     public virtual string? Alias { get; init; }
