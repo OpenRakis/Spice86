@@ -538,4 +538,8 @@ public sealed class Dos : IStatefulDevice<DosState>, IDriveStatusProvider, IDisc
     public IReadOnlyList<DriveFileEntry> GetFileList(char driveLetter) {
         return ((IDriveFileListProvider)DosDriveManager).GetFileList(driveLetter);
     }
+
+    internal void CloseAllOpenFiles() {
+        FileManager.CloseAllOpenFiles();
+    }
 }
