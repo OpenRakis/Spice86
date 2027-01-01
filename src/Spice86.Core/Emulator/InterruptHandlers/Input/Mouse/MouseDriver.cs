@@ -363,7 +363,7 @@ public class MouseDriver : IMouseDriver {
 
     /// <inheritdoc />
     public void Reset() {
-        _driverState.ScreenHeight = (ushort)_vgaFunctions.GetCurrentMode().Height;
+        _driverState.ScreenHeight = _vgaFunctions.GetCurrentMode().Height;
         _driverState.CursorHiddenCounter = -1;
         _gui?.HideMouseCursor();
         CurrentMinX = 0;
