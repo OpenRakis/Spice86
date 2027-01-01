@@ -396,4 +396,33 @@ public class BreakPointHolderTests {
         Assert.True(triggeredAt105Again);
         Assert.True(triggeredAt106);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ActionThatRemovesTheOtherBreakpointsOfItsAddressDoesNotThrow(bool isRemovedOnTrigger) {
+        // Arrange
+        BreakPointHolder holder = new();
+        int removedTriggers = 0;
+        int keptTriggers = 0;
+        int triggers = 0;
+        AddressBreakPoint Counting(Action count) =>
+            new(BreakPointType.MEMORY_WRITE, 0x105, (_, _) => count(), false);
+        AddressBreakPoint[] removed = [Counting(() => removedTriggers++), Counting(() => removedTriggers++)];
+        holder.ToggleBreakPoint(removed[0], true);
+        holder.ToggleBreakPoint(Counting(() => keptTriggers++), true);
+        holder.ToggleBreakPoint(removed[1], true);
+        holder.ToggleBreakPoint(new AddressBreakPoint(BreakPointType.MEMORY_WRITE, 0x105, (_, _) => {
+            triggers++;
+            foreach (AddressBreakPoint breakPoint in removed) {
+                holder.ToggleBreakPoint(breakPoint, false);
+            }
+        }, isRemovedOnTrigger), true);
+
+        // Act
+        holder.TriggerMatchingBreakPoints(0x105);
+
+        // Assert
+        Assert.Equal((1, 1, 0), (triggers, keptTriggers, removedTriggers));
+    }
 }

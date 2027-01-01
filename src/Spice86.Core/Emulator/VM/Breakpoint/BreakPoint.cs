@@ -54,6 +54,12 @@ public abstract class BreakPoint {
     public bool IsUserBreakpoint { get; set; }
 
     /// <summary>
+    /// True when the breakpoint keeps the parsed code of the CPU in sync with memory: writes that skip
+    /// all other breakpoints must still trigger it.
+    /// </summary>
+    internal bool TracksCode { get; init; }
+
+    /// <summary>
     /// The type of the breakpoint.
     /// </summary>
     public BreakPointType BreakPointType { get; private set; }

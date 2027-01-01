@@ -3,20 +3,23 @@
 using AvaloniaHex.Document;
 
 using Spice86.Core.Emulator.Memory;
+using Spice86.Core.Emulator.VM;
 
 /// <inheritdoc cref="IBinaryDocument" />
 public sealed class DataMemoryDocument : IBinaryDocument {
     private readonly IMemory _memory;
+    private readonly IPauseHandler _pauseHandler;
     private readonly uint _startAddress;
     private readonly uint _endAddress;
 
-    public DataMemoryDocument(IMemory memory, uint startAddress, uint endAddress) {
+    public DataMemoryDocument(IMemory memory, IPauseHandler pauseHandler, uint startAddress, uint endAddress) {
         IsReadOnly = false;
         CanInsert = false;
         CanRemove = false;
         _startAddress = startAddress;
         _endAddress = endAddress;
         _memory = memory;
+        _pauseHandler = pauseHandler;
         ValidRanges = new MemoryReadOnlyBitRangeUnion(0, _endAddress - _startAddress);
     }
 
@@ -52,8 +55,13 @@ public sealed class DataMemoryDocument : IBinaryDocument {
         throw new NotSupportedException();
     }
 
+    /// <summary>
+    /// Writes to memory while the emulator is paused. The editor is disabled shortly after a resume, so an edit
+    /// can still come in then: it is ignored.
+    /// </summary>
     public void WriteBytes(ulong address, ReadOnlySpan<byte> buffer) {
-        _memory.WriteRam(buffer.ToArray(), (uint)address);
+        byte[] bytes = buffer.ToArray();
+        _pauseHandler.TryRunWhilePaused(() => _memory.WriteRam(bytes, (uint)address));
     }
 
     /// <summary>

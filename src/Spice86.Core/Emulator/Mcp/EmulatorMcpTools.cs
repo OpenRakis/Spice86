@@ -291,8 +291,14 @@ internal sealed class EmulatorMcpTools {
 
                 uint address = MemoryUtils.ToPhysicalAddress(segment, offset);
                 ValidateMemoryWriteRange(address, bytesToWrite.Length);
-                _services.Memory.WriteRam(bytesToWrite, address);
-                byte[] readback = _services.Memory.ReadRam((uint)bytesToWrite.Length, address);
+                byte[] readback = [];
+                // The pause of this tool can be ended from the UI, and the write changes the parsed code of the CPU.
+                if (!_services.PauseHandler.TryRunWhilePaused(() => {
+                    _services.Memory.WriteRam(bytesToWrite, address);
+                    readback = _services.Memory.ReadRam((uint)bytesToWrite.Length, address);
+                })) {
+                    throw new InvalidOperationException("The emulator was resumed before the write. Nothing was written.");
+                }
                 if (!readback.AsSpan().SequenceEqual(bytesToWrite)) {
                     throw new InvalidOperationException("Memory write did not persist; the range may contain read-only or device memory.");
                 }

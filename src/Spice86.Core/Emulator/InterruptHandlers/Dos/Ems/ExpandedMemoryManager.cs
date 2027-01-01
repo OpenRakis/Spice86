@@ -203,7 +203,7 @@ public sealed class ExpandedMemoryManager : InterruptHandler, IVirtualDevice, IS
             EmmHandles.Add(handle.HandleNumber, handle);
         }
         for (int physicalPage = 0; physicalPage < state.PageFrame.Length; physicalPage++) {
-            EmmPageFrame[(ushort)physicalPage].PhysicalPage = pages[state.PageFrame[physicalPage]];
+            MapPage(EmmPageFrame[(ushort)physicalPage], pages[state.PageFrame[physicalPage]]);
         }
         _savedPageMappings.Clear();
         for (int physicalPage = 0; physicalPage < state.SavedPageMap.Length; physicalPage++) {
@@ -486,7 +486,7 @@ public sealed class ExpandedMemoryManager : InterruptHandler, IVirtualDevice, IS
             }
             return EmmStatus.EmmLogicalPageOutOfRange;
         }
-        emmRegister.PhysicalPage = allocatedEmmHandle.LogicalPages[logicalPageNumber];
+        MapPage(emmRegister, allocatedEmmHandle.LogicalPages[logicalPageNumber]);
         if (LoggerService.IsEnabled(LogLevel.Debug)) {
             LoggerService.LogDebug("Mapped logical page {LogicalPage} to physical page {PhysicalPage}",
                 logicalPageNumber,
@@ -494,6 +494,14 @@ public sealed class ExpandedMemoryManager : InterruptHandler, IVirtualDevice, IS
         }
 
         return EmmStatus.EmmNoError;
+    }
+
+    private void MapPage(EmmRegister register, EmmPage page) {
+        if (register.PhysicalPage == page) {
+            return;
+        }
+        register.PhysicalPage = page;
+        Memory.OnContentSwitched(register.Offset, register.Size);
     }
 
     private bool IsValidHandle(ushort handleId) => EmmHandles.ContainsKey(handleId);
@@ -680,7 +688,7 @@ public sealed class ExpandedMemoryManager : InterruptHandler, IVirtualDevice, IS
         // Restore the EmmPage mappings to each physical page register
         foreach (KeyValuePair<ushort, EmmPage> item in _savedPageMappings) {
             if (EmmPageFrame.TryGetValue(item.Key, out EmmRegister? register)) {
-                register.PhysicalPage = item.Value;
+                MapPage(register, item.Value);
             }
         }
 

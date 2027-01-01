@@ -62,6 +62,14 @@ public interface IPauseHandler : IDisposable {
     bool RequestPauseAndWait(string? reason = null);
 
     /// <summary>
+    /// Runs <paramref name="action"/> when the emulator is paused, and keeps it paused until the action
+    /// returns: a resume from another thread waits for it.
+    /// </summary>
+    /// <param name="action">A short action. It must not wait for another thread.</param>
+    /// <returns><c>false</c> when the emulator is not paused. The action did not run then.</returns>
+    bool TryRunWhilePaused(Action action);
+
+    /// <summary>
     /// Registers the calling thread as the execution thread and waits before executing when a
     /// pause is already requested. Called by the emulation loop before it starts executing.
     /// </summary>

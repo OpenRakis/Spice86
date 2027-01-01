@@ -32,7 +32,9 @@ public interface IMemory : IIndexable, IByteReaderWriter {
     public byte[] ReadRam(uint length = 0, uint offset = 0);
 
     /// <summary>
-    /// Writes an array of bytes to memory, not triggering any breakpoints.
+    /// Writes an array of bytes to memory, not triggering any breakpoints. The CPU still sees the change:
+    /// it parses overwritten instructions again before it executes them.
+    /// Call it from the emulation thread or while the emulation is paused.
     /// </summary>
     /// <param name="array">The array to copy data from.</param>
     /// <param name="offset">Where to start in the memory. Default is <c>0</c>.</param>
@@ -47,7 +49,17 @@ public interface IMemory : IIndexable, IByteReaderWriter {
     public byte SneakilyRead(uint address);
 
     /// <summary>
-    /// Write a byte to memory without triggering breakpoints
+    /// Tells the CPU that a memory device now shows other bytes at these addresses, without a write to them, as when
+    /// a page is mapped there. The CPU parses the instructions that changed again before it executes them.
+    /// No breakpoint is triggered. The threading rule of <see cref="WriteRam"/> applies.
+    /// </summary>
+    /// <param name="address">Address of the first byte.</param>
+    /// <param name="length">Number of bytes.</param>
+    public void OnContentSwitched(uint address, uint length);
+
+    /// <summary>
+    /// Write a byte to memory without triggering breakpoints. The CPU still sees the change, as with
+    /// <see cref="WriteRam"/>, and the same threading rule applies.
     /// </summary>
     /// <param name="address"></param>
     /// <param name="value"></param>

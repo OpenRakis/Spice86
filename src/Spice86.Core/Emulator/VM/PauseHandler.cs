@@ -217,6 +217,18 @@ public class PauseHandler : IPauseHandler {
     }
 
     /// <inheritdoc />
+    public bool TryRunWhilePaused(Action action) {
+        // Every resume needs the lock to clear the request, and the execution thread waits for that.
+        lock (_pauseLock) {
+            if (!IsPaused) {
+                return false;
+            }
+            action();
+            return true;
+        }
+    }
+
+    /// <inheritdoc />
     public void BeginExecution() {
         lock (_pauseLock) {
             _executionThread = Thread.CurrentThread;
