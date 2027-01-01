@@ -17,7 +17,7 @@ using Spice86.Shared.Interfaces;
 public class MouseInt33Handler : InterruptHandler {
     private readonly IMouseDriver _mouseDriver;
     private readonly IMouseDevice _mouseDevice;
-    private readonly MouseDriverStateStorage _driverStateStorage;
+    private readonly MouseDriverState _driverStateBuffer;
 
     /// <summary>Returns the pointer position in CX/DX and the button status in BX.
     /// </summary>
@@ -47,7 +47,7 @@ public class MouseInt33Handler : InterruptHandler {
         : base(memory, functionHandlerProvider, stack, state, serviceCallEvents, loggerService, ServiceSelector.Ax) {
         _mouseDriver = mouseDriver;
         _mouseDevice = mouseDevice;
-        _driverStateStorage = new(state, memory);
+        _driverStateBuffer = new(state, memory);
     }
 
     /// <inheritdoc />
@@ -520,58 +520,48 @@ public class MouseInt33Handler : InterruptHandler {
 
     [InterruptService(0x15, Reads = CpuValues.Ax, Writes = CpuValues.Bx)]
     private void GetDriverStateBufferSize() {
-        State.BX = MouseDriverStateStorage.Size;
+        State.BX = MouseDriverState.Size;
     }
 
     [InterruptService(0x16, Reads = CpuValues.Ax | CpuValues.Es | CpuValues.Dx, Memory = ServiceMemoryEffect.Write)]
     private void SaveDriverState() {
-        MouseDriverState state = _mouseDriver.CaptureState();
+        _driverStateBuffer.CopyBufferFrom(_mouseDriver.CaptureState());
         MouseDeviceState mouse = _mouseDevice.CaptureState();
-        _driverStateStorage.ButtonPresses = state.ButtonPresses;
-        _driverStateStorage.ButtonReleases = state.ButtonReleases;
-        _driverStateStorage.CursorHiddenCounter = state.CursorHiddenCounter;
-        _driverStateStorage.UserCallback = state.UserCallback;
-        _driverStateStorage.ScreenHeight = (ushort)state.ScreenHeight;
-        _driverStateStorage.MinX = (ushort)state.MinX;
-        _driverStateStorage.MaxX = (ushort)state.MaxX;
-        _driverStateStorage.MinY = (ushort)state.MinY;
-        _driverStateStorage.MaxY = (ushort)state.MaxY;
-        _driverStateStorage.MouseXRelative = (ushort)mouse.MouseXRelative;
-        _driverStateStorage.MouseYRelative = (ushort)mouse.MouseYRelative;
-        _driverStateStorage.PreviousMouseXRelative = (ushort)mouse.PreviousMouseXRelative;
-        _driverStateStorage.PreviousMouseYRelative = (ushort)mouse.PreviousMouseYRelative;
-        _driverStateStorage.DeltaX = (short)mouse.DeltaX;
-        _driverStateStorage.DeltaY = (short)mouse.DeltaY;
-        _driverStateStorage.DoubleSpeedThreshold = (ushort)mouse.DoubleSpeedThreshold;
-        _driverStateStorage.HorizontalMickeysPerPixel = (ushort)mouse.HorizontalMickeysPerPixel;
-        _driverStateStorage.VerticalMickeysPerPixel = (ushort)mouse.VerticalMickeysPerPixel;
+        _driverStateBuffer.MouseXRelative = (ushort)mouse.MouseXRelative;
+        _driverStateBuffer.MouseYRelative = (ushort)mouse.MouseYRelative;
+        _driverStateBuffer.PreviousMouseXRelative = (ushort)mouse.PreviousMouseXRelative;
+        _driverStateBuffer.PreviousMouseYRelative = (ushort)mouse.PreviousMouseYRelative;
+        _driverStateBuffer.DeltaX = (short)mouse.DeltaX;
+        _driverStateBuffer.DeltaY = (short)mouse.DeltaY;
+        _driverStateBuffer.DoubleSpeedThreshold = (ushort)mouse.DoubleSpeedThreshold;
+        _driverStateBuffer.HorizontalMickeysPerPixel = (ushort)mouse.HorizontalMickeysPerPixel;
+        _driverStateBuffer.VerticalMickeysPerPixel = (ushort)mouse.VerticalMickeysPerPixel;
     }
 
     [InterruptService(0x17, Reads = CpuValues.Ax | CpuValues.Es | CpuValues.Dx, Memory = ServiceMemoryEffect.Read)]
     private void RestoreDriverState() {
         MouseDriverState current = _mouseDriver.CaptureState();
-        _mouseDriver.RestoreState(current with {
-            ButtonPresses = _driverStateStorage.ButtonPresses,
-            ButtonReleases = _driverStateStorage.ButtonReleases,
-            CursorHiddenCounter = _driverStateStorage.CursorHiddenCounter,
-            UserCallback = _driverStateStorage.UserCallback,
-            ScreenHeight = _driverStateStorage.ScreenHeight,
-            MinX = _driverStateStorage.MinX,
-            MaxX = _driverStateStorage.MaxX,
-            MinY = _driverStateStorage.MinY,
-            MaxY = _driverStateStorage.MaxY
-        });
+        current.ButtonPresses = _driverStateBuffer.ButtonPresses;
+        current.ButtonReleases = _driverStateBuffer.ButtonReleases;
+        current.CursorHiddenCounter = _driverStateBuffer.CursorHiddenCounter;
+        current.UserCallback = _driverStateBuffer.UserCallback;
+        current.ScreenHeight = _driverStateBuffer.ScreenHeight;
+        current.MinX = _driverStateBuffer.MinX;
+        current.MaxX = _driverStateBuffer.MaxX;
+        current.MinY = _driverStateBuffer.MinY;
+        current.MaxY = _driverStateBuffer.MaxY;
+        _mouseDriver.RestoreState(current);
         MouseDeviceState mouse = _mouseDevice.CaptureState();
         _mouseDevice.RestoreState(mouse with {
-            MouseXRelative = _driverStateStorage.MouseXRelative,
-            MouseYRelative = _driverStateStorage.MouseYRelative,
-            PreviousMouseXRelative = _driverStateStorage.PreviousMouseXRelative,
-            PreviousMouseYRelative = _driverStateStorage.PreviousMouseYRelative,
-            DeltaX = _driverStateStorage.DeltaX,
-            DeltaY = _driverStateStorage.DeltaY,
-            DoubleSpeedThreshold = _driverStateStorage.DoubleSpeedThreshold,
-            HorizontalMickeysPerPixel = _driverStateStorage.HorizontalMickeysPerPixel,
-            VerticalMickeysPerPixel = _driverStateStorage.VerticalMickeysPerPixel
+            MouseXRelative = _driverStateBuffer.MouseXRelative,
+            MouseYRelative = _driverStateBuffer.MouseYRelative,
+            PreviousMouseXRelative = _driverStateBuffer.PreviousMouseXRelative,
+            PreviousMouseYRelative = _driverStateBuffer.PreviousMouseYRelative,
+            DeltaX = _driverStateBuffer.DeltaX,
+            DeltaY = _driverStateBuffer.DeltaY,
+            DoubleSpeedThreshold = _driverStateBuffer.DoubleSpeedThreshold,
+            HorizontalMickeysPerPixel = _driverStateBuffer.HorizontalMickeysPerPixel,
+            VerticalMickeysPerPixel = _driverStateBuffer.VerticalMickeysPerPixel
         });
     }
 

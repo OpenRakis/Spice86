@@ -23,17 +23,8 @@ using Spice86.Shared.Interfaces;
 ///     Driver for the mouse.
 /// </summary>
 public class MouseDriver : IMouseDriver {
-    private readonly Dictionary<MouseButton, MouseButtonCounterState> _buttonsPressCounts = new() {
-        { MouseButton.Left, default },
-        { MouseButton.Right, default },
-        { MouseButton.Middle, default }
-    };
-
-    private readonly Dictionary<MouseButton, MouseButtonCounterState> _buttonsReleaseCounts = new() {
-        { MouseButton.Left, default },
-        { MouseButton.Right, default },
-        { MouseButton.Middle, default }
-    };
+    // The single store of the driver state: buffer layout, press and release counters, callback and screen height.
+    private readonly MouseDriverState _driverState = new();
 
     private const int VirtualScreenWidth = 640;
     private readonly IGuiMouseEvents? _gui;
@@ -50,10 +41,7 @@ public class MouseDriver : IMouseDriver {
     // The user routine runs with interrupts enabled, so IRQ 12 can re-enter the driver stub while it runs.
     private readonly Stack<bool> _passCalledUserRoutine = new();
 
-    private int _mouseCursorHidden;
     private MouseRegisters? _savedRegisters;
-    private MouseUserCallback _userCallback;
-    private int _screenHeight;
     private bool _userHandlerIsBeingCalled;
 
     /// <summary>
@@ -93,22 +81,27 @@ public class MouseDriver : IMouseDriver {
     }
 
     private void OnMouseButtonReleased(object? sender, MouseButtonEventArgs e) {
-        CountButtonEvent(_buttonsReleaseCounts, e.Button);
+        CountButtonEvent(e.Button, isPress: false);
     }
 
     private void OnMouseButtonPressed(object? sender, MouseButtonEventArgs e) {
-        CountButtonEvent(_buttonsPressCounts, e.Button);
+        CountButtonEvent(e.Button, isPress: true);
     }
 
-    private void CountButtonEvent(Dictionary<MouseButton, MouseButtonCounterState> counters, MouseButton button) {
-        if (!counters.TryGetValue(button, out MouseButtonCounterState entry)) {
-            return;
+    private void CountButtonEvent(MouseButton button, bool isPress) {
+        MouseButtonCountersState counters = isPress ? _driverState.ButtonPresses : _driverState.ButtonReleases;
+        MouseButtonCounterState entry = CounterOf(counters, button);
+        MouseButtonCounterState updated = entry with {
+            Count = (ushort)(entry.Count + 1),
+            LastX = (ushort)_mouseDevice.MouseXRelative,
+            LastY = (ushort)_mouseDevice.MouseYRelative
+        };
+        counters = WithCounter(counters, button, updated);
+        if (isPress) {
+            _driverState.ButtonPresses = counters;
+        } else {
+            _driverState.ButtonReleases = counters;
         }
-
-        counters[button] = new MouseButtonCounterState(
-            (ushort)(entry.Count + 1),
-            (ushort)_mouseDevice.MouseXRelative,
-            (ushort)_mouseDevice.MouseYRelative);
     }
 
     /// <inheritdoc />
@@ -137,11 +130,11 @@ public class MouseDriver : IMouseDriver {
     }
 
     private bool CanCallUserRoutine() {
-        if ((_mouseDevice.LastTrigger & _userCallback.TriggerMask) == 0) {
+        if ((_mouseDevice.LastTrigger & _driverState.UserCallback.TriggerMask) == 0) {
             // No new matching events
             return false;
         }
-        if (_userCallback.Segment == 0 && _userCallback.Offset == 0) {
+        if (_driverState.UserCallback.Segment == 0 && _driverState.UserCallback.Offset == 0) {
             // User callback disabled
             return false;
         }
@@ -162,10 +155,10 @@ public class MouseDriver : IMouseDriver {
 
     private void EnsureUserRoutineWillBeCalledNextInstruction() {
         // Address is written to the call instruction that is supposed to be just after this code runs.
-        _userHandlerAddressSwitcher.SetAddress(_userCallback.Segment, _userCallback.Offset);
+        _userHandlerAddressSwitcher.SetAddress(_driverState.UserCallback.Segment, _driverState.UserCallback.Offset);
         if (_logger.IsEnabled(LogLevel.Trace)) {
             _logger.LogTrace("{ClassName} {MethodName}: calling {Segment:X4}:{Offset:X4} with AX={AX:X4}, BX={BX:X4}, CX={CX:X4}, DX={DX:X4}, SI={SI:X4}, DI={DI:X4}",
-                nameof(MouseDriver), nameof(BeforeUserHandlerExecution), _userCallback.Segment, _userCallback.Offset, _state.AX, _state.BX, _state.CX, _state.DX, _state.SI, _state.DI);
+                nameof(MouseDriver), nameof(BeforeUserHandlerExecution), _driverState.UserCallback.Segment, _driverState.UserCallback.Offset, _state.AX, _state.BX, _state.CX, _state.DX, _state.SI, _state.DI);
         }
     }
 
@@ -182,12 +175,12 @@ public class MouseDriver : IMouseDriver {
 
     /// <inheritdoc />
     public MouseUserCallback GetRegisteredCallback() {
-        return _userCallback;
+        return _driverState.UserCallback;
     }
 
     /// <inheritdoc />
     public void RegisterCallback(MouseUserCallback callbackInfo) {
-        _userCallback = callbackInfo;
+        _driverState.UserCallback = callbackInfo;
         if (!(callbackInfo.Segment == 0 && callbackInfo.Offset == 0)) {
             _recordedRunFacts.RecordMouseUserSubroutine();
         }
@@ -195,20 +188,20 @@ public class MouseDriver : IMouseDriver {
 
     /// <inheritdoc />
     public void ShowMouseCursor() {
-        if (_mouseCursorHidden != 0) {
-            _mouseCursorHidden++;
+        if (_driverState.CursorHiddenCounter != 0) {
+            _driverState.CursorHiddenCounter++;
         }
-        if (_mouseCursorHidden == 0) {
+        if (_driverState.CursorHiddenCounter == 0) {
             _gui?.ShowMouseCursor();
         }
     }
 
     /// <inheritdoc />
     public void HideMouseCursor() {
-        if (_mouseCursorHidden == 0) {
+        if (_driverState.CursorHiddenCounter == 0) {
             _gui?.HideMouseCursor();
         }
-        _mouseCursorHidden--;
+        _driverState.CursorHiddenCounter--;
     }
 
     /// <inheritdoc />
@@ -253,42 +246,64 @@ public class MouseDriver : IMouseDriver {
 
     /// <inheritdoc />
     public double GetLastReleasedX(MouseButton button) {
-        return _buttonsReleaseCounts.GetValueOrDefault(button).LastX;
+        return CounterOf(_driverState.ButtonReleases, button).LastX;
     }
 
     /// <inheritdoc />
     public double GetLastReleasedY(MouseButton button) {
-        return _buttonsReleaseCounts.GetValueOrDefault(button).LastY;
+        return CounterOf(_driverState.ButtonReleases, button).LastY;
     }
 
     /// <inheritdoc />
     public int GetButtonsReleaseCount(MouseButton button) {
-        return ReadAndResetCount(_buttonsReleaseCounts, button);
+        return ReadAndResetCount(button, isPress: false);
     }
 
     /// <inheritdoc />
     public int GetButtonPressCount(MouseButton button) {
-        return ReadAndResetCount(_buttonsPressCounts, button);
+        return ReadAndResetCount(button, isPress: true);
     }
 
-    private static int ReadAndResetCount(Dictionary<MouseButton, MouseButtonCounterState> counters,
-        MouseButton button) {
-        if (!counters.TryGetValue(button, out MouseButtonCounterState entry)) {
-            return 0;
+    private int ReadAndResetCount(MouseButton button, bool isPress) {
+        MouseButtonCountersState counters = isPress ? _driverState.ButtonPresses : _driverState.ButtonReleases;
+        MouseButtonCounterState entry = CounterOf(counters, button);
+        counters = WithCounter(counters, button, entry with { Count = 0 });
+        if (isPress) {
+            _driverState.ButtonPresses = counters;
+        } else {
+            _driverState.ButtonReleases = counters;
         }
 
-        counters[button] = entry with { Count = 0 };
         return entry.Count;
+    }
+
+    private static MouseButtonCounterState CounterOf(MouseButtonCountersState counters, MouseButton button) {
+        return button switch {
+            MouseButton.Left => counters.Left,
+            MouseButton.Right => counters.Right,
+            MouseButton.Middle => counters.Middle,
+            _ => default
+        };
+    }
+
+    private static MouseButtonCountersState WithCounter(MouseButtonCountersState counters, MouseButton button,
+        MouseButtonCounterState counter) {
+        return button switch {
+            MouseButton.Left => counters with { Left = counter },
+            MouseButton.Right => counters with { Right = counter },
+            MouseButton.Middle => counters with { Middle = counter },
+            _ => counters
+        };
     }
 
     /// <inheritdoc />
     public double GetLastPressedX(MouseButton button) {
-        return _buttonsPressCounts.GetValueOrDefault(button).LastX;
+        return CounterOf(_driverState.ButtonPresses, button).LastX;
     }
 
     /// <inheritdoc />
     public double GetLastPressedY(MouseButton button) {
-        return _buttonsPressCounts.GetValueOrDefault(button).LastY;
+        return CounterOf(_driverState.ButtonPresses, button).LastY;
     }
 
     /// <inheritdoc />
@@ -330,7 +345,7 @@ public class MouseDriver : IMouseDriver {
 
     /// <inheritdoc />
     public short GetDeltaYMickeys() {
-        double deltaYPixels = _mouseDevice.DeltaY * _screenHeight;
+        double deltaYPixels = _mouseDevice.DeltaY * _driverState.ScreenHeight;
         double deltaYMickeys = _mouseDevice.VerticalMickeysPerPixel * deltaYPixels;
         return (short)deltaYMickeys;
     }
@@ -342,20 +357,20 @@ public class MouseDriver : IMouseDriver {
 
     /// <inheritdoc />
     public void Reset() {
-        _screenHeight = _vgaFunctions.GetCurrentMode().Height;
-        _mouseCursorHidden = -1;
+        _driverState.ScreenHeight = (ushort)_vgaFunctions.GetCurrentMode().Height;
+        _driverState.CursorHiddenCounter = -1;
         _gui?.HideMouseCursor();
         CurrentMinX = 0;
         CurrentMinY = 0;
         CurrentMaxX = VirtualScreenWidth - 1;
-        CurrentMaxY = _screenHeight - 1;
-        SetCursorPosition(VirtualScreenWidth / 2, _screenHeight / 2);
+        CurrentMaxY = _driverState.ScreenHeight - 1;
+        SetCursorPosition(VirtualScreenWidth / 2, _driverState.ScreenHeight / 2);
         HorizontalMickeysPerPixel = 8;
         VerticalMickeysPerPixel = 16;
         DoubleSpeedThreshold = 64;
 
-        RestoreCounters(_buttonsPressCounts, default);
-        RestoreCounters(_buttonsReleaseCounts, default);
+        _driverState.ButtonPresses = default;
+        _driverState.ButtonReleases = default;
     }
 
     private void OnVideoModeChanged(object? sender, VideoModeChangedEventArgs e) {
@@ -403,22 +418,19 @@ public class MouseDriver : IMouseDriver {
     /// </summary>
     /// <returns>The state of the driver.</returns>
     public MouseDriverState CaptureState() {
+        MouseDriverState snapshot = new();
+        snapshot.CopyBufferFrom(_driverState);
+        snapshot.MinX = (ushort)CurrentMinX;
+        snapshot.MaxX = (ushort)CurrentMaxX;
+        snapshot.MinY = (ushort)CurrentMinY;
+        snapshot.MaxY = (ushort)CurrentMaxY;
         // ToArray lists a stack from the top, which is the innermost pass.
         bool[] passesInProgress = _passCalledUserRoutine.ToArray();
         Array.Reverse(passesInProgress);
-        return new MouseDriverState(
-            CaptureCounters(_buttonsPressCounts),
-            CaptureCounters(_buttonsReleaseCounts),
-            _mouseCursorHidden,
-            _userCallback,
-            _screenHeight,
-            CurrentMinX,
-            CurrentMaxX,
-            CurrentMinY,
-            CurrentMaxY,
-            _userHandlerIsBeingCalled,
-            _savedRegisters,
-            ImmutableArray.Create(passesInProgress));
+        snapshot.SavedRegisters = _savedRegisters;
+        snapshot.IsUserRoutineRunning = _userHandlerIsBeingCalled;
+        snapshot.PassesInProgress = ImmutableArray.Create(passesInProgress);
+        return snapshot;
     }
 
     /// <summary>
@@ -431,12 +443,9 @@ public class MouseDriver : IMouseDriver {
     /// </remarks>
     /// <param name="state">State captured by <see cref="CaptureState" />.</param>
     public void RestoreState(MouseDriverState state) {
-        bool wasCursorShown = _mouseCursorHidden == 0;
-        RestoreCounters(_buttonsPressCounts, state.ButtonPresses);
-        RestoreCounters(_buttonsReleaseCounts, state.ButtonReleases);
-        _mouseCursorHidden = state.CursorHiddenCounter;
+        bool wasCursorShown = _driverState.CursorHiddenCounter == 0;
+        _driverState.CopyBufferFrom(state);
         RegisterCallback(state.UserCallback);
-        _screenHeight = state.ScreenHeight;
         CurrentMinX = Math.Min(state.MinX, state.MaxX);
         CurrentMaxX = Math.Max(state.MinX, state.MaxX);
         CurrentMinY = Math.Min(state.MinY, state.MaxY);
@@ -448,25 +457,12 @@ public class MouseDriver : IMouseDriver {
             _passCalledUserRoutine.Push(calledUserRoutine);
         }
 
-        bool isCursorShown = _mouseCursorHidden == 0;
+        bool isCursorShown = _driverState.CursorHiddenCounter == 0;
         if (isCursorShown && !wasCursorShown) {
             _gui?.ShowMouseCursor();
         } else if (!isCursorShown && wasCursorShown) {
             _gui?.HideMouseCursor();
         }
-    }
-
-    private static MouseButtonCountersState CaptureCounters(
-        Dictionary<MouseButton, MouseButtonCounterState> counters) {
-        return new MouseButtonCountersState(counters[MouseButton.Left], counters[MouseButton.Right],
-            counters[MouseButton.Middle]);
-    }
-
-    private static void RestoreCounters(Dictionary<MouseButton, MouseButtonCounterState> counters,
-        MouseButtonCountersState state) {
-        counters[MouseButton.Left] = state.Left;
-        counters[MouseButton.Right] = state.Right;
-        counters[MouseButton.Middle] = state.Middle;
     }
 
     /// <inheritdoc />
