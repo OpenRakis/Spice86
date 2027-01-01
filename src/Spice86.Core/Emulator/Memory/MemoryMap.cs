@@ -79,4 +79,44 @@ public static class MemoryMap {
     /// <see cref="VirtualDeviceBase"/>
     /// </summary>
     public const ushort DeviceDriversSegment = 0xF800;
+
+    /// <summary>
+    /// Segment where the mouse driver stub assembly is written.
+    /// </summary>
+    public const ushort DriverStubSegment = 0xF000;
+
+    /// <summary>
+    /// Segment where the live mouse driver state buffer is stored.
+    /// </summary>
+    public const ushort DriverStateSegment = 0x9000;
+
+    /// <summary>
+    /// Segment of the mouse user routine called on mouse events.
+    /// </summary>
+    public const ushort UserRoutineSegment = 0x2000;
+
+    /// <summary>
+    /// Offset of the mouse user routine inside its segment.
+    /// </summary>
+    public const ushort UserRoutineOffset = 0x0010;
+
+    /// <summary>
+    /// Stack pointer of the interrupted mouse pass.
+    /// </summary>
+    public const ushort InterruptedSp = 0xFFF0;
+
+    /// <summary>
+    /// AX register value of the interrupted mouse pass.
+    /// </summary>
+    public const ushort InterruptedAx = 0x1234;
+
+    /// <summary>
+    /// Stack pointer of the mouse user routine.
+    /// </summary>
+    public const ushort UserRoutineSp = 0xFFD0;
+
+    /// <summary>
+    /// AX register value of the mouse user routine.
+    /// </summary>
+    public const ushort UserRoutineAx = 0x5678;
 }

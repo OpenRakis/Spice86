@@ -11,9 +11,10 @@ using Spice86.Core.Emulator.Memory.Indexable;
 ///     INT 33h functions 15h, 16h and 17h save and restore.
 /// </summary>
 /// <remarks>
-///     The data lives either in a host byte array, which is how <see cref="MouseDriver" /> keeps its live
-///     state, or in emulated memory at the ES:DX address the CPU registers hold, which is how the INT 33h
-///     handler saves and restores it. The position, the buttons and the motion counters of the device belong
+///     The data lives in emulated memory, either at a fixed segment (the live state of the driver, in the
+///     memory block the emulated DOS memory manager allocates for it) or at the ES:DX address the CPU
+///     registers hold (the buffer the INT 33h handler saves and restores). A host byte array holds
+///     independent snapshots. The position, the buttons and the motion counters of the device belong
 ///     to <see cref="Spice86.Core.Emulator.Devices.Input.Mouse.MouseDeviceState" />.
 /// </remarks>
 public sealed class MouseDriverState {
@@ -127,10 +128,20 @@ public sealed class MouseDriverState {
     private readonly IStateBacking _backing;
 
     /// <summary>
-    ///     Initializes an in-memory store, used for the live state of the driver.
+    ///     Initializes a host byte array store, used for state snapshots and JSON serialization.
     /// </summary>
     public MouseDriverState() {
         _backing = new ArrayStateBacking();
+    }
+
+    /// <summary>
+    ///     Initializes an emulated-memory store at a fixed segment: the live state of the driver, in the
+    ///     memory block the driver owns through the emulated DOS memory manager.
+    /// </summary>
+    /// <param name="memory">The main memory bus the state lives in.</param>
+    /// <param name="liveSegment">The segment of the memory block that holds the live state.</param>
+    public MouseDriverState(IIndexable memory, ushort liveSegment) {
+        _backing = new FixedSegmentStateBacking(memory, liveSegment);
     }
 
     /// <summary>
@@ -346,6 +357,19 @@ public sealed class MouseDriverState {
         public uint BaseAddress => 0;
 
         public IIndexable Memory => _indexable;
+    }
+
+    private sealed class FixedSegmentStateBacking : IStateBacking {
+        private readonly IIndexable _memory;
+
+        public FixedSegmentStateBacking(IIndexable memory, ushort segment) {
+            _memory = memory;
+            BaseAddress = (uint)segment * 0x10;
+        }
+
+        public uint BaseAddress { get; }
+
+        public IIndexable Memory => _memory;
     }
 
     private sealed class EsDxStateBacking : IStateBacking {

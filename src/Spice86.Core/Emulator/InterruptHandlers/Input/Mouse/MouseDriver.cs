@@ -24,7 +24,7 @@ using Spice86.Shared.Interfaces;
 /// </summary>
 public class MouseDriver : IMouseDriver {
     // The single store of the driver state: buffer layout, press and release counters, callback and screen height.
-    private readonly MouseDriverState _driverState = new();
+    private readonly MouseDriverState _driverState;
 
     private const int VirtualScreenWidth = 640;
     private readonly IGuiMouseEvents? _gui;
@@ -57,12 +57,18 @@ public class MouseDriver : IMouseDriver {
     /// the switchable user-routine call's pointer is written, for CFG speculative linking.</param>
     /// <param name="recordedRunFacts">Records that a user subroutine with a non-zero address was registered.</param>
     /// <param name="gui">Optional GUI mouse events interface for UI integration.</param>
+    /// <param name="liveStateSegment">
+    ///     The segment of the emulated memory block that holds the live driver state, allocated through the
+    ///     emulated DOS memory manager.
+    /// </param>
     public MouseDriver(State state, SharedMouseData sharedMouseData,
         IIndexable memory, IMouseDevice mouseDevice,
         IVgaFunctionality vgaFunctions, ILogger loggerService,
         ICallTargetRegistry callTargetRegistry,
         RecordedRunFacts recordedRunFacts,
+        ushort liveStateSegment,
         IGuiMouseEvents? gui = null) {
+        _driverState = new MouseDriverState(memory, liveStateSegment);
         _state = state;
         _sharedMouseData = sharedMouseData;
         _recordedRunFacts = recordedRunFacts;
@@ -117,7 +123,7 @@ public class MouseDriver : IMouseDriver {
     public int CurrentMinY { get => _sharedMouseData.CurrentMinY; set => _sharedMouseData.CurrentMinY = value; }
 
     /// <inheritdoc />
-    [InterruptService(Memory = ServiceMemoryEffect.Write)]
+    [InterruptService(Memory = ServiceMemoryEffect.ReadWrite)]
     public void BeforeUserHandlerExecution() {
         bool callUserRoutine = CanCallUserRoutine();
         _passCalledUserRoutine.Push(callUserRoutine);

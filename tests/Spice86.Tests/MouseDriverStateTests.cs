@@ -38,7 +38,6 @@ using Xunit;
 public sealed class MouseDriverStateTests : IDisposable {
     private const byte MouseVector = 0x33;
     private const ushort LeftButtonIndex = 0;
-    private const ushort DriverStubSegment = 0xF000;
 
     private readonly Spice86Creator _creator;
     private readonly Spice86DependencyInjection _dependencyInjection;
@@ -237,8 +236,8 @@ public sealed class MouseDriverStateTests : IDisposable {
         Mouse mouse = new(state, sharedMouseData, pic, MouseType.Ps2, NullLogger.Instance, false, clock, scheduler, gui);
         IVgaFunctionality video = Substitute.For<IVgaFunctionality>();
         video.GetCurrentMode().Returns(new VgaMode(MemoryModel.Packed, 320, 200, 8, 8, 8, 0xA000, 1.0));
-        MouseDriver driver = new(state, sharedMouseData, memory, mouse, video, NullLogger.Instance, ICallTargetRegistry.None, new Spice86.Core.Emulator.ReverseEngineer.RecordedRunFacts(), gui);
-        driver.WriteAssemblyInRam(new MemoryAsmWriter(memory, new(DriverStubSegment, 0),
+        MouseDriver driver = new(state, sharedMouseData, memory, mouse, video, NullLogger.Instance, ICallTargetRegistry.None, new Spice86.Core.Emulator.ReverseEngineer.RecordedRunFacts(), MemoryMap.DriverStateSegment, gui);
+        driver.WriteAssemblyInRam(new MemoryAsmWriter(memory, new(MemoryMap.DriverStubSegment, 0),
             new CallbackHandler(state, NullLogger.Instance)));
         return driver;
     }

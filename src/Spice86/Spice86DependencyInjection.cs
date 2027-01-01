@@ -51,6 +51,8 @@ using Spice86.Core.Emulator.Mcp;
 using Spice86.Core.Emulator.Memory;
 using Spice86.Core.Emulator.Memory.Mmu;
 using Spice86.Core.Emulator.OperatingSystem;
+using Spice86.Core.Emulator.OperatingSystem.Enums;
+using Spice86.Core.Emulator.OperatingSystem.Structures;
 using Spice86.Core.Emulator.ReverseEngineer;
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration;
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Ir;
@@ -631,6 +633,7 @@ public class Spice86DependencyInjection : IDisposable {
             vgaFunctionality, loggerService,
             discoveryQueue,
             recordedRunFacts,
+            AllocateMouseDriverStateSegment(_dos.MemoryManager),
             inputEventHub);
         Joystick joystick = new(state, ioPortDispatcher,
             configuration.FailOnUnhandledPort, loggerService);
@@ -926,6 +929,24 @@ public class Spice86DependencyInjection : IDisposable {
         }
 
         ProgramExecutor.Run();
+    }
+
+    /// <summary>
+    ///     Allocates the emulated memory block that holds the live INT 33h mouse driver state, in an upper
+    ///     memory block when upper memory is available, like the real mouse drivers do (cutemouse AllocUMB,
+    ///     DOSBox Staging DOS_CreateFakeTsrArea). The allocation uses the best-fit-high-then-low strategy
+    ///     that DOSBox Staging uses by default for its mouse driver: try upper memory blocks first, then
+    ///     fall back to conventional memory.
+    /// </summary>
+    /// <param name="memoryManager">The emulated DOS memory manager.</param>
+    /// <returns>The segment of the allocated block.</returns>
+    private static ushort AllocateMouseDriverStateSegment(DosMemoryManager memoryManager) {
+        DosMemoryAllocationStrategy previousStrategy = memoryManager.AllocationStrategy;
+        memoryManager.AllocationStrategy = DosMemoryAllocationStrategy.BestFitHighThenLow;
+        DosMemoryControlBlock block = memoryManager.AllocateMemoryBlock((MouseDriverState.Size + 15) / 16)
+            ?? throw new InvalidOperationException("No memory block available for the mouse driver state.");
+        memoryManager.AllocationStrategy = previousStrategy;
+        return block.DataBlockSegment;
     }
 
     private static void SetLoggingLevel(Spice86LoggerState loggerState, Configuration configuration) {

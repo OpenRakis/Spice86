@@ -1,10 +1,10 @@
 ; Speculative guard merge fixture: the same mid-run self-modification shape as
 ; speculative_smc_guard, but inside a .com program so the guarded code lives in
-; low RAM (DOS loads the program at segment 016Fh in this environment).
+; low RAM.
 ;
-; The store loads DS with the literal load segment before writing: the alias
-; analysis then proves the write's segment (a known-RAM range below 0A0000h)
-; equal to the code segment and overlapping the guarded bytes, so only the
+; The store loads DS with CS before writing: the alias analysis then proves the
+; write's segment (a known-RAM range below 0A0000h) equal to the code segment
+; and overlapping the guarded bytes, so only the
 ; disjointness condition can refuse merging the two guards around it. With the
 ; merge refused, the guard of the patched instruction fires and the run fails
 ; as untested, like speculative_smc_guard.
@@ -33,8 +33,9 @@ start:
     jmp done
 
 smc_path:
-    mov ax, 016Fh
+    mov ax, cs
     mov ds, ax
+    nop
     mov byte [smc_target + 1], 0EEh
 smc_target:
     mov byte [0x0401], 0x00

@@ -20,7 +20,7 @@ start:
     jne failed
     cmp bl, 0B0h
     jne failed
-    cmp dx, 1FFFh
+    cmp dx, 1FF9h
     jne failed
 
     mov byte [stage], 2
@@ -36,12 +36,12 @@ start:
 
     mov byte [stage], 3
     mov ah, 10h
-    mov dx, 1FFFh
+    mov dx, 1FF9h
     call far [xms_entry]
     cmp ax, 0001h
     jne failed
     mov [umb_segment], bx
-    cmp bx, 0D001h
+    cmp bx, 0D007h
     jne failed
 
     mov ah, 10h

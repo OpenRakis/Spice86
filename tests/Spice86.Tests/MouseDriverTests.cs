@@ -33,13 +33,6 @@ using Spice86.Shared.Emulator.Mouse;
 using Xunit;
 
 public sealed class MouseDriverTests {
-    private const ushort DriverStubSegment = 0xF000;
-    private const ushort UserRoutineSegment = 0x2000;
-    private const ushort UserRoutineOffset = 0x0010;
-    private const ushort InterruptedSp = 0xFFF0;
-    private const ushort InterruptedAx = 0x1234;
-    private const ushort UserRoutineSp = 0xFFD0;
-    private const ushort UserRoutineAx = 0x5678;
 
     private readonly State _state = new(CpuModel.INTEL_80286);
     private readonly SharedMouseData _sharedMouseData = new();
@@ -59,8 +52,8 @@ public sealed class MouseDriverTests {
         IVgaFunctionality video = Substitute.For<IVgaFunctionality>();
         video.GetCurrentMode().Returns(new VgaMode(MemoryModel.Packed, 320, 200, 8, 8, 8, 0xA000, 1.0));
         _driver = new MouseDriver(_state, _sharedMouseData, memory, mouse, video, NullLogger.Instance,
-            ICallTargetRegistry.None, _recordedRunFacts);
-        _driver.WriteAssemblyInRam(new MemoryAsmWriter(memory, new(DriverStubSegment, 0),
+            ICallTargetRegistry.None, _recordedRunFacts, MemoryMap.DriverStateSegment);
+        _driver.WriteAssemblyInRam(new MemoryAsmWriter(memory, new(MemoryMap.DriverStubSegment, 0),
             new CallbackHandler(_state, NullLogger.Instance)));
         IFunctionHandlerProvider functionHandlerProvider = Substitute.For<IFunctionHandlerProvider>();
         functionHandlerProvider.FunctionHandlerInUse.Returns(
@@ -145,7 +138,7 @@ public sealed class MouseDriverTests {
         Memory memory = new(new(), new Ram(A20Gate.EndOfHighMemoryArea), new A20Gate(false),
             new RealModeMmu386(), false);
         MouseDriver driver = new(_state, _sharedMouseData, memory, mouse, video, NullLogger.Instance,
-            ICallTargetRegistry.None, _recordedRunFacts);
+            ICallTargetRegistry.None, _recordedRunFacts, MemoryMap.DriverStateSegment);
         MouseInt33Handler handler = new(memory, Substitute.For<IFunctionHandlerProvider>(),
             new Stack(memory, _state), _state, new ServiceCallEvents(new HashSet<byte>()), NullLogger.Instance, driver, mouse);
         MemoryAsmWriter asmWriter = new(memory, new SegmentedAddress(0xC000, 0),
@@ -202,8 +195,8 @@ public sealed class MouseDriverTests {
         _driver.AfterUserHandlerExecution();
 
         // Assert
-        _state.SP.Should().Be(UserRoutineSp, "the nested pass must not move the user routine's stack");
-        _state.AX.Should().Be(UserRoutineAx, "the nested pass must not overwrite the user routine's registers");
+        _state.SP.Should().Be(MemoryMap.UserRoutineSp, "the nested pass must not move the user routine's stack");
+        _state.AX.Should().Be(MemoryMap.UserRoutineAx, "the nested pass must not overwrite the user routine's registers");
     }
 
     [Fact]
@@ -212,26 +205,26 @@ public sealed class MouseDriverTests {
         EnterUserRoutine();
         _driver.BeforeUserHandlerExecution();
         _driver.AfterUserHandlerExecution();
-        _state.SP = UserRoutineSp;
-        _state.AX = UserRoutineAx;
+        _state.SP = MemoryMap.UserRoutineSp;
+        _state.AX = MemoryMap.UserRoutineAx;
 
         // Act: the user routine returns to the outer pass.
         _driver.AfterUserHandlerExecution();
 
         // Assert
-        _state.SP.Should().Be(InterruptedSp, "the outer pass restores the stack of the interrupted program");
-        _state.AX.Should().Be(InterruptedAx, "the outer pass restores the registers of the interrupted program");
+        _state.SP.Should().Be(MemoryMap.InterruptedSp, "the outer pass restores the stack of the interrupted program");
+        _state.AX.Should().Be(MemoryMap.InterruptedAx, "the outer pass restores the registers of the interrupted program");
     }
 
     private void EnterUserRoutine() {
-        _driver.RegisterCallback(new MouseUserCallback(MouseEventMask.Movement, UserRoutineSegment, UserRoutineOffset));
+        _driver.RegisterCallback(new MouseUserCallback(MouseEventMask.Movement, MemoryMap.UserRoutineSegment, MemoryMap.UserRoutineOffset));
         _inputEventHub.PostMouseMoveEvent(new MouseMoveEventArgs(0.5, 0.5));
         _inputEventHub.ProcessAllPendingInputEvents();
-        _state.SP = InterruptedSp;
-        _state.AX = InterruptedAx;
+        _state.SP = MemoryMap.InterruptedSp;
+        _state.AX = MemoryMap.InterruptedAx;
         _driver.BeforeUserHandlerExecution();
-        _state.SP = UserRoutineSp;
-        _state.AX = UserRoutineAx;
+        _state.SP = MemoryMap.UserRoutineSp;
+        _state.AX = MemoryMap.UserRoutineAx;
     }
 
     private void SetRanges(ushort firstX, ushort secondX, ushort firstY, ushort secondY) {

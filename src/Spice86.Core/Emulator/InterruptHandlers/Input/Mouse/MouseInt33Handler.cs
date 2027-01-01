@@ -188,7 +188,7 @@ public class MouseInt33Handler : InterruptHandler {
     ///
     ///         This function also resets the "exclusion area" set via INT 33H 0010H. TODO: not implemented
     /// </summary>
-    [InterruptService(0x01, Name = nameof(ShowMouseCursor), Reads = CpuValues.Ax)]
+    [InterruptService(0x01, Name = nameof(ShowMouseCursor), Reads = CpuValues.Ax, Memory = ServiceMemoryEffect.ReadWrite)]
     public void ShowMouseCursor() {
         if (LoggerService.IsEnabled(LogLevel.Trace)) {
             LoggerService.LogTrace("{ClassName} INT {Int:X2} 01 {MethodName}",
@@ -207,7 +207,7 @@ public class MouseInt33Handler : InterruptHandler {
     ///     Use this function before performing any direct writes to the video display (if doing so will overwrite the mouse
     ///     pointer) and call INT 33H 0001H (show ptr) after writing to the screen.
     /// </summary>
-    [InterruptService(0x02, Name = nameof(HideMouseCursor), Reads = CpuValues.Ax)]
+    [InterruptService(0x02, Name = nameof(HideMouseCursor), Reads = CpuValues.Ax, Memory = ServiceMemoryEffect.ReadWrite)]
     public void HideMouseCursor() {
         if (LoggerService.IsEnabled(LogLevel.Trace)) {
             LoggerService.LogTrace("{ClassName} INT {Int:X2} 02 {MethodName}",
@@ -235,7 +235,7 @@ public class MouseInt33Handler : InterruptHandler {
     /// Notes: All X,Y coordinates are virtual coordinates and when working with text mode, <br/>
     ///        you must divide each value by 8 to get a character column,row. <br/>
     /// </summary>
-    [InterruptService(0x6, Reads = CpuValues.Ax | CpuValues.Bx, Writes = CpuValues.Ax | CpuValues.Bx | CpuValues.Cx | CpuValues.Dx)]
+    [InterruptService(0x6, Reads = CpuValues.Ax | CpuValues.Bx, Writes = CpuValues.Ax | CpuValues.Bx | CpuValues.Cx | CpuValues.Dx, Memory = ServiceMemoryEffect.ReadWrite)]
     public void QueryButtonReleasedCounter() {
         (State.AX, State.BX, State.CX, State.DX) = QueryButtonReleasedCounter(State.BX);
     }
@@ -286,7 +286,7 @@ public class MouseInt33Handler : InterruptHandler {
     /// Notes: All X,Y coordinates are virtual coordinates and when working with text mode, <br/>
     ///        you must divide each value by 8 to get a character column,row. <br/>
     /// </summary>
-    [InterruptService(0x0005, Reads = CpuValues.Ax | CpuValues.Bx, Writes = CpuValues.Ax | CpuValues.Bx | CpuValues.Cx | CpuValues.Dx)]
+    [InterruptService(0x0005, Reads = CpuValues.Ax | CpuValues.Bx, Writes = CpuValues.Ax | CpuValues.Bx | CpuValues.Cx | CpuValues.Dx, Memory = ServiceMemoryEffect.ReadWrite)]
     private void QueryButtonPressedCounter() {
         (State.AX, State.BX, State.CX, State.DX) = QueryButtonPressedCounter(State.BX);
     }
@@ -655,7 +655,7 @@ public class MouseInt33Handler : InterruptHandler {
     ///
     /// Notes: INT 33H 0018H provides a flexible means for installing up to three specialized-event handlers.
     /// </summary>
-    [InterruptService(0x14, Reads = CpuValues.Ax | CpuValues.Cx | CpuValues.Dx | CpuValues.Es, Writes = CpuValues.Cx | CpuValues.Dx | CpuValues.Es, Memory = ServiceMemoryEffect.Write)]
+    [InterruptService(0x14, Reads = CpuValues.Ax | CpuValues.Cx | CpuValues.Dx | CpuValues.Es, Writes = CpuValues.Cx | CpuValues.Dx | CpuValues.Es, Memory = ServiceMemoryEffect.ReadWrite)]
     public void SwapMouseUserDefinedSubroutine() {
         (State.CX, State.DX, State.ES) =
             SwapMouseUserDefinedSubroutine(State.CX, State.ES, State.DX);
@@ -779,7 +779,7 @@ public class MouseInt33Handler : InterruptHandler {
         return (x, y);
     }
 
-    [InterruptService(0x0B, Name = nameof(GetMotionDistance), Reads = CpuValues.Ax, Writes = CpuValues.Cx | CpuValues.Dx)]
+    [InterruptService(0x0B, Name = nameof(GetMotionDistance), Reads = CpuValues.Ax, Writes = CpuValues.Cx | CpuValues.Dx, Memory = ServiceMemoryEffect.Read)]
     private void WriteMotionDistance() {
         (short x, short y) = GetMotionDistance();
         State.CX = (ushort)x;
