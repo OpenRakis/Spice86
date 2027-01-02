@@ -283,6 +283,12 @@ public sealed class MouseDriverState {
     public ImmutableArray<bool> PassesInProgress { get; set; } = ImmutableArray<bool>.Empty;
 
     /// <summary>
+    ///     The height in pixels of the video mode the driver was last reset for. This part of the state is
+    ///     not part of the buffer, matching CuteMouse, which keeps its screen dimensions outside the save area.
+    /// </summary>
+    public ushort ScreenHeight { get; set; }
+
+    /// <summary>
     ///     Copies the <see cref="Size" /> bytes of the buffer from another store of the same layout.
     /// </summary>
     /// <param name="source">The store to copy the buffer from.</param>

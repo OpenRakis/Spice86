@@ -431,6 +431,7 @@ public class MouseDriver : IMouseDriver {
         snapshot.SavedRegisters = _savedRegisters;
         snapshot.IsUserRoutineRunning = _userHandlerIsBeingCalled;
         snapshot.PassesInProgress = ImmutableArray.Create(passesInProgress);
+        snapshot.ScreenHeight = _screenHeight;
         return snapshot;
     }
 
@@ -453,6 +454,7 @@ public class MouseDriver : IMouseDriver {
         CurrentMaxY = Math.Max(state.MinY, state.MaxY);
         _userHandlerIsBeingCalled = state.IsUserRoutineRunning;
         _savedRegisters = state.SavedRegisters;
+        _screenHeight = state.ScreenHeight;
         _passCalledUserRoutine.Clear();
         foreach (bool calledUserRoutine in state.PassesInProgress) {
             _passCalledUserRoutine.Push(calledUserRoutine);

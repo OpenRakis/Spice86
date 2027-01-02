@@ -41,6 +41,7 @@ public sealed class MouseDriverTests {
     private readonly InputEventHub _inputEventHub;
     private readonly MouseDriver _driver;
     private readonly MouseInt33Handler _handler;
+    private readonly IVgaFunctionality _video;
 
     public MouseDriverTests() {
         Memory memory = new(new(), new Ram(A20Gate.EndOfHighMemoryArea), new A20Gate(false), new RealModeMmu386(), false);
@@ -52,6 +53,7 @@ public sealed class MouseDriverTests {
         Mouse mouse = new(_state, _sharedMouseData, pic, MouseType.Ps2, NullLogger.Instance, false, clock, scheduler, _inputEventHub);
         IVgaFunctionality video = Substitute.For<IVgaFunctionality>();
         video.GetCurrentMode().Returns(new VgaMode(MemoryModel.Packed, 320, 200, 8, 8, 8, 0xA000, 1.0));
+        _video = video;
         _driver = new MouseDriver(_state, _sharedMouseData, memory, mouse, video, NullLogger.Instance,
             ICallTargetRegistry.None, _recordedRunFacts, MemoryMap.DriverStateSegment);
         _driver.WriteAssemblyInRam(new MemoryAsmWriter(memory, new(MemoryMap.DriverStubSegment, 0),
@@ -318,6 +320,22 @@ public sealed class MouseDriverTests {
         // Assert: the XButton1 events were ignored and the left press was still counted.
         driver.GetButtonPressCount(MouseButton.Left).Should().Be(1,
             "the emulation kept running after the uncounted XButton1 events");
+    }
+
+    [Fact]
+    public void RestoreState_RestoresTheScreenHeightUsedForDeltaYMickeys() {
+        // Arrange: reset for a 200-pixel mode and capture, then reset for a 100-pixel mode and back.
+        MouseDriverState snapshot = _driver.CaptureState();
+        _video.GetCurrentMode().Returns(new VgaMode(MemoryModel.Packed, 320, 100, 8, 8, 8, 0xA000, 1.0));
+        _driver.Reset();
+        _driver.RestoreState(snapshot);
+
+        // Act: move the cursor by one vertical unit through the hub.
+        _inputEventHub.PostMouseMoveEvent(new MouseMoveEventArgs(0.5, 1.0));
+        _inputEventHub.ProcessAllPendingInputEvents();
+
+        // Assert: the restored 200-pixel screen height is used, not the current mode's 100.
+        _driver.GetDeltaYMickeys().Should().Be((short)(16 * 200));
     }
 
     private void EnterUserRoutine() {
