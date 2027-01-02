@@ -40,6 +40,10 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
     private const byte IntOpcode = 0xCD;
     private const byte Int21Number = 0x21;
     private const byte Int20TerminateNumber = 0x20;
+    private const byte FakeTsrFarCallOpcode = 0xEA;
+    private const ushort FakeTsrCpmServiceSegment = 0xDEAD;
+    private const ushort FakeTsrCpmServiceOffset = 0xFFFF;
+    private const ushort CommandTailOffset = 0x80;
     private const byte TerminateVectorNumber = 0x22;
     private const byte CtrlBreakVectorNumber = 0x23;
     private const byte CriticalErrorVectorNumber = 0x24;
@@ -1052,6 +1056,42 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
         childPsp.Service[0] = IntOpcode;
         childPsp.Service[1] = Int21Number;
         childPsp.Service[2] = RetfOpcode;
+    }
+
+    /// <summary>
+    /// Creates a permanent fake PSP at the given segment so the memory block that holds it gets a system
+    /// owner that outlives every program: process cleanup frees memory by PSP owner, and no program ever
+    /// owns the fake PSP. Used for resident driver memory, like our ms-dos mouse driver.
+    /// </summary>
+    /// <param name="pspSegment">Segment of the fake PSP; the MCB just before it becomes owned by this segment.</param>
+    /// <param name="sizeInParagraphs">Size of the fake PSP in paragraphs.</param>
+    internal void CreateFakeTsrPsp(ushort pspSegment, ushort sizeInParagraphs) {
+        uint pspAddress = MemoryUtils.ToPhysicalAddress(pspSegment, 0);
+        _memory.LoadData(pspAddress, new byte[DosProgramSegmentPrefix.MaxLength]);
+
+        new DosMemoryControlBlock(_memory, MemoryUtils.ToPhysicalAddress((ushort)(pspSegment - 1), 0)).PspSegment = pspSegment;
+
+        DosProgramSegmentPrefix fakePsp = new(_memory, pspAddress);
+        fakePsp.Exit[0] = IntOpcode;
+        fakePsp.Exit[1] = Int20TerminateNumber;
+        fakePsp.CurrentSize = sizeInParagraphs;
+        fakePsp.FarCall = FakeTsrFarCallOpcode;
+        fakePsp.CpmServiceRequestAddress = new SegmentedAddress(FakeTsrCpmServiceSegment, FakeTsrCpmServiceOffset);
+        fakePsp.ParentProgramSegmentPrefix = _sda.CurrentProgramSegmentPrefix;
+        fakePsp.PreviousPspAddress = new SegmentedAddress(SentinelSegment, SentinelOffset);
+        SaveInterruptVectors(fakePsp);
+        fakePsp.DosVersionMajor = DefaultDosVersionMajor;
+        fakePsp.DosVersionMinor = DefaultDosVersionMinor;
+        fakePsp.MaximumOpenFiles = JobFileTableLength;
+        fakePsp.FileTableAddress = new SegmentedAddress(pspSegment, FileTableOffset);
+        for (int handle = 0; handle < JobFileTableLength; handle++) {
+            fakePsp.Files[handle] = UnusedFileHandle;
+        }
+
+        byte[] commandTail = _memory.ReadRam(
+            DosProgramSegmentPrefix.MaxLength - CommandTailOffset,
+            MemoryUtils.ToPhysicalAddress(_sda.CurrentProgramSegmentPrefix, CommandTailOffset));
+        _memory.LoadData(pspAddress + CommandTailOffset, commandTail);
     }
 
     private void RestoreInterruptVector(byte vectorNumber, SegmentedAddress storedFarPointer) {

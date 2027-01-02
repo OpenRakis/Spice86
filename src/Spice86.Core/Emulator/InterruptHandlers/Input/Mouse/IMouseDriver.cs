@@ -95,6 +95,11 @@ public interface IMouseDriver : IAssemblyRoutineWriter, IStatefulDevice<MouseDri
     void SetCursorPosition(int x, int y);
 
     /// <summary>
+    ///     The current position of the mouse cursor, in pixels within the current range.
+    /// </summary>
+    (ushort x, ushort y) CursorPositionPixels { get; }
+
+    /// <summary>
     ///     Restores the registers that were saved by the driver before calling user code.
     /// </summary>
     void AfterUserHandlerExecution();

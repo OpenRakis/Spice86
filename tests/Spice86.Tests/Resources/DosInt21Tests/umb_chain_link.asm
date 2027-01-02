@@ -51,11 +51,20 @@ sysvars_mcb_is_valid:
 
     mov ax, 0D000h
     mov es, ax
+    cmp byte [es:0], 4Dh
+    jne failed
+    cmp word [es:1], 0D001h
+    jne failed
+    cmp word [es:3], 001Bh
+    jne failed
+
+    mov ax, 0D01Ch
+    mov es, ax
     cmp byte [es:0], 5Ah
     jne failed
     cmp word [es:1], 0000h
     jne failed
-    cmp word [es:3], 1FFFh
+    cmp word [es:3], 1FE3h
     jne failed
 
     mov ax, 5800h

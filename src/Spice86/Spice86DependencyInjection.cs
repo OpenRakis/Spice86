@@ -51,6 +51,8 @@ using Spice86.Core.Emulator.Mcp;
 using Spice86.Core.Emulator.Memory;
 using Spice86.Core.Emulator.Memory.Mmu;
 using Spice86.Core.Emulator.OperatingSystem;
+using Spice86.Core.Emulator.OperatingSystem.Enums;
+using Spice86.Core.Emulator.OperatingSystem.Structures;
 using Spice86.Core.Emulator.ReverseEngineer;
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration;
 using Spice86.Core.Emulator.ReverseEngineer.CfgCodeGeneration.Ir;
@@ -631,6 +633,7 @@ public class Spice86DependencyInjection : IDisposable {
             vgaFunctionality, loggerService,
             discoveryQueue,
             recordedRunFacts,
+            configuration.InitializeDOS is false ? new MouseDriverState() : new MouseDriverState(memory, AllocateMouseDriverStateSegment(_dos.MemoryManager, _dos.ProcessManager)),
             inputEventHub);
         Joystick joystick = new(state, ioPortDispatcher,
             configuration.FailOnUnhandledPort, loggerService);
@@ -706,7 +709,7 @@ public class Spice86DependencyInjection : IDisposable {
             }
 
             var mouseInt33Handler = new MouseInt33Handler(memory,
-                cfgCpu, stack, state, serviceCallEvents, loggerService, mouseDriver);
+                cfgCpu, stack, state, serviceCallEvents, loggerService, mouseDriver, mouse);
             interruptInstaller.InstallInterruptHandler(mouseInt33Handler);
 
             SegmentedAddress mouseDriverAddress =
@@ -926,6 +929,27 @@ public class Spice86DependencyInjection : IDisposable {
         }
 
         ProgramExecutor.Run();
+    }
+
+    /// <summary>
+    ///     Allocates the emulated memory block that holds the live INT 33h mouse driver state, in an upper
+    ///     memory block when upper memory is available, like the real mouse drivers do (cutemouse AllocUMB).
+    ///     The allocation uses the best-fit-high-then-low strategy: try upper memory blocks first, then
+    ///     fall back to conventional memory. The block is preceded by a permanent fake PSP that owns it, so
+    ///     process cleanup cannot free the driver state when a program exits.
+    /// </summary>
+    /// <param name="memoryManager">The emulated DOS memory manager.</param>
+    /// <param name="processManager">The emulated DOS process manager, used to create the fake PSP.</param>
+    /// <returns>The segment of the allocated driver state, after the fake PSP.</returns>
+    private static ushort AllocateMouseDriverStateSegment(DosMemoryManager memoryManager, DosProcessManager processManager) {
+        ushort paragraphs = DosProgramSegmentPrefix.PspSizeInParagraphs + (MouseDriverState.Size + 15) / 16;
+        DosMemoryAllocationStrategy previousStrategy = memoryManager.AllocationStrategy;
+        memoryManager.AllocationStrategy = DosMemoryAllocationStrategy.BestFitHighThenLow;
+        DosMemoryControlBlock block = memoryManager.AllocateMemoryBlock(paragraphs)
+            ?? throw new InvalidOperationException("No memory block available for the mouse driver state.");
+        memoryManager.AllocationStrategy = previousStrategy;
+        processManager.CreateFakeTsrPsp(block.DataBlockSegment, paragraphs);
+        return (ushort)(block.DataBlockSegment + DosProgramSegmentPrefix.PspSizeInParagraphs);
     }
 
     private static void SetLoggingLevel(Spice86LoggerState loggerState, Configuration configuration) {

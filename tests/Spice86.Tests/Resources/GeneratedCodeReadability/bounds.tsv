@@ -486,9 +486,9 @@ cc_saved_registers.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	20	0	-
 cc_saved_registers.spec.sav	program	1	0	0	0	33	35	20	9	9	16	0	0	102	10	-
 cc_saved_registers.spec.sav	support	0	0	0	0	0	0	0	0	0	0	0	0	20	0	-
 cc_saved_registers_xchg_escape.spec	program	0	0	0	0	23	22	14	4	4	6	0	0	58	2	-
-cc_saved_registers_xchg_escape.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	13	0	-
+cc_saved_registers_xchg_escape.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	13	1	-
 cc_saved_registers_xchg_escape.spec.sav	program	0	0	0	0	23	22	14	4	4	6	0	0	58	2	-
-cc_saved_registers_xchg_escape.spec.sav	support	0	0	0	0	0	0	0	0	0	0	0	0	13	0	-
+cc_saved_registers_xchg_escape.spec.sav	support	0	0	0	0	0	0	0	0	0	0	0	0	13	1	-
 cc_stack_argument_interrupt_write.spec	program	1	0	0	0	9	9	7	3	4	4	0	0	34	1	-
 cc_stack_argument_interrupt_write.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
 cc_stack_argument_loop_write.spec	program	0	0	0	0	8	8	7	6	9	11	0	0	40	0	-
@@ -726,7 +726,7 @@ ems_deallocate_pages.ivt.ems.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	114	1	-
 ems_detection_device_name.ivt.ems.spec	program	0	0	0	1	3	3	1	3	3	7	0	0	19	1	StringServiceCalls>=1 serviceCalls.Dos>=2
 ems_detection_device_name.ivt.ems.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	136	1	-
 ems_detection_interrupt_vector.ivt.ems.spec	program	0	0	0	1	1	2	2	1	1	3	0	0	12	0	serviceCalls.Ems>=1
-ems_detection_interrupt_vector.ivt.ems.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	114	0	-
+ems_detection_interrupt_vector.ivt.ems.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	114	1	-
 ems_get_handle_count.ivt.ems.spec	program	0	0	0	1	1	2	1	2	2	5	0	0	16	0	serviceCalls.Ems>=1
 ems_get_handle_count.ivt.ems.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	114	1	-
 ems_get_handle_pages.ivt.ems.spec	program	0	0	0	1	3	2	0	3	3	8	0	0	19	0	serviceCalls.Ems>=2
@@ -736,13 +736,13 @@ ems_get_page_frame_segment.ivt.ems.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	114	1	-
 ems_get_status.ivt.ems.spec	program	0	0	0	1	1	2	2	1	1	3	0	0	12	0	serviceCalls.Ems>=1
 ems_get_status.ivt.ems.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	114	1	-
 ems_get_unallocated_page_count.ivt.ems.spec	program	0	0	0	1	1	2	1	3	4	7	0	0	17	0	serviceCalls.Ems>=1
-ems_get_unallocated_page_count.ivt.ems.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	114	0	-
+ems_get_unallocated_page_count.ivt.ems.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	114	1	-
 ems_get_version.ivt.ems.spec	program	0	0	0	1	2	2	2	1	1	3	0	0	15	0	serviceCalls.Ems>=1
 ems_get_version.ivt.ems.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	114	1	-
 ems_handle_allocation_after_deallocation.ivt.ems.spec	program	0	0	0	1	7	10	8	2	5	7	1	0	31	0	serviceCalls.Ems>=4
-ems_handle_allocation_after_deallocation.ivt.ems.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	115	0	-
+ems_handle_allocation_after_deallocation.ivt.ems.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	115	1	-
 ems_logical_pages_independent.ivt.ems.spec	program	0	0	0	1	9	12	11	2	5	8	1	0	36	0	serviceCalls.Ems>=4
-ems_logical_pages_independent.ivt.ems.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	115	0	-
+ems_logical_pages_independent.ivt.ems.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	115	1	-
 ems_map_handle_page.ivt.ems.spec	program	0	0	0	1	3	4	3	2	2	5	0	0	18	0	serviceCalls.Ems>=2
 ems_map_handle_page.ivt.ems.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	114	1	-
 ems_map_invalid_handle.ivt.ems.spec	program	0	0	0	1	1	2	2	1	1	3	0	0	12	0	serviceCalls.Ems>=1
@@ -750,7 +750,7 @@ ems_map_invalid_handle.ivt.ems.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	114	1	-
 ems_map_physical_page_4.ivt.ems.spec	program	0	0	0	1	3	4	3	2	2	5	0	0	18	0	serviceCalls.Ems>=2
 ems_map_physical_page_4.ivt.ems.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	114	1	-
 ems_memory_access_mapped_pages.ivt.ems.spec	program	0	0	0	1	4	7	6	2	2	5	0	0	25	0	serviceCalls.Ems>=2
-ems_memory_access_mapped_pages.ivt.ems.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	115	0	-
+ems_memory_access_mapped_pages.ivt.ems.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	115	1	-
 ems_restore_page_map.ivt.ems.spec	program	0	0	0	1	0	3	3	2	5	6	2	0	19	0	serviceCalls.Ems>=2
 ems_restore_page_map.ivt.ems.spec	support	0	0	0	0	3	0	0	4	8	4	0	0	114	1	-
 ems_save_page_map.ivt.ems.spec	program	0	0	0	1	1	2	2	1	1	3	0	0	12	0	serviceCalls.Ems>=1
@@ -1113,7 +1113,7 @@ speculative_run_same_offset.spec.asmexact	program	0	0	0	0	6	7	7	0	0	0	0	0	38	1	-
 speculative_run_same_offset.spec.asmexact	support	0	0	0	0	0	0	0	0	0	0	0	0	10	0	-
 speculative_smc_guard.spec	program	0	0	0	0	0	0	0	1	1	1	0	0	17	1	-
 speculative_smc_guard.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	6	0	-
-speculative_smc_lowram.spec	program	0	0	0	0	0	4	4	1	1	1	0	0	20	0	-
+speculative_smc_lowram.spec	program	0	0	0	0	3	6	6	1	1	1	0	0	21	2	-
 speculative_smc_lowram.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	6	1	-
 speculative_transfer_into_data.spec	program	0	0	0	0	0	0	0	1	4	2	0	0	21	1	-
 speculative_transfer_into_data.spec	support	0	0	0	0	0	0	0	0	0	0	0	0	5	0	-
@@ -1181,12 +1181,12 @@ tsr_zero_paragraphs.a20.ivt.spec	program	0	0	0	0	3	4	4	0	0	0	0	0	11	1	serviceCal
 tsr_zero_paragraphs.a20.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	136	1	-
 umb_alloc_strategy.a20.ivt.xms.spec	program	0	0	0	1	1	2	2	5	27	40	2	0	61	3	serviceCalls.Dos>=12
 umb_alloc_strategy.a20.ivt.xms.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	137	1	-
-umb_chain_link.a20.ivt.xms.spec	program	0	0	0	1	27	29	16	6	11	13	0	0	98	3	serviceCalls.Dos>=9
-umb_chain_link.a20.ivt.xms.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	140	1	-
+umb_chain_link.a20.ivt.xms.spec	program	0	0	0	1	27	31	18	6	11	13	0	0	104	3	serviceCalls.Dos>=9
+umb_chain_link.a20.ivt.xms.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	141	1	-
 umb_disabled.a20.ivt.xms.noumb.spec	program	0	0	0	1	4	4	1	3	5	7	0	0	25	1	serviceCalls.Dos>=3
 umb_disabled.a20.ivt.xms.noumb.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	136	1	-
-umb_ems_size.a20.ivt.xms.ems.spec	program	0	0	0	1	1	4	3	2	2	5	0	0	23	1	serviceCalls.Dos>=1
-umb_ems_size.a20.ivt.xms.ems.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	137	1	-
+umb_ems_size.a20.ivt.xms.ems.spec	program	0	0	0	1	1	6	5	2	2	5	0	0	28	1	serviceCalls.Dos>=1
+umb_ems_size.a20.ivt.xms.ems.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	138	1	-
 vbe_256_color_banks.ivt.spec	program	8	0	0	2	52	73	51	14	34	32	9	0	244	5	serviceCalls.Dos>=1 serviceCalls.Video>=1
 vbe_256_color_banks.ivt.spec	support	0	0	0	0	9	0	0	5	10	6	0	0	155	1	-
 write_read_only_handle.a20.ivt.spec	program	0	0	0	1	8	11	10	6	16	19	3	0	56	3	StringServiceCalls>=2 serviceCalls.Dos>=6

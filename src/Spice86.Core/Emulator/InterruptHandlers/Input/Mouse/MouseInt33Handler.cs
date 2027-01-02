@@ -16,6 +16,8 @@ using Spice86.Shared.Interfaces;
 /// </summary>
 public class MouseInt33Handler : InterruptHandler {
     private readonly IMouseDriver _mouseDriver;
+    private readonly IMouseDevice _mouseDevice;
+    private readonly MouseDriverState _driverStateBuffer;
 
     /// <summary>Returns the pointer position in CX/DX and the button status in BX.
     /// </summary>
@@ -38,11 +40,14 @@ public class MouseInt33Handler : InterruptHandler {
     /// <param name="serviceCallEvents">The service call events the handler reports its service calls to.</param>
     /// <param name="loggerService">The logger</param>
     /// <param name="mouseDriver">The mouse driver to handle the actual functionality.</param>
+    /// <param name="mouseDevice">The mouse device holding pointer and motion state.</param>
     public MouseInt33Handler(IMemory memory,
         IFunctionHandlerProvider functionHandlerProvider, Stack stack, State state, ServiceCallEvents serviceCallEvents,
-        ILogger loggerService, IMouseDriver mouseDriver)
+        ILogger loggerService, IMouseDriver mouseDriver, IMouseDevice mouseDevice)
         : base(memory, functionHandlerProvider, stack, state, serviceCallEvents, loggerService, ServiceSelector.Ax) {
         _mouseDriver = mouseDriver;
+        _mouseDevice = mouseDevice;
+        _driverStateBuffer = new(state, memory);
     }
 
     /// <inheritdoc />
@@ -183,7 +188,7 @@ public class MouseInt33Handler : InterruptHandler {
     ///
     ///         This function also resets the "exclusion area" set via INT 33H 0010H. TODO: not implemented
     /// </summary>
-    [InterruptService(0x01, Name = nameof(ShowMouseCursor), Reads = CpuValues.Ax)]
+    [InterruptService(0x01, Name = nameof(ShowMouseCursor), Reads = CpuValues.Ax, Memory = ServiceMemoryEffect.ReadWrite)]
     public void ShowMouseCursor() {
         if (LoggerService.IsEnabled(LogLevel.Trace)) {
             LoggerService.LogTrace("{ClassName} INT {Int:X2} 01 {MethodName}",
@@ -202,7 +207,7 @@ public class MouseInt33Handler : InterruptHandler {
     ///     Use this function before performing any direct writes to the video display (if doing so will overwrite the mouse
     ///     pointer) and call INT 33H 0001H (show ptr) after writing to the screen.
     /// </summary>
-    [InterruptService(0x02, Name = nameof(HideMouseCursor), Reads = CpuValues.Ax)]
+    [InterruptService(0x02, Name = nameof(HideMouseCursor), Reads = CpuValues.Ax, Memory = ServiceMemoryEffect.ReadWrite)]
     public void HideMouseCursor() {
         if (LoggerService.IsEnabled(LogLevel.Trace)) {
             LoggerService.LogTrace("{ClassName} INT {Int:X2} 02 {MethodName}",
@@ -230,7 +235,7 @@ public class MouseInt33Handler : InterruptHandler {
     /// Notes: All X,Y coordinates are virtual coordinates and when working with text mode, <br/>
     ///        you must divide each value by 8 to get a character column,row. <br/>
     /// </summary>
-    [InterruptService(0x6, Reads = CpuValues.Ax | CpuValues.Bx, Writes = CpuValues.Ax | CpuValues.Bx | CpuValues.Cx | CpuValues.Dx)]
+    [InterruptService(0x6, Reads = CpuValues.Ax | CpuValues.Bx, Writes = CpuValues.Ax | CpuValues.Bx | CpuValues.Cx | CpuValues.Dx, Memory = ServiceMemoryEffect.ReadWrite)]
     public void QueryButtonReleasedCounter() {
         (State.AX, State.BX, State.CX, State.DX) = QueryButtonReleasedCounter(State.BX);
     }
@@ -281,7 +286,7 @@ public class MouseInt33Handler : InterruptHandler {
     /// Notes: All X,Y coordinates are virtual coordinates and when working with text mode, <br/>
     ///        you must divide each value by 8 to get a character column,row. <br/>
     /// </summary>
-    [InterruptService(0x0005, Reads = CpuValues.Ax | CpuValues.Bx, Writes = CpuValues.Ax | CpuValues.Bx | CpuValues.Cx | CpuValues.Dx)]
+    [InterruptService(0x0005, Reads = CpuValues.Ax | CpuValues.Bx, Writes = CpuValues.Ax | CpuValues.Bx | CpuValues.Cx | CpuValues.Dx, Memory = ServiceMemoryEffect.ReadWrite)]
     private void QueryButtonPressedCounter() {
         (State.AX, State.BX, State.CX, State.DX) = QueryButtonPressedCounter(State.BX);
     }
@@ -513,6 +518,43 @@ public class MouseInt33Handler : InterruptHandler {
         SetMouseDoubleSpeedThreshold(State.DX);
     }
 
+    [InterruptService(0x15, Reads = CpuValues.Ax, Writes = CpuValues.Bx)]
+    private void GetDriverStateBufferSize() {
+        State.BX = MouseDriverState.Size;
+    }
+
+    [InterruptService(0x16, Reads = CpuValues.Ax | CpuValues.Es | CpuValues.Dx, Memory = ServiceMemoryEffect.ReadWrite)]
+    private void SaveDriverState() {
+        _driverStateBuffer.CopyBufferFrom(_mouseDriver.CaptureState());
+        MouseDeviceState mouse = _mouseDevice.CaptureState();
+        _driverStateBuffer.HorizontalMickeysPerPixel = (ushort)mouse.HorizontalMickeysPerPixel;
+        _driverStateBuffer.VerticalMickeysPerPixel = (ushort)mouse.VerticalMickeysPerPixel;
+        _driverStateBuffer.DeltaX = (short)mouse.DeltaX;
+        _driverStateBuffer.DeltaY = (short)mouse.DeltaY;
+        (ushort posX, ushort posY) = _mouseDriver.CursorPositionPixels;
+        _driverStateBuffer.PosX = posX;
+        _driverStateBuffer.PosY = posY;
+    }
+
+    [InterruptService(0x17, Reads = CpuValues.Ax | CpuValues.Es | CpuValues.Dx, Memory = ServiceMemoryEffect.ReadWrite)]
+    private void RestoreDriverState() {
+        MouseDriverState current = _mouseDriver.CaptureState();
+        current.CopyBufferFrom(_driverStateBuffer);
+        _mouseDriver.RestoreState(current);
+        _mouseDriver.SetCursorPosition(_driverStateBuffer.PosX, _driverStateBuffer.PosY);
+        MouseDeviceState mouse = _mouseDevice.CaptureState();
+        // The CuteMouse save area has no field for the previous positions or the double speed threshold,
+        // so the restore re-bases the previous positions on the restored position instead.
+        _mouseDevice.RestoreState(mouse with {
+            PreviousMouseXRelative = mouse.MouseXRelative,
+            PreviousMouseYRelative = mouse.MouseYRelative,
+            DeltaX = _driverStateBuffer.DeltaX,
+            DeltaY = _driverStateBuffer.DeltaY,
+            HorizontalMickeysPerPixel = _driverStateBuffer.HorizontalMickeysPerPixel,
+            VerticalMickeysPerPixel = _driverStateBuffer.VerticalMickeysPerPixel
+        });
+    }
+
     /// <summary>Sets the interrupt rate of an InPort mouse.</summary>
     public void SetInterruptRate(ushort rateCode) {
         if (LoggerService.IsEnabled(LogLevel.Trace)) {
@@ -603,7 +645,7 @@ public class MouseInt33Handler : InterruptHandler {
     ///
     /// Notes: INT 33H 0018H provides a flexible means for installing up to three specialized-event handlers.
     /// </summary>
-    [InterruptService(0x14, Reads = CpuValues.Ax | CpuValues.Cx | CpuValues.Dx | CpuValues.Es, Writes = CpuValues.Cx | CpuValues.Dx | CpuValues.Es, Memory = ServiceMemoryEffect.Write)]
+    [InterruptService(0x14, Reads = CpuValues.Ax | CpuValues.Cx | CpuValues.Dx | CpuValues.Es, Writes = CpuValues.Cx | CpuValues.Dx | CpuValues.Es, Memory = ServiceMemoryEffect.ReadWrite)]
     public void SwapMouseUserDefinedSubroutine() {
         (State.CX, State.DX, State.ES) =
             SwapMouseUserDefinedSubroutine(State.CX, State.ES, State.DX);
