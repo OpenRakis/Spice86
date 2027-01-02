@@ -119,7 +119,7 @@ public sealed class MouseDriverStateTests : IDisposable {
 
     [Fact]
     public void RestoreGivesBackTheCursorVisibilityCounterAndTellsTheGui() {
-        // Arrange: the driver starts hidden at -1; one show makes the cursor visible.
+        // Arrange: the driver starts hidden with a hide counter of 1; one show makes the cursor visible.
         IGuiMouseEvents gui = Substitute.For<IGuiMouseEvents>();
         MouseDriver driver = CreateStandaloneDriver(new State(CpuModel.INTEL_80286), gui);
         driver.ShowMouseCursor();
@@ -133,7 +133,7 @@ public sealed class MouseDriverStateTests : IDisposable {
 
         // Assert: the GUI shows the cursor again, and one hide hides it as it did at capture.
         gui.Received(1).ShowMouseCursor();
-        driver.CaptureState().CursorHiddenCounter.Should().Be(0);
+        driver.CaptureState().NoCursorCnt.Should().Be((byte)0);
         driver.HideMouseCursor();
         gui.Received(1).HideMouseCursor();
     }

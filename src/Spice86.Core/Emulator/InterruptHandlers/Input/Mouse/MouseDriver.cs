@@ -23,10 +23,14 @@ using Spice86.Shared.Interfaces;
 ///     Driver for the mouse.
 /// </summary>
 public class MouseDriver : IMouseDriver {
-    // The single store of the driver state: buffer layout, press and release counters, callback and screen height.
+    // The single store of the driver state: buffer layout, press and release counters and callback.
     private readonly MouseDriverState _driverState;
 
     private const int VirtualScreenWidth = 640;
+
+    // The height in pixels of the video mode the driver was last reset for. CuteMouse keeps its screen
+    // dimensions outside the save area, so the driver keeps this host-side as well.
+    private ushort _screenHeight;
     private readonly IGuiMouseEvents? _gui;
     private readonly ILogger _logger;
     private readonly IMouseDevice _mouseDevice;
@@ -97,17 +101,9 @@ public class MouseDriver : IMouseDriver {
     private void CountButtonEvent(MouseButton button, bool isPress) {
         MouseButtonCountersState counters = isPress ? _driverState.ButtonPresses : _driverState.ButtonReleases;
         MouseButtonCounterState entry = CounterOf(counters, button);
-        MouseButtonCounterState updated = entry with {
-            Count = (ushort)(entry.Count + 1),
-            LastX = (ushort)_mouseDevice.MouseXRelative,
-            LastY = (ushort)_mouseDevice.MouseYRelative
-        };
-        counters = WithCounter(counters, button, updated);
-        if (isPress) {
-            _driverState.ButtonPresses = counters;
-        } else {
-            _driverState.ButtonReleases = counters;
-        }
+        entry.Count = (ushort)(entry.Count + 1);
+        entry.LastX = (ushort)_mouseDevice.MouseXRelative;
+        entry.LastY = (ushort)_mouseDevice.MouseYRelative;
     }
 
     /// <inheritdoc />
@@ -194,20 +190,22 @@ public class MouseDriver : IMouseDriver {
 
     /// <inheritdoc />
     public void ShowMouseCursor() {
-        if (_driverState.CursorHiddenCounter != 0) {
-            _driverState.CursorHiddenCounter++;
+        if (_driverState.NoCursorCnt != 0) {
+            _driverState.NoCursorCnt--;
         }
-        if (_driverState.CursorHiddenCounter == 0) {
+        if (_driverState.NoCursorCnt == 0) {
             _gui?.ShowMouseCursor();
         }
     }
 
     /// <inheritdoc />
     public void HideMouseCursor() {
-        if (_driverState.CursorHiddenCounter == 0) {
+        if (_driverState.NoCursorCnt == 0) {
             _gui?.HideMouseCursor();
         }
-        _driverState.CursorHiddenCounter--;
+        if (_driverState.NoCursorCnt < byte.MaxValue) {
+            _driverState.NoCursorCnt++;
+        }
     }
 
     /// <inheritdoc />
@@ -234,6 +232,15 @@ public class MouseDriver : IMouseDriver {
         if (_gui != null) {
             _gui.MouseX = clampedX;
             _gui.MouseY = clampedY;
+        }
+    }
+
+    /// <inheritdoc />
+    public (ushort x, ushort y) CursorPositionPixels {
+        get {
+            int x = CurrentMinX + (int)(_mouseDevice.MouseXRelative * (CurrentMaxX - CurrentMinX));
+            int y = CurrentMinY + (int)(_mouseDevice.MouseYRelative * (CurrentMaxY - CurrentMinY));
+            return ((ushort)x, (ushort)y);
         }
     }
 
@@ -273,14 +280,9 @@ public class MouseDriver : IMouseDriver {
     private int ReadAndResetCount(MouseButton button, bool isPress) {
         MouseButtonCountersState counters = isPress ? _driverState.ButtonPresses : _driverState.ButtonReleases;
         MouseButtonCounterState entry = CounterOf(counters, button);
-        counters = WithCounter(counters, button, entry with { Count = 0 });
-        if (isPress) {
-            _driverState.ButtonPresses = counters;
-        } else {
-            _driverState.ButtonReleases = counters;
-        }
-
-        return entry.Count;
+        int count = entry.Count;
+        entry.Count = 0;
+        return count;
     }
 
     private static MouseButtonCounterState CounterOf(MouseButtonCountersState counters, MouseButton button) {
@@ -288,17 +290,7 @@ public class MouseDriver : IMouseDriver {
             MouseButton.Left => counters.Left,
             MouseButton.Right => counters.Right,
             MouseButton.Middle => counters.Middle,
-            _ => default
-        };
-    }
-
-    private static MouseButtonCountersState WithCounter(MouseButtonCountersState counters, MouseButton button,
-        MouseButtonCounterState counter) {
-        return button switch {
-            MouseButton.Left => counters with { Left = counter },
-            MouseButton.Right => counters with { Right = counter },
-            MouseButton.Middle => counters with { Middle = counter },
-            _ => counters
+            _ => throw new ArgumentOutOfRangeException(nameof(button), button, "Not a mouse button the driver counts.")
         };
     }
 
@@ -351,7 +343,7 @@ public class MouseDriver : IMouseDriver {
 
     /// <inheritdoc />
     public short GetDeltaYMickeys() {
-        double deltaYPixels = _mouseDevice.DeltaY * _driverState.ScreenHeight;
+        double deltaYPixels = _mouseDevice.DeltaY * _screenHeight;
         double deltaYMickeys = _mouseDevice.VerticalMickeysPerPixel * deltaYPixels;
         return (short)deltaYMickeys;
     }
@@ -363,20 +355,20 @@ public class MouseDriver : IMouseDriver {
 
     /// <inheritdoc />
     public void Reset() {
-        _driverState.ScreenHeight = _vgaFunctions.GetCurrentMode().Height;
-        _driverState.CursorHiddenCounter = -1;
+        _screenHeight = _vgaFunctions.GetCurrentMode().Height;
+        _driverState.NoCursorCnt = 1;
         _gui?.HideMouseCursor();
         CurrentMinX = 0;
         CurrentMinY = 0;
         CurrentMaxX = VirtualScreenWidth - 1;
-        CurrentMaxY = _driverState.ScreenHeight - 1;
-        SetCursorPosition(VirtualScreenWidth / 2, _driverState.ScreenHeight / 2);
+        CurrentMaxY = _screenHeight - 1;
+        SetCursorPosition(VirtualScreenWidth / 2, _screenHeight / 2);
         HorizontalMickeysPerPixel = 8;
         VerticalMickeysPerPixel = 16;
         DoubleSpeedThreshold = 64;
 
-        _driverState.ButtonPresses = default;
-        _driverState.ButtonReleases = default;
+        _driverState.ButtonPresses.Clear();
+        _driverState.ButtonReleases.Clear();
     }
 
     private void OnVideoModeChanged(object? sender, VideoModeChangedEventArgs e) {
@@ -449,7 +441,7 @@ public class MouseDriver : IMouseDriver {
     /// </remarks>
     /// <param name="state">State captured by <see cref="CaptureState" />.</param>
     public void RestoreState(MouseDriverState state) {
-        bool wasCursorShown = _driverState.CursorHiddenCounter == 0;
+        bool wasCursorShown = _driverState.NoCursorCnt == 0;
         _driverState.CopyBufferFrom(state);
         RegisterCallback(state.UserCallback);
         CurrentMinX = Math.Min(state.MinX, state.MaxX);
@@ -463,7 +455,7 @@ public class MouseDriver : IMouseDriver {
             _passCalledUserRoutine.Push(calledUserRoutine);
         }
 
-        bool isCursorShown = _driverState.CursorHiddenCounter == 0;
+        bool isCursorShown = _driverState.NoCursorCnt == 0;
         if (isCursorShown && !wasCursorShown) {
             _gui?.ShowMouseCursor();
         } else if (!isCursorShown && wasCursorShown) {

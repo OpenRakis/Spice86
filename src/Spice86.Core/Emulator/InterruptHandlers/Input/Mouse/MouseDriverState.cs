@@ -1,6 +1,7 @@
 namespace Spice86.Core.Emulator.InterruptHandlers.Input.Mouse;
 
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 
 using Spice86.Core.Emulator.CPU;
 using Spice86.Core.Emulator.Devices.Input.Mouse;
@@ -8,122 +9,109 @@ using Spice86.Core.Emulator.Memory.Indexable;
 
 /// <summary>
 ///     The single store of the INT 33h mouse driver state: the live state of the driver and the buffer that
-///     INT 33h functions 15h, 16h and 17h save and restore.
+///     INT 33h functions 15h, 16h and 17h save and restore. The buffer is byte-compatible with the
+///     CuteMouse driver save area (szSaveArea, 0xAC bytes).
 /// </summary>
 /// <remarks>
 ///     The data lives in emulated memory, either at a fixed segment (the live state of the driver, in the
 ///     memory block the emulated DOS memory manager allocates for it) or at the ES:DX address the CPU
 ///     registers hold (the buffer the INT 33h handler saves and restores). A host byte array holds
 ///     independent snapshots. The position, the buttons and the motion counters of the device belong
-///     to <see cref="Spice86.Core.Emulator.Devices.Input.Mouse.MouseDeviceState" />.
+///     to <see cref="MouseDeviceState" />. The CuteMouse fields the emulator does not act on (senscoeff,
+///     sensval, startscan, endscan, hotspot, screenmask, cursormask, upleft, lowright, granpos,
+///     sensround, rounderr, wheel, wheelUIR) are preserved byte for byte by the buffer copy. The state
+///     CuteMouse keeps outside its save area (the previous positions, the double speed threshold, the
+///     screen height) stays host-side in <see cref="MouseDriver" /> and the mouse device.
 /// </remarks>
 public sealed class MouseDriverState {
+    /// <summary>
+    ///     Offset of the horizontal mickeys per 8 pixels (CuteMouse mickey8.X), a 16-bit field.
+    /// </summary>
+    public const int HorizontalMickeysPerPixelOffset = 0x00;
+
+    /// <summary>
+    ///     Offset of the vertical mickeys per 8 pixels (CuteMouse mickey8.Y), a 16-bit field.
+    /// </summary>
+    public const int VerticalMickeysPerPixelOffset = 0x02;
+
+    /// <summary>
+    ///     Offset of the cursor-hide counter (CuteMouse nocursorcnt), a single byte. The cursor shows when it is 0.
+    /// </summary>
+    public const int NoCursorCntOffset = 0x54;
+
+    /// <summary>
+    ///     Offset of the lower bound of the horizontal position (CuteMouse rangemin.X), a 16-bit field.
+    /// </summary>
+    public const int MinXOffset = 0x76;
+
+    /// <summary>
+    ///     Offset of the upper bound of the horizontal position (CuteMouse rangemax.X), a 16-bit field.
+    /// </summary>
+    public const int MaxXOffset = 0x56;
+
+    /// <summary>
+    ///     Offset of the lower bound of the vertical position (CuteMouse rangemin.Y), a 16-bit field.
+    /// </summary>
+    public const int MinYOffset = 0x78;
+
+    /// <summary>
+    ///     Offset of the upper bound of the vertical position (CuteMouse rangemax.Y), a 16-bit field.
+    /// </summary>
+    public const int MaxYOffset = 0x58;
+
+    /// <summary>
+    ///     Offset of the horizontal cursor position in pixels (CuteMouse pos.X), a 16-bit field.
+    /// </summary>
+    public const int PosXOffset = 0x62;
+
+    /// <summary>
+    ///     Offset of the vertical cursor position in pixels (CuteMouse pos.Y), a 16-bit field.
+    /// </summary>
+    public const int PosYOffset = 0x64;
+
+    /// <summary>
+    ///     Offset of the user interrupt routine offset word (CuteMouse UIR@ far pointer, low word), a 16-bit field.
+    /// </summary>
+    public const int UserCallbackRoutineOffset = 0x6A;
+
+    /// <summary>
+    ///     Offset of the user interrupt routine segment word (CuteMouse UIR@ far pointer, high word), a 16-bit field.
+    /// </summary>
+    public const int UserCallbackSegmentOffset = 0x6C;
+
+    /// <summary>
+    ///     Offset of the user routine event mask (CuteMouse callmask), a single byte.
+    /// </summary>
+    public const int CallMaskOffset = 0x7B;
+
+    /// <summary>
+    ///     Offset of the horizontal motion accumulated since the counters were last reset
+    ///     (CuteMouse mickeys.X), a 16-bit field.
+    /// </summary>
+    public const int DeltaXOffset = 0x7C;
+
+    /// <summary>
+    ///     Offset of the vertical motion accumulated since the counters were last reset
+    ///     (CuteMouse mickeys.Y), a 16-bit field.
+    /// </summary>
+    public const int DeltaYOffset = 0x7E;
+
     /// <summary>
     ///     Offset of the press counters region: the left, right and middle button press counters,
     ///     laid out by <see cref="MouseButtonCountersState" />.
     /// </summary>
-    public const uint ButtonPressesOffset = 0x00;
+    public const uint ButtonPressesOffset = 0x80;
 
     /// <summary>
     ///     Offset of the release counters region: the left, right and middle button release counters,
     ///     laid out by <see cref="MouseButtonCountersState" />.
     /// </summary>
-    public const uint ButtonReleasesOffset = 0x12;
+    public const uint ButtonReleasesOffset = 0x92;
 
     /// <summary>
-    ///     Offset of the cursor visibility counter, a 32-bit field. The cursor shows when it is 0.
+    ///     The size, in bytes, of the driver state buffer: the CuteMouse save area, 0xAC bytes.
     /// </summary>
-    public const int CursorHiddenCounterOffset = 0x24;
-
-    /// <summary>
-    ///     Offset of the event trigger mask, a single byte.
-    /// </summary>
-    public const int TriggerMaskOffset = 0x28;
-
-    /// <summary>
-    ///     Offset of the user routine segment, a 16-bit field.
-    /// </summary>
-    public const int UserCallbackSegmentOffset = 0x29;
-
-    /// <summary>
-    ///     Offset of the user routine offset, a 16-bit field.
-    /// </summary>
-    public const int UserCallbackRoutineOffset = 0x2B;
-
-    /// <summary>
-    ///     Offset of the screen height in pixels, a 16-bit field.
-    /// </summary>
-    public const int ScreenHeightOffset = 0x2D;
-
-    /// <summary>
-    ///     Offset of the lower bound of the horizontal position, a 16-bit field.
-    /// </summary>
-    public const int MinXOffset = 0x2F;
-
-    /// <summary>
-    ///     Offset of the upper bound of the horizontal position, a 16-bit field.
-    /// </summary>
-    public const int MaxXOffset = 0x31;
-
-    /// <summary>
-    ///     Offset of the lower bound of the vertical position, a 16-bit field.
-    /// </summary>
-    public const int MinYOffset = 0x33;
-
-    /// <summary>
-    ///     Offset of the upper bound of the vertical position, a 16-bit field.
-    /// </summary>
-    public const int MaxYOffset = 0x35;
-
-    /// <summary>
-    ///     Offset of the horizontal position, from 0 (left) to 1 (right), a 16-bit field.
-    /// </summary>
-    public const int MouseXRelativeOffset = 0x37;
-
-    /// <summary>
-    ///     Offset of the vertical position, from 0 (top) to 1 (bottom), a 16-bit field.
-    /// </summary>
-    public const int MouseYRelativeOffset = 0x39;
-
-    /// <summary>
-    ///     Offset of the horizontal position at the last host event, used to detect motion, a 16-bit field.
-    /// </summary>
-    public const int PreviousMouseXRelativeOffset = 0x3B;
-
-    /// <summary>
-    ///     Offset of the vertical position at the last host event, used to detect motion, a 16-bit field.
-    /// </summary>
-    public const int PreviousMouseYRelativeOffset = 0x3D;
-
-    /// <summary>
-    ///     Offset of the horizontal motion accumulated since the counters were last reset, a 16-bit field.
-    /// </summary>
-    public const int DeltaXOffset = 0x3F;
-
-    /// <summary>
-    ///     Offset of the vertical motion accumulated since the counters were last reset, a 16-bit field.
-    /// </summary>
-    public const int DeltaYOffset = 0x41;
-
-    /// <summary>
-    ///     Offset of the double speed threshold in mickeys per second, a 16-bit field.
-    /// </summary>
-    public const int DoubleSpeedThresholdOffset = 0x43;
-
-    /// <summary>
-    ///     Offset of the horizontal mickeys per 8 pixels, a 16-bit field.
-    /// </summary>
-    public const int HorizontalMickeysPerPixelOffset = 0x45;
-
-    /// <summary>
-    ///     Offset of the vertical mickeys per 8 pixels, a 16-bit field. The field after it ends the buffer.
-    /// </summary>
-    public const int VerticalMickeysPerPixelOffset = 0x47;
-
-    /// <summary>
-    ///     The size, in bytes, of the driver state buffer: the end of the last field.
-    /// </summary>
-    public const ushort Size = VerticalMickeysPerPixelOffset + sizeof(ushort);
+    public const ushort Size = 0xAC;
 
     private readonly IStateBacking _backing;
 
@@ -156,47 +144,45 @@ public sealed class MouseDriverState {
     /// <summary>
     ///     The press counters of the left, right and middle mouse buttons.
     /// </summary>
-    public MouseButtonCountersState ButtonPresses {
-        get => MouseButtonCountersState.ReadFrom(_backing.Memory, _backing.BaseAddress + ButtonPressesOffset);
-        set => value.WriteTo(_backing.Memory, _backing.BaseAddress + ButtonPressesOffset);
-    }
+    [JsonIgnore]
+    public MouseButtonCountersState ButtonPresses => new(_backing.Memory, _backing.BaseAddress + ButtonPressesOffset);
 
     /// <summary>
     ///     The release counters of the left, right and middle mouse buttons.
     /// </summary>
-    public MouseButtonCountersState ButtonReleases {
-        get => MouseButtonCountersState.ReadFrom(_backing.Memory, _backing.BaseAddress + ButtonReleasesOffset);
-        set => value.WriteTo(_backing.Memory, _backing.BaseAddress + ButtonReleasesOffset);
+    [JsonIgnore]
+    public MouseButtonCountersState ButtonReleases => new(_backing.Memory, _backing.BaseAddress + ButtonReleasesOffset);
+
+    /// <summary>
+    ///     The CuteMouse save area buffer, as a byte array. The named accessors above are views over
+    ///     these bytes; this property is the JSON snapshot surface of the buffer, because a
+    ///     deserializer cannot populate the view properties.
+    /// </summary>
+    public byte[] BufferBytes {
+        get => _backing.Memory.GetData(_backing.BaseAddress, Size);
+        set => _backing.Memory.LoadData(_backing.BaseAddress, value);
     }
 
     /// <summary>
-    ///     Cursor visibility counter. The cursor shows when it is 0.
+    ///     Cursor-hide counter (CuteMouse nocursorcnt). The cursor shows when it is 0.
     /// </summary>
-    public int CursorHiddenCounter {
-        get => ReadInt32(CursorHiddenCounterOffset);
-        set => WriteInt32(CursorHiddenCounterOffset, value);
+    public byte NoCursorCnt {
+        get => ReadByte(NoCursorCntOffset);
+        set => WriteByte(NoCursorCntOffset, value);
     }
 
     /// <summary>
     ///     The user routine the driver calls on mouse events, and its event mask.
     /// </summary>
     public MouseUserCallback UserCallback {
-        get => new((MouseEventMask)ReadByte(TriggerMaskOffset),
+        get => new((MouseEventMask)ReadByte(CallMaskOffset),
             ReadUInt16(UserCallbackSegmentOffset),
             ReadUInt16(UserCallbackRoutineOffset));
         set {
-            WriteByte(TriggerMaskOffset, (byte)value.TriggerMask);
+            WriteByte(CallMaskOffset, (byte)value.TriggerMask);
             WriteUInt16(UserCallbackSegmentOffset, value.Segment);
             WriteUInt16(UserCallbackRoutineOffset, value.Offset);
         }
-    }
-
-    /// <summary>
-    ///     Height in pixels of the video mode the driver was last reset for.
-    /// </summary>
-    public ushort ScreenHeight {
-        get => ReadUInt16(ScreenHeightOffset);
-        set => WriteUInt16(ScreenHeightOffset, value);
     }
 
     /// <summary>
@@ -232,35 +218,19 @@ public sealed class MouseDriverState {
     }
 
     /// <summary>
-    ///     Horizontal position, from 0 (left) to 1 (right).
+    ///     Horizontal cursor position in pixels.
     /// </summary>
-    public ushort MouseXRelative {
-        get => ReadUInt16(MouseXRelativeOffset);
-        set => WriteUInt16(MouseXRelativeOffset, value);
+    public ushort PosX {
+        get => ReadUInt16(PosXOffset);
+        set => WriteUInt16(PosXOffset, value);
     }
 
     /// <summary>
-    ///     Vertical position, from 0 (top) to 1 (bottom).
+    ///     Vertical cursor position in pixels.
     /// </summary>
-    public ushort MouseYRelative {
-        get => ReadUInt16(MouseYRelativeOffset);
-        set => WriteUInt16(MouseYRelativeOffset, value);
-    }
-
-    /// <summary>
-    ///     Horizontal position at the last host event, used to detect motion.
-    /// </summary>
-    public ushort PreviousMouseXRelative {
-        get => ReadUInt16(PreviousMouseXRelativeOffset);
-        set => WriteUInt16(PreviousMouseXRelativeOffset, value);
-    }
-
-    /// <summary>
-    ///     Vertical position at the last host event, used to detect motion.
-    /// </summary>
-    public ushort PreviousMouseYRelative {
-        get => ReadUInt16(PreviousMouseYRelativeOffset);
-        set => WriteUInt16(PreviousMouseYRelativeOffset, value);
+    public ushort PosY {
+        get => ReadUInt16(PosYOffset);
+        set => WriteUInt16(PosYOffset, value);
     }
 
     /// <summary>
@@ -277,14 +247,6 @@ public sealed class MouseDriverState {
     public short DeltaY {
         get => ReadInt16(DeltaYOffset);
         set => WriteInt16(DeltaYOffset, value);
-    }
-
-    /// <summary>
-    ///     Double speed threshold in mickeys per second.
-    /// </summary>
-    public ushort DoubleSpeedThreshold {
-        get => ReadUInt16(DoubleSpeedThresholdOffset);
-        set => WriteUInt16(DoubleSpeedThresholdOffset, value);
     }
 
     /// <summary>
@@ -341,10 +303,6 @@ public sealed class MouseDriverState {
     private short ReadInt16(uint offset) => _backing.Memory.Int16[_backing.BaseAddress + offset];
 
     private void WriteInt16(uint offset, short value) => _backing.Memory.Int16[_backing.BaseAddress + offset] = value;
-
-    private int ReadInt32(uint offset) => _backing.Memory.Int32[_backing.BaseAddress + offset];
-
-    private void WriteInt32(uint offset, int value) => _backing.Memory.Int32[_backing.BaseAddress + offset] = value;
 
     private interface IStateBacking {
         uint BaseAddress { get; }

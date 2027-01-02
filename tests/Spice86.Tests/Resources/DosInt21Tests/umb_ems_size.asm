@@ -16,14 +16,14 @@ start:
     mov es, ax
     cmp byte [es:0], 4Dh
     jne failed
-    cmp word [es:3], 0005h
+    cmp word [es:3], 000Bh
     jne failed
 
-    mov ax, 0D006h
+    mov ax, 0D00Ch
     mov es, ax
     cmp byte [es:0], 5Ah
     jne failed
-    cmp word [es:3], 0FF9h
+    cmp word [es:3], 0FF3h
     jne failed
 
     mov al, success

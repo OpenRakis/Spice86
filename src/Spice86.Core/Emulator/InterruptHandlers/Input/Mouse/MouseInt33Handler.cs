@@ -523,43 +523,33 @@ public class MouseInt33Handler : InterruptHandler {
         State.BX = MouseDriverState.Size;
     }
 
-    [InterruptService(0x16, Reads = CpuValues.Ax | CpuValues.Es | CpuValues.Dx, Memory = ServiceMemoryEffect.Write)]
+    [InterruptService(0x16, Reads = CpuValues.Ax | CpuValues.Es | CpuValues.Dx, Memory = ServiceMemoryEffect.ReadWrite)]
     private void SaveDriverState() {
         _driverStateBuffer.CopyBufferFrom(_mouseDriver.CaptureState());
         MouseDeviceState mouse = _mouseDevice.CaptureState();
-        _driverStateBuffer.MouseXRelative = (ushort)mouse.MouseXRelative;
-        _driverStateBuffer.MouseYRelative = (ushort)mouse.MouseYRelative;
-        _driverStateBuffer.PreviousMouseXRelative = (ushort)mouse.PreviousMouseXRelative;
-        _driverStateBuffer.PreviousMouseYRelative = (ushort)mouse.PreviousMouseYRelative;
-        _driverStateBuffer.DeltaX = (short)mouse.DeltaX;
-        _driverStateBuffer.DeltaY = (short)mouse.DeltaY;
-        _driverStateBuffer.DoubleSpeedThreshold = (ushort)mouse.DoubleSpeedThreshold;
         _driverStateBuffer.HorizontalMickeysPerPixel = (ushort)mouse.HorizontalMickeysPerPixel;
         _driverStateBuffer.VerticalMickeysPerPixel = (ushort)mouse.VerticalMickeysPerPixel;
+        _driverStateBuffer.DeltaX = (short)mouse.DeltaX;
+        _driverStateBuffer.DeltaY = (short)mouse.DeltaY;
+        (ushort posX, ushort posY) = _mouseDriver.CursorPositionPixels;
+        _driverStateBuffer.PosX = posX;
+        _driverStateBuffer.PosY = posY;
     }
 
-    [InterruptService(0x17, Reads = CpuValues.Ax | CpuValues.Es | CpuValues.Dx, Memory = ServiceMemoryEffect.Read)]
+    [InterruptService(0x17, Reads = CpuValues.Ax | CpuValues.Es | CpuValues.Dx, Memory = ServiceMemoryEffect.ReadWrite)]
     private void RestoreDriverState() {
         MouseDriverState current = _mouseDriver.CaptureState();
-        current.ButtonPresses = _driverStateBuffer.ButtonPresses;
-        current.ButtonReleases = _driverStateBuffer.ButtonReleases;
-        current.CursorHiddenCounter = _driverStateBuffer.CursorHiddenCounter;
-        current.UserCallback = _driverStateBuffer.UserCallback;
-        current.ScreenHeight = _driverStateBuffer.ScreenHeight;
-        current.MinX = _driverStateBuffer.MinX;
-        current.MaxX = _driverStateBuffer.MaxX;
-        current.MinY = _driverStateBuffer.MinY;
-        current.MaxY = _driverStateBuffer.MaxY;
+        current.CopyBufferFrom(_driverStateBuffer);
         _mouseDriver.RestoreState(current);
+        _mouseDriver.SetCursorPosition(_driverStateBuffer.PosX, _driverStateBuffer.PosY);
         MouseDeviceState mouse = _mouseDevice.CaptureState();
+        // The CuteMouse save area has no field for the previous positions or the double speed threshold,
+        // so the restore re-bases the previous positions on the restored position instead.
         _mouseDevice.RestoreState(mouse with {
-            MouseXRelative = _driverStateBuffer.MouseXRelative,
-            MouseYRelative = _driverStateBuffer.MouseYRelative,
-            PreviousMouseXRelative = _driverStateBuffer.PreviousMouseXRelative,
-            PreviousMouseYRelative = _driverStateBuffer.PreviousMouseYRelative,
+            PreviousMouseXRelative = mouse.MouseXRelative,
+            PreviousMouseYRelative = mouse.MouseYRelative,
             DeltaX = _driverStateBuffer.DeltaX,
             DeltaY = _driverStateBuffer.DeltaY,
-            DoubleSpeedThreshold = _driverStateBuffer.DoubleSpeedThreshold,
             HorizontalMickeysPerPixel = _driverStateBuffer.HorizontalMickeysPerPixel,
             VerticalMickeysPerPixel = _driverStateBuffer.VerticalMickeysPerPixel
         });
@@ -779,7 +769,7 @@ public class MouseInt33Handler : InterruptHandler {
         return (x, y);
     }
 
-    [InterruptService(0x0B, Name = nameof(GetMotionDistance), Reads = CpuValues.Ax, Writes = CpuValues.Cx | CpuValues.Dx, Memory = ServiceMemoryEffect.Read)]
+    [InterruptService(0x0B, Name = nameof(GetMotionDistance), Reads = CpuValues.Ax, Writes = CpuValues.Cx | CpuValues.Dx)]
     private void WriteMotionDistance() {
         (short x, short y) = GetMotionDistance();
         State.CX = (ushort)x;

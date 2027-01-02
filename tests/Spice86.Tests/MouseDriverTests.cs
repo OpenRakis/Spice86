@@ -29,6 +29,7 @@ using Spice86.Core.Emulator.VM.Input.Recording;
 
 using Spice86.Shared.Emulator.Memory;
 using Spice86.Shared.Emulator.Mouse;
+using Spice86.Shared.Interfaces;
 
 using Xunit;
 
@@ -214,6 +215,80 @@ public sealed class MouseDriverTests {
         // Assert
         _state.SP.Should().Be(MemoryMap.InterruptedSp, "the outer pass restores the stack of the interrupted program");
         _state.AX.Should().Be(MemoryMap.InterruptedAx, "the outer pass restores the registers of the interrupted program");
+    }
+
+    [Fact]
+    public void GetDriverStateBufferSizeReturnsTheCuteMouseSaveAreaSize() {
+        // Act
+        _state.AX = 0x0015;
+        _handler.Run();
+
+        // Assert: CuteMouse's szSaveArea is 0xAC bytes.
+        _state.BX.Should().Be(0xAC);
+    }
+
+    [Fact]
+    public void SavedDriverStatePinsTheCuteMouseSaveAreaLayout() {
+        // Arrange: a standalone driver with a GUI that fires button events, driven through int 33h.
+        IGuiMouseEvents gui = Substitute.For<IGuiMouseEvents>();
+        IMouseDevice mouse = Substitute.For<IMouseDevice>();
+        IVgaFunctionality video = Substitute.For<IVgaFunctionality>();
+        video.GetCurrentMode().Returns(new VgaMode(MemoryModel.Packed, 320, 200, 8, 8, 8, 0xA000, 1.0));
+        Memory memory = new(new(), new Ram(A20Gate.EndOfHighMemoryArea), new A20Gate(false),
+            new RealModeMmu386(), false);
+        MouseDriver driver = new(_state, _sharedMouseData, memory, mouse, video, NullLogger.Instance,
+            ICallTargetRegistry.None, _recordedRunFacts, MemoryMap.DriverStateSegment, gui);
+        IFunctionHandlerProvider functionHandlerProvider = Substitute.For<IFunctionHandlerProvider>();
+        functionHandlerProvider.FunctionHandlerInUse.Returns(
+            new FunctionHandler(memory, _state, new FunctionCatalogue(), false, NullLogger.Instance));
+        MouseInt33Handler handler = new(memory, functionHandlerProvider,
+            new Stack(memory, _state), _state, new ServiceCallEvents(new HashSet<byte>()), NullLogger.Instance,
+            driver, mouse);
+
+        // Act: install the driver, hide the cursor once, constrain the range, position the cursor,
+        // register a user callback, press the left button, then save the state to ES:DX.
+        _state.AX = 0x0000;
+        handler.Run();
+        _state.AX = 0x0002;
+        handler.Run();
+        _state.CX = 0;
+        _state.DX = 100;
+        _state.AX = 0x0007;
+        handler.Run();
+        _state.CX = 0;
+        _state.DX = 50;
+        _state.AX = 0x0008;
+        handler.Run();
+        _state.CX = 100;
+        _state.DX = 25;
+        _state.AX = 0x0004;
+        handler.Run();
+        driver.RegisterCallback(new MouseUserCallback(MouseEventMask.Movement, 0x1234, 0x5678));
+        gui.MouseButtonDown += Raise.Event<EventHandler<MouseButtonEventArgs>>(gui,
+            new MouseButtonEventArgs(MouseButton.Left, true));
+        gui.MouseButtonUp += Raise.Event<EventHandler<MouseButtonEventArgs>>(gui,
+            new MouseButtonEventArgs(MouseButton.Left, false));
+        _state.ES = 0x3000;
+        _state.DX = 0x100;
+        _state.AX = 0x0116;
+        handler.Run();
+
+        // Assert: the guest buffer matches the CuteMouse szSaveArea offsets.
+        uint baseAddress = 0x3000 * 16 + 0x100;
+        memory.UInt8[baseAddress + MouseDriverState.NoCursorCntOffset].Should().Be(2, "one hide of the cursor was counted");
+        memory.UInt16[baseAddress + MouseDriverState.PosXOffset].Should().Be(100);
+        memory.UInt16[baseAddress + MouseDriverState.PosYOffset].Should().Be(25);
+        memory.UInt16[baseAddress + MouseDriverState.MaxXOffset].Should().Be(100);
+        memory.UInt16[baseAddress + MouseDriverState.MaxYOffset].Should().Be(50);
+        memory.UInt16[baseAddress + MouseDriverState.MinXOffset].Should().Be(0);
+        memory.UInt16[baseAddress + MouseDriverState.MinYOffset].Should().Be(0);
+        memory.UInt16[baseAddress + MouseDriverState.UserCallbackRoutineOffset].Should().Be(0x5678);
+        memory.UInt16[baseAddress + MouseDriverState.UserCallbackSegmentOffset].Should().Be(0x1234);
+        memory.UInt8[baseAddress + MouseDriverState.CallMaskOffset].Should().Be((byte)MouseEventMask.Movement);
+        memory.UInt16[baseAddress + MouseDriverState.ButtonPressesOffset + MouseButtonCountersState.LeftOffset].Should()
+            .Be(1, "the left button press was counted");
+        memory.UInt16[baseAddress + MouseDriverState.ButtonReleasesOffset + MouseButtonCountersState.LeftOffset].Should()
+            .Be(1, "the left button release was counted");
     }
 
     private void EnterUserRoutine() {

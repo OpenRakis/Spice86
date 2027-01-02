@@ -231,8 +231,8 @@ public sealed class SpeculativeCfgTest {
         // Discovery path (selector=0): no SMC on this path, runs to completion.
         AsmFixtureRunner.RunWithOverride(fixture, compiledOverride.Supplier).Dispose();
 
-        // Speculative path (selector=1): the store at 0175:011D loads DS with the load segment and
-        // rewrites the ModRM byte of the instruction at 0175:0122. The write is proven conventional
+        // Speculative path (selector=1): the store at 017B:011D loads DS with the load segment and
+        // rewrites the ModRM byte of the instruction at 017B:0122. The write is proven conventional
         // RAM overlapping the guarded bytes, so the disjointness check is what keeps the second
         // guard in place; it fires and the run fails as untested.
         AsmRunSettings unobservedSettings = fixture.Settings with { ConfigureMachine = AsmFixtureCatalog.SelectUnobservedArm };
@@ -242,7 +242,7 @@ public sealed class SpeculativeCfgTest {
 
         act.Should().Throw<Spice86.Core.Emulator.Errors.InvalidVMOperationException>()
             .WithInnerException<Spice86.Shared.Emulator.Errors.UnrecoverableException>()
-            .WithMessage("*Speculative code at 0175:0122 no longer matches memory*");
+            .WithMessage("*Speculative code at 017B:0122 no longer matches memory*");
 
     }
 

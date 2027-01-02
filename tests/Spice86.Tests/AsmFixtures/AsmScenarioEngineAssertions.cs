@@ -890,7 +890,7 @@ internal static class AsmScenarioEngineAssertions {
 
     /// <summary>speculative_smc_lowram: the self-modifying store's arm in low RAM is a dead block.</summary>
     public static void SpeculativeSmcLowRam(AsmRunScope scope, Machine machine) =>
-        AssertDeadBlockAt(GraphOf(machine), "speculative_smc_lowram", new SegmentedAddress(0x0175, 0x0118));
+        AssertDeadBlockAt(GraphOf(machine), "speculative_smc_lowram", new SegmentedAddress(0x017B, 0x0118));
 
     /// <summary>speculative_discard: the speculated arm that gets discarded is dead.</summary>
     public static void SpeculativeDiscard(AsmRunScope scope, Machine machine) =>

@@ -237,17 +237,17 @@ internal static class GeneratedCodeFeatureChecks {
     ];
 
     public static readonly GeneratedCodeCheck[] ChildExecTerminateReleasesHandles = [
-        new(MethodSignature, "public virtual Action unknown_0174_0100_01840() {"),
+        new(MethodSignature, "public virtual Action unknown_017A_0100_018A0() {"),
         new(Contains, "(AX, failed) = ServiceCall(Dos, () => Dos.OpenFile(0, Dos.StringDecoder.GetDosString(DS, 0x0121, '\\0')));"),
         new(Contains, "return TerminateCall(cs2, 0x011C, () => Dos.Terminate(AL));"),
         new(Contains, "(AX, CarryFlag) = ServiceCall(Dos, () => Dos.CloseFile(BX, 0x3E));"),
-        new(Contains, "throw FailAsUntested(\"Untested interrupt at 1183:011F\");"),
+        new(Contains, "throw FailAsUntested(\"Untested interrupt at 1189:011F\");"),
         new(Contains, "bool failed = false;"),
         new(DoesNotContain, "_F000_0000")
     ];
 
     public static readonly GeneratedCodeCheck[] ConsoleAh09PrintString = [
-        new(MethodSignature, "public virtual Action unknown_0174_0100_01840_Asm() {")
+        new(MethodSignature, "public virtual Action unknown_017A_0100_018A0_Asm() {")
     ];
 
     public static readonly GeneratedCodeCheck[] ConventionConditionalFlagInput = [
@@ -342,7 +342,7 @@ internal static class GeneratedCodeFeatureChecks {
     ];
 
     public static readonly GeneratedCodeCheck[] EnvironmentBlockContainsProgramPath = [
-        new(MethodSignature, "public virtual Action unknown_0174_0124_01864() {")
+        new(MethodSignature, "public virtual Action unknown_017A_0124_018C4() {")
     ];
 
     public static readonly GeneratedCodeCheck[] EnvironmentBlockNotCorrupted = [
@@ -399,7 +399,7 @@ internal static class GeneratedCodeFeatureChecks {
     ];
 
     public static readonly GeneratedCodeCheck[] ProgramArgumentsPrintArgv0 = [
-        new(MethodSignature, "public virtual Action unknown_0174_0100_01840() {")
+        new(MethodSignature, "public virtual Action unknown_017A_0100_018A0() {")
     ];
 
     /// <summary>The target of each jump starts a method. The continuation of the recursive call does not:
