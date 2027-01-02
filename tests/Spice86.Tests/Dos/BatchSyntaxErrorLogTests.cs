@@ -54,6 +54,7 @@ public sealed class BatchSyntaxErrorLogTests : IDisposable {
             Substitute.For<IBatchDisplayCommandHandler>(),
             _fixture.ProcessManager,
             new DosDateTime(_fixture.EmulatedClock, _log),
+            _fixture.EmulatedClock,
             _log);
     }
 

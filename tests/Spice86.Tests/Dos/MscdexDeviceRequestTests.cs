@@ -77,6 +77,7 @@ public class MscdexDeviceRequestTests {
             CdRomTestFixture.CreateAudioDiscBytes(200),
             out ICdRomImage image,
             out _,
+            out _,
             out _);
         using (image) {
             MscdexTestHarness harness = new(drive);
@@ -105,6 +106,7 @@ public class MscdexDeviceRequestTests {
             CdRomTestFixture.CreateAudioDiscBytes(200),
             out ICdRomImage image,
             out _,
+            out _,
             out _);
         using (image) {
             MscdexTestHarness harness = new(drive);
@@ -128,14 +130,15 @@ public class MscdexDeviceRequestTests {
             tempFile,
             CdRomTestFixture.CreateAudioDiscBytes(200),
             out ICdRomImage image,
-            out Action<int> audioCallback,
-            out _);
+            out _,
+            out _,
+            out State clockState);
         using (image) {
             MscdexTestHarness harness = new(drive);
 
             // Act
             harness.DispatchPlayAudio(100, 75);
-            audioCallback(588 * 20);
+            clockState.Cycles += 20;
             harness.DispatchStopAudio();
             harness.DispatchIoctlInput((byte)MscdexIoctlInputCode.AudioStatus);
 
@@ -174,8 +177,9 @@ public class MscdexDeviceRequestTests {
             tempFile,
             CdRomTestFixture.CreateAudioDiscBytes(200),
             out ICdRomImage image,
-            out Action<int> audioCallback,
-            out _);
+            out _,
+            out _,
+            out State clockState);
         using (image) {
             MscdexTestHarness harness = new(drive);
 
@@ -183,7 +187,7 @@ public class MscdexDeviceRequestTests {
             harness.DispatchPlayAudio(100, 75);
             ushort playStatus = harness.RequestStatusWord;
 
-            audioCallback(588 * 20);
+            clockState.Cycles += 20;
             harness.DispatchStopAudio();
             ushort stopStatus = harness.RequestStatusWord;
 
@@ -209,7 +213,8 @@ public class MscdexDeviceRequestTests {
             CdRomTestFixture.CreateAudioDiscBytes(200),
             out ICdRomImage image,
             out _,
-            out SoundChannel channel);
+            out SoundChannel channel,
+            out _);
         using (image) {
             MscdexTestHarness harness = new(drive);
 

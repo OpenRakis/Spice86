@@ -785,6 +785,7 @@ public class DosProcessManagerTests {
             new RecordedRunFacts(),
             new Dictionary<string, string>(),
             new DosDateTime(emulatedClock, loggerService),
+            emulatedClock,
             loggerService);
 
         return new DosProcessManagerTestContext(memory, processManager, state, memoryManager, registry, zDrive, driveManager);

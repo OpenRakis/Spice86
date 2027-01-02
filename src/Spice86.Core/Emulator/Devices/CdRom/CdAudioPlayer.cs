@@ -26,6 +26,11 @@ public sealed class CdAudioPlayer {
     private readonly Lock _playbackMutex = new();
     private bool _playbackRequested;
 
+    // The emulated playback position is derived from the clock and never moves with the mixer.
+    // This is the mixer's own read cursor: it makes consecutive callbacks read consecutive
+    // sectors, so audible audio does not repeat or skip.
+    private int _nextReadLba;
+
     /// <summary>Initialises a new <see cref="CdAudioPlayer"/> with an activity notifier.</summary>
     /// <param name="cdRomDrive">The CD-ROM drive</param>
     /// <param name="channelCreator">The sound channel creator used to register the CD audio channel.</param>
@@ -69,6 +74,11 @@ public sealed class CdAudioPlayer {
         lock (_playbackMutex) {
             _playbackRequested = requested;
             _soundChannel.Enable(requested);
+            if (requested) {
+                // A new session, a resume, or a restore after a state capture all come through
+                // here: the cursor starts where the emulated position is now.
+                _nextReadLba = _drive.GetAudioStatus().CurrentLba;
+            }
         }
     }
 
@@ -114,9 +124,16 @@ public sealed class CdAudioPlayer {
             _soundChannel.Enable(false);
             return;
         }
-        int remainingSectors = status.EndLba - status.CurrentLba;
+        // The emulated position can move ahead of the mixer's read cursor when the emulated
+        // clock runs faster than the host consumes samples (for example under a high time
+        // multiplier). Keep the cursor within one second of the emulated position so audible
+        // audio catches up instead of falling further behind.
+        int emulatedLba = status.CurrentLba;
+        if (Math.Abs(emulatedLba - _nextReadLba) > CdAudioPlayback.SectorsPerSecond) {
+            _nextReadLba = emulatedLba;
+        }
+        int remainingSectors = status.EndLba - _nextReadLba;
         if (remainingSectors <= 0) {
-            status.Status = CdAudioStatus.Stopped;
             _soundChannel.Enable(false);
             return;
         }
@@ -127,10 +144,10 @@ public sealed class CdAudioPlayer {
             _rawAudioBuffer = new byte[rawBytesNeeded];
         }
         Span<byte> rawAudio = _rawAudioBuffer.AsSpan(0, rawBytesNeeded);
-        int bytesRead = _drive.Read(status.CurrentLba, sectorsToRead, rawAudio, CdSectorMode.AudioRaw2352);
+        int bytesRead = _drive.Read(_nextReadLba, sectorsToRead, rawAudio, CdSectorMode.AudioRaw2352);
         int completeSectorsRead = bytesRead / AudioSectorSizeBytes;
+        _nextReadLba += completeSectorsRead;
         if (completeSectorsRead <= 0) {
-            status.Status = CdAudioStatus.Stopped;
             _soundChannel.Enable(false);
             return;
         }
@@ -150,9 +167,7 @@ public sealed class CdAudioPlayer {
         }
         int numFrames = sampleCount / 2;
         _soundChannel.AddSamplesFloat(numFrames, _floatSampleBuffer.AsSpan(0, sampleCount));
-        status.CurrentLba += completeSectorsRead;
-        if (status.CurrentLba >= status.EndLba || completeSectorsRead < sectorsToRead) {
-            status.Status = CdAudioStatus.Stopped;
+        if (_nextReadLba >= status.EndLba || completeSectorsRead < sectorsToRead) {
             _soundChannel.Enable(false);
         }
     }

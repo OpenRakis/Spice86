@@ -9,6 +9,7 @@ using FluentAssertions;
 
 using NSubstitute;
 
+using Spice86.Core.Emulator.CPU;
 using Spice86.Core.Emulator.Devices.CdRom;
 using Spice86.Core.Emulator.Devices.Sound;
 using Spice86.Shared.Emulator.Storage.CdRom;
@@ -67,7 +68,7 @@ public class CdRomParityTests {
                 return new SoundChannel(handler, name, features);
             });
         IDriveActivityNotifier activityNotifier = Substitute.For<IDriveActivityNotifier>();
-        CdRomDrive drive = new(image, channelCreator, activityNotifier, driveLetter: 'D');
+        CdRomDrive drive = new(image, channelCreator, activityNotifier, driveLetter: 'D', CdRomTestFixture.CreateSectorsPerSecondClock(out _));
         bool initialMediaChanged = drive.MediaState.ReadAndClearMediaChanged();
 
         // Act
@@ -97,7 +98,7 @@ public class CdRomParityTests {
                 channelSlot[0].SampleRate = 44100;
                 return channelSlot[0];
             });
-        CdRomDrive drive = new(image, channelCreator, Substitute.For<IDriveActivityNotifier>(), 'D');
+        CdRomDrive drive = new(image, channelCreator, Substitute.For<IDriveActivityNotifier>(), 'D', CdRomTestFixture.CreateSectorsPerSecondClock(out _));
         CdAudioPlayer player = new(drive, channelCreator, Substitute.For<IDriveActivityNotifier>(), 'D');
         drive.PlayAudio(0, 4);
         player.StartPlayback();
@@ -143,7 +144,7 @@ public class CdRomParityTests {
                 channelSlot[0].SampleRate = 44100;
                 return channelSlot[0];
             });
-        CdRomDrive drive = new(image, channelCreator, Substitute.For<IDriveActivityNotifier>(), 'D');
+        CdRomDrive drive = new(image, channelCreator, Substitute.For<IDriveActivityNotifier>(), 'D', CdRomTestFixture.CreateSectorsPerSecondClock(out _));
         CdAudioPlayer player = new(drive, channelCreator, Substitute.For<IDriveActivityNotifier>(), 'D');
         drive.PlayAudio(0, 4);
         using CancellationTokenSource stopToggling = new(TimeSpan.FromMilliseconds(500));
@@ -224,7 +225,7 @@ public class CdRomParityTests {
     }
 
     [Fact]
-    public void CdRomDrive_AudioCallback_StopsAtPlaybackEndAndIgnoresIncompleteTrailingSectorReads() {
+    public void CdRomDrive_AudioEndFollowsTheClockAndAShortReadOnlyDisablesOutput() {
         // Arrange/Act/Assert (playback end)
         using (TempFile playbackEndTempFile = new("cdrom-parity-audio-playback-end")) {
             CdRomDrive playbackEndDrive = CdRomTestFixture.CreateAudioCueBinDrive(
@@ -232,16 +233,20 @@ public class CdRomParityTests {
                 CdRomTestFixture.CreateAudioDiscBytes(1),
                 out ICdRomImage playbackEndImage,
                 out Action<int> playbackEndCallback,
-                out _);
+                out SoundChannel playbackEndChannel,
+                out State playbackEndClockState);
             using (playbackEndImage) {
                 playbackEndDrive.PlayAudio(0, 1);
+                playbackEndClockState.Cycles += 1;
                 playbackEndCallback(588 * 2);
                 CdAudioPlayback playbackEndStatus = playbackEndDrive.GetAudioStatus();
 
                 playbackEndStatus.CurrentLba.Should().Be(1,
-                    "the CD audio callback should advance only by the sectors that remain in the requested playback range");
+                    "the position follows emulated time, one sector per cycle at 75 sectors per second");
                 playbackEndStatus.Status.Should().Be(CdAudioStatus.Stopped,
-                    "the CD audio callback should stop once the requested playback range has been fully consumed");
+                    "the playback reports stopped once the emulated time reached the end of the range");
+                playbackEndChannel.IsEnabled.Should().BeFalse(
+                    "the mixer callback disables the output once the range is consumed");
             }
         }
 
@@ -256,16 +261,19 @@ public class CdRomParityTests {
                 shortDiscBytes,
                 out ICdRomImage shortReadImage,
                 out Action<int> shortReadCallback,
+                out SoundChannel shortReadChannel,
                 out _);
             using (shortReadImage) {
                 shortReadDrive.PlayAudio(0, 2);
                 shortReadCallback(588 * 2);
                 CdAudioPlayback shortReadStatus = shortReadDrive.GetAudioStatus();
 
-                shortReadStatus.CurrentLba.Should().Be(1,
-                    "the CD audio callback should advance only across fully readable raw audio sectors");
-                shortReadStatus.Status.Should().Be(CdAudioStatus.Stopped,
-                    "the CD audio callback should stop when the drive can only provide a truncated trailing sector");
+                shortReadStatus.CurrentLba.Should().Be(0,
+                    "the position comes from emulated time, never from what the drive read returned");
+                shortReadStatus.Status.Should().Be(CdAudioStatus.Playing,
+                    "the session is only stopped by the end of the range in emulated time");
+                shortReadChannel.IsEnabled.Should().BeFalse(
+                    "a truncated trailing sector disables the output, but nothing else");
             }
         }
     }

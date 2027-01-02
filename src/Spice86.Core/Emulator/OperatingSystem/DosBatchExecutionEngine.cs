@@ -7,6 +7,7 @@ using Spice86.Core.Emulator.InterruptHandlers.Mscdex;
 using Spice86.Core.Emulator.OperatingSystem;
 using Spice86.Core.Emulator.OperatingSystem.Enums;
 using Spice86.Core.Emulator.OperatingSystem.Structures;
+using Spice86.Core.Emulator.VM.Clock;
 using Spice86.Shared.Interfaces;
 
 using System;
@@ -27,6 +28,7 @@ internal sealed partial class DosBatchExecutionEngine {
     private readonly Mscdex _mscdex;
     private readonly ISoundChannelCreator _channelCreator;
     private readonly IDriveActivityNotifier _activityNotifier;
+    private readonly IEmulatedClock _emulatedClock;
     private readonly Stack<BatchFileContext> _batchFileContexts = new();
     private readonly Dictionary<string, string[]> _zDriveFiles = new(StringComparer.OrdinalIgnoreCase);
     private VirtualFileBase? _savedStandardInput;
@@ -50,6 +52,7 @@ internal sealed partial class DosBatchExecutionEngine {
         IBatchDisplayCommandHandler displayCommandHandler,
         IDosBatchExecutionHost host,
         DosDateTime dosDateTime,
+        IEmulatedClock emulatedClock,
         ILogger loggerService) {
         _dosFileManager = dosFileManager;
         _driveManager = driveManager;
@@ -57,6 +60,7 @@ internal sealed partial class DosBatchExecutionEngine {
         _mscdex = mscdex;
         _channelCreator = channelCreator;
         _activityNotifier = activityNotifier;
+        _emulatedClock = emulatedClock;
         _displayCommandHandler = displayCommandHandler;
         _host = host;
         _dosDateTime = dosDateTime;

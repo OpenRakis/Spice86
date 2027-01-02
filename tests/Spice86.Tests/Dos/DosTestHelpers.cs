@@ -1,11 +1,13 @@
 namespace Spice86.Tests.Dos;
 
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 using NSubstitute;
 
 using Spice86.Core.CLI.RuntimeOptions;
 using Spice86.Core.Emulator.CPU;
+using Spice86.Core.Emulator.Devices.CdRom;
 using Spice86.Core.Emulator.Devices.Sound;
 using Spice86.Core.Emulator.InterruptHandlers.Mscdex;
 using Spice86.Core.Emulator.Memory;
@@ -15,6 +17,7 @@ using Spice86.Core.Emulator.OperatingSystem;
 using Spice86.Core.Emulator.OperatingSystem.Devices;
 using Spice86.Core.Emulator.OperatingSystem.Structures;
 using Spice86.Core.Emulator.VM;
+using Spice86.Core.Emulator.VM.Clock;
 using Spice86.Shared.Interfaces;
 using Spice86.Shared.Utils;
 
@@ -40,7 +43,10 @@ internal static class DosTestHelpers {
         SoftwareMixer mixer = new(Audio.Filters.AudioEngine.Dummy, new PauseHandler(logger));
         DriveActivityNotifier driveActivityNotifier = new();
         Mscdex mscdex = new Mscdex(state, memory, logger, driveActivityNotifier);
-        return new DosDriveManager(mscdex, mixer, driveActivityNotifier,  cDrive, exe, CreateMediaIdTable(), logger);
+        IEmulatedClock emulatedClock = new CyclesClock(state, CdAudioPlayback.SectorsPerSecond, null,
+            DateTimeOffset.UnixEpoch, NullLogger.Instance);
+        return new DosDriveManager(mscdex, mixer, driveActivityNotifier,  cDrive, exe, CreateMediaIdTable(),
+            emulatedClock, logger);
     }
 
     /// <summary>Creates a <see cref="DosDriveManager"/> with a substituted logger and a dummy media ID table.</summary>

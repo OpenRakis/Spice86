@@ -1,13 +1,17 @@
 namespace Spice86.Tests.Dos;
 
+using Microsoft.Extensions.Logging.Abstractions;
+
 using System;
 using System.Collections.Generic;
 using System.IO;
 
 using NSubstitute;
 
+using Spice86.Core.Emulator.CPU;
 using Spice86.Core.Emulator.Devices.CdRom;
 using Spice86.Core.Emulator.Devices.Sound;
+using Spice86.Core.Emulator.VM.Clock;
 using Spice86.Shared.Emulator.Storage.CdRom;
 using Spice86.Shared.Interfaces;
 using Spice86.Tests.Utility;
@@ -18,7 +22,8 @@ internal static class CdRomTestFixture {
         byte[] discBytes,
         out ICdRomImage image,
         out Action<int> audioCallback,
-        out SoundChannel channel) {
+        out SoundChannel channel,
+        out State clockState) {
         tempFile.CreateFile("disc.bin", discBytes);
         string cuePath = tempFile.CreateTextFile("disc.cue",
             "FILE \"disc.bin\" BINARY\r\n" +
@@ -26,7 +31,7 @@ internal static class CdRomTestFixture {
             "INDEX 01 00:00:00\r\n");
 
         image = new CueBinImage(cuePath);
-        return CreateDrive(image, out audioCallback, out channel);
+        return CreateDrive(image, out audioCallback, out channel, out clockState);
     }
 
     public static byte[] CreateAudioDiscBytes(int sectorCount) {
@@ -59,10 +64,21 @@ internal static class CdRomTestFixture {
 
     public static CdRomDrive CreateCookedOnlyCdRomDrive(TempFile tempFile, out ICdRomImage image) {
         image = CreateVirtualIsoImage(tempFile);
-        return CreateDrive(image, out _, out _);
+        return CreateDrive(image, out _, out _, out _);
     }
 
-    public static CdRomDrive CreateDrive(ICdRomImage image, out Action<int> audioCallback, out SoundChannel channel) {
+    /// <summary>
+    /// Creates a clock over a fresh CPU state that ticks 75 cycles per second, so one cycle of emulated
+    /// time equals one CD audio sector.
+    /// </summary>
+    internal static IEmulatedClock CreateSectorsPerSecondClock(out State clockState) {
+        clockState = new State(CpuModel.INTEL_80286);
+        return new CyclesClock(clockState, CdAudioPlayback.SectorsPerSecond, null, DateTimeOffset.UnixEpoch,
+            NullLogger.Instance);
+    }
+
+    public static CdRomDrive CreateDrive(ICdRomImage image, out Action<int> audioCallback, out SoundChannel channel,
+        out State clockState) {
         ISoundChannelCreator channelCreator = Substitute.For<ISoundChannelCreator>();
         Action<int>? capturedAudioCallback = null;
         SoundChannel? capturedChannel = null;
@@ -81,7 +97,7 @@ internal static class CdRomTestFixture {
                 return createdChannel;
             });
         IDriveActivityNotifier activityNotifier = Substitute.For<IDriveActivityNotifier>();
-        CdRomDrive drive = new(image, channelCreator, activityNotifier, 'D');
+        CdRomDrive drive = new(image, channelCreator, activityNotifier, 'D', CreateSectorsPerSecondClock(out clockState));
         if (capturedAudioCallback == null || capturedChannel == null) {
             throw new InvalidOperationException("CD audio channel was not registered.");
         }

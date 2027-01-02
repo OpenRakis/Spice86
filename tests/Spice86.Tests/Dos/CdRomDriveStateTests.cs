@@ -31,22 +31,22 @@ public sealed class CdRomDriveStateTests {
         // Arrange
         using TempFile tempFile = new("cdrom-state-playing");
         CdRomDrive drive = CdRomTestFixture.CreateAudioCueBinDrive(tempFile, CdRomTestFixture.CreateAudioDiscBytes(20),
-            out ICdRomImage image, out Action<int> audioCallback, out SoundChannel channel);
+            out ICdRomImage image, out Action<int> audioCallback, out SoundChannel channel, out State clockState);
         using (image) {
             drive.PlayAudio(2, 10);
-            audioCallback(FramesPerSector * 3);
+            clockState.Cycles += 3;
             CdRomDriveState captured = drive.CaptureState();
 
             // Act
-            audioCallback(FramesPerSector * 2);
             drive.StopAudio();
             drive.PlayAudio(0, 1);
+            clockState.Cycles += 1;
             audioCallback(FramesPerSector);
             bool enabledAfterTheEnd = channel.IsEnabled;
             drive.RestoreState(captured);
             CdRomDriveState restored = drive.CaptureState();
             bool enabledAfterRestore = channel.IsEnabled;
-            audioCallback(FramesPerSector);
+            clockState.Cycles += 1;
 
             // Assert
             captured.AudioPlayback.Should().Be(new CdAudioPlaybackState(2, 12, 5, CdAudioStatus.Playing));
@@ -64,10 +64,10 @@ public sealed class CdRomDriveStateTests {
         // Arrange
         using TempFile tempFile = new("cdrom-state-silent");
         CdRomDrive drive = CdRomTestFixture.CreateAudioCueBinDrive(tempFile, CdRomTestFixture.CreateAudioDiscBytes(20),
-            out ICdRomImage image, out Action<int> audioCallback, out SoundChannel channel);
+            out ICdRomImage image, out Action<int> audioCallback, out SoundChannel channel, out State clockState);
         using (image) {
             drive.PlayAudio(2, 10);
-            audioCallback(FramesPerSector);
+            clockState.Cycles += 1;
             if (status == CdAudioStatus.Paused) {
                 drive.PauseAudio();
             } else {
@@ -93,7 +93,7 @@ public sealed class CdRomDriveStateTests {
         // Arrange
         ICdRomImage first = Substitute.For<ICdRomImage>();
         ICdRomImage second = Substitute.For<ICdRomImage>();
-        CdRomDrive drive = CdRomTestFixture.CreateDrive(first, out _, out _);
+        CdRomDrive drive = CdRomTestFixture.CreateDrive(first, out _, out _, out _);
         drive.AddImage(second);
         drive.MediaState.ReadAndClearMediaChanged();
         drive.MediaState.IsLocked = true;
@@ -119,7 +119,7 @@ public sealed class CdRomDriveStateTests {
     public void AStateOfADiscTheDriveDoesNotHaveIsRefusedAndChangesNothing() {
         // Arrange
         ICdRomImage first = Substitute.For<ICdRomImage>();
-        CdRomDrive drive = CdRomTestFixture.CreateDrive(first, out _, out _);
+        CdRomDrive drive = CdRomTestFixture.CreateDrive(first, out _, out _, out _);
         drive.PlayAudio(1, 2);
         CdRomDriveState before = drive.CaptureState();
         Mscdex mscdex = CreateMscdex(drive, out _, out _);
@@ -141,7 +141,7 @@ public sealed class CdRomDriveStateTests {
     [Fact]
     public void AStateWithADriveThatIsNotMountedIsRefusedAndChangesNothing() {
         // Arrange
-        CdRomDrive drive = CdRomTestFixture.CreateDrive(Substitute.For<ICdRomImage>(), out _, out _);
+        CdRomDrive drive = CdRomTestFixture.CreateDrive(Substitute.For<ICdRomImage>(), out _, out _, out _);
         Mscdex mscdex = CreateMscdex(drive, out _, out _);
         MscdexState captured = mscdex.CaptureState();
         drive.PlayAudio(1, 2);
@@ -159,8 +159,8 @@ public sealed class CdRomDriveStateTests {
     [Fact]
     public void ProgramsReachTheSameDrivesAfterOneWasMountedAgain() {
         // Arrange
-        CdRomDrive driveE = CdRomTestFixture.CreateDrive(Substitute.For<ICdRomImage>(), out _, out _);
-        CdRomDrive driveD = CdRomTestFixture.CreateDrive(Substitute.For<ICdRomImage>(), out _, out _);
+        CdRomDrive driveE = CdRomTestFixture.CreateDrive(Substitute.For<ICdRomImage>(), out _, out _, out _);
+        CdRomDrive driveD = CdRomTestFixture.CreateDrive(Substitute.For<ICdRomImage>(), out _, out _, out _);
         Mscdex mscdex = CreateMscdex(driveD, out State state, out _);
         mscdex.AddDrive(new MscdexDriveEntry('E', 4, driveE));
         MscdexState captured = mscdex.CaptureState();
@@ -179,7 +179,7 @@ public sealed class CdRomDriveStateTests {
     [Fact]
     public void ProgramsReadTheCapturedAudioSessionAndChannelControlAfterTheRestore() {
         // Arrange
-        CdRomDrive drive = CdRomTestFixture.CreateDrive(Substitute.For<ICdRomImage>(), out _, out SoundChannel channel);
+        CdRomDrive drive = CdRomTestFixture.CreateDrive(Substitute.For<ICdRomImage>(), out _, out SoundChannel channel, out _);
         Mscdex mscdex = CreateMscdex(drive, out State state, out Memory memory);
         SetChannelControl(mscdex, state, memory, [1, 51, 0, 102, 2, 3, 3, 4]);
         PlayAudio(mscdex, state, memory, start: 300, length: 75);
