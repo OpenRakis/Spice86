@@ -5,6 +5,7 @@ using System.Linq;
 
 using FluentAssertions;
 
+using Spice86.Core.Emulator.CPU;
 using Spice86.Core.Emulator.Devices.CdRom;
 using Spice86.Shared.Emulator.Storage.CdRom;
 using Spice86.Tests.Dos.FileSystem;
@@ -177,11 +178,11 @@ public class CueBinImageLayoutTests {
             "    PREGAP 00:02:00\r\n" +
             "    INDEX 01 00:03:00\r\n");
         using CueBinImage image = new(cuePath);
-        CdRomDrive drive = CdRomTestFixture.CreateDrive(image, out Action<int> audioCallback, out _);
+        CdRomDrive drive = CdRomTestFixture.CreateDrive(image, out _, out _, out State clockState);
 
         // Act
         drive.PlayAudio(0, 400);
-        audioCallback(588 * 390);
+        clockState.Cycles += 390;
 
         // Assert
         drive.GetAudioStatus().Status.Should().Be(CdAudioStatus.Playing);

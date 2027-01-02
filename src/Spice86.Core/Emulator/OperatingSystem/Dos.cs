@@ -249,7 +249,7 @@ public sealed class Dos : IStatefulDevice<DosState>, IDriveStatusProvider, IDisc
         DosMediaIdTable mediaIdTable = new(memory,
             MemoryUtils.ToPhysicalAddress(mediaIdSegment, DosMediaIdTable.EntryBaseOffsetInSegment), mediaIdSegment);
         Mscdex = new Mscdex(state, memory, _loggerService, _activityNotifier);
-        DosDriveManager = new(Mscdex, channelCreator, activityNotifier, options.CDrive, options.Exe, mediaIdTable, _loggerService);
+        DosDriveManager = new(Mscdex, channelCreator, activityNotifier, options.CDrive, options.Exe, mediaIdTable, emulatedClock, _loggerService);
 
         VirtualFileBase[] dosDevices = AddDefaultDevices(keyboardInt16Handler);
         _consoleDevice = (ConsoleDevice)dosDevices[1];
@@ -293,7 +293,7 @@ public sealed class Dos : IStatefulDevice<DosState>, IDriveStatusProvider, IDisc
         IBatchDisplayCommandHandler batchDisplayCommandHandler = new DosBatchDisplayCommandHandler(_vgaFunctionality);
         _driveStatusProvider = new DosDriveStatusProvider(DosDriveManager, Mscdex);
         DosDateTime dosDateTime = new(emulatedClock, _loggerService);
-        ProcessManager = new(_memory, stack, state, MemoryManager, DosTables, FileManager, DosDriveManager, _driveStatusProvider, Mscdex, channelCreator, _activityNotifier, batchDisplayCommandHandler, loadedImageRegistry, recordedRunFacts, envVars, dosDateTime, _loggerService);
+        ProcessManager = new(_memory, stack, state, MemoryManager, DosTables, FileManager, DosDriveManager, _driveStatusProvider, Mscdex, channelCreator, _activityNotifier, batchDisplayCommandHandler, loadedImageRegistry, recordedRunFacts, envVars, dosDateTime, emulatedClock, _loggerService);
         DosInt22Handler = new DosInt22Handler(_memory, functionHandlerProvider, stack, state, serviceCallEvents, ProcessManager, _loggerService);
         DosInt21Handler = new DosInt21Handler(_memory, functionHandlerProvider, stack, state, serviceCallEvents,
             keyboardInt16Handler, CountryInfo, _codePageState, dosStringDecoder,

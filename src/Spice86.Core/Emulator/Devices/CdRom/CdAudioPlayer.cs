@@ -116,7 +116,6 @@ public sealed class CdAudioPlayer {
         }
         int remainingSectors = status.EndLba - status.CurrentLba;
         if (remainingSectors <= 0) {
-            status.Status = CdAudioStatus.Stopped;
             _soundChannel.Enable(false);
             return;
         }
@@ -130,7 +129,6 @@ public sealed class CdAudioPlayer {
         int bytesRead = _drive.Read(status.CurrentLba, sectorsToRead, rawAudio, CdSectorMode.AudioRaw2352);
         int completeSectorsRead = bytesRead / AudioSectorSizeBytes;
         if (completeSectorsRead <= 0) {
-            status.Status = CdAudioStatus.Stopped;
             _soundChannel.Enable(false);
             return;
         }
@@ -150,9 +148,7 @@ public sealed class CdAudioPlayer {
         }
         int numFrames = sampleCount / 2;
         _soundChannel.AddSamplesFloat(numFrames, _floatSampleBuffer.AsSpan(0, sampleCount));
-        status.CurrentLba += completeSectorsRead;
         if (status.CurrentLba >= status.EndLba || completeSectorsRead < sectorsToRead) {
-            status.Status = CdAudioStatus.Stopped;
             _soundChannel.Enable(false);
         }
     }

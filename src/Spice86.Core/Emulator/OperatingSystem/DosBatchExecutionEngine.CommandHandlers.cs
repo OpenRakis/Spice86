@@ -6,6 +6,7 @@ using Spice86.Core.Emulator.Devices.CdRom;
 using Spice86.Shared.Emulator.Storage.CdRom;
 using Spice86.Core.Emulator.InterruptHandlers.Mscdex;
 using Spice86.Core.Emulator.OperatingSystem.Enums;
+using Spice86.Core.Emulator.VM.Clock;
 using Spice86.Shared.Emulator.Storage.FileSystem;
 using Spice86.Shared.Emulator.Storage;
 using Spice86.Core.Emulator.OperatingSystem.Structures;
@@ -1344,7 +1345,7 @@ internal sealed partial class DosBatchExecutionEngine {
                 }
                 images.Add(image);
             }
-            CdRomDrive drive = new CdRomDrive(images, _channelCreator, _activityNotifier, driveLetter);
+            CdRomDrive drive = new CdRomDrive(images, _channelCreator, _activityNotifier, driveLetter, _emulatedClock);
             byte driveIndex = DosDriveManager.TryGetLetterIndex(driveLetter, out int idx) ? (byte)idx : (byte)3;
             MscdexDriveEntry entry = new MscdexDriveEntry(driveLetter, driveIndex, drive);
             string volumeLabel = drive.Image.PrimaryVolume.VolumeIdentifier ?? string.Empty;
@@ -1364,7 +1365,7 @@ internal sealed partial class DosBatchExecutionEngine {
         }
         try {
             VirtualIsoImage image = new VirtualIsoImage(hostPath, volumeLabel);
-            CdRomDrive drive = new CdRomDrive(image, _channelCreator, _activityNotifier, driveLetter);
+            CdRomDrive drive = new CdRomDrive(image, _channelCreator, _activityNotifier, driveLetter, _emulatedClock);
             byte driveIndex = DosDriveManager.TryGetLetterIndex(driveLetter, out int idx) ? (byte)idx : (byte)3;
             MscdexDriveEntry entry = new MscdexDriveEntry(driveLetter, driveIndex, drive);
             _driveManager.RegisterCdRomDriveLetter(driveLetter, hostPath, volumeLabel, drive);

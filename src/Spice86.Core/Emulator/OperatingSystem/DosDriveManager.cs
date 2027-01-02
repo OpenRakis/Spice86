@@ -7,6 +7,7 @@ using Spice86.Core.Emulator.Devices.Sound;
 using Spice86.Core.Emulator.InterruptHandlers.Mscdex;
 using Spice86.Core.Emulator.OperatingSystem.Enums;
 using Spice86.Core.Emulator.OperatingSystem.Structures;
+using Spice86.Core.Emulator.VM.Clock;
 using Spice86.Shared.Emulator.Storage;
 using Spice86.Shared.Emulator.Storage.CdRom;
 using Spice86.Shared.Emulator.Storage.FileSystem;
@@ -54,6 +55,7 @@ public class DosDriveManager : IDictionary<char, DosDriveBase>, IReadOnlyDiction
 
     private readonly IDriveActivityNotifier _activityNotifier;
     private readonly ISoundChannelCreator _channelCreator;
+    private readonly IEmulatedClock _emulatedClock;
     private readonly DosDriveBase?[] _driveMap = new DosDriveBase?[MaxDriveCount];
     private readonly ILogger _loggerService;
     private readonly DosMediaIdTable _mediaIdTable;
@@ -75,10 +77,13 @@ public class DosDriveManager : IDictionary<char, DosDriveBase>, IReadOnlyDiction
     /// <param name="cDriveFolderPath">The host path to be mounted as C:.</param>
     /// <param name="executablePath">The host path to the DOS executable to be launched.</param>
     /// <param name="mediaIdTable">The DOS private-segment media ID table owned by this manager.</param>
+    /// <param name="emulatedClock">The emulated clock the CD audio playback position is computed from.</param>
     public DosDriveManager(Mscdex mscdex,
         ISoundChannelCreator channelCreator,
         IDriveActivityNotifier activityNotifier,
-        string? cDriveFolderPath, string? executablePath, DosMediaIdTable mediaIdTable, ILogger loggerService) {
+        string? cDriveFolderPath, string? executablePath, DosMediaIdTable mediaIdTable, IEmulatedClock emulatedClock,
+        ILogger loggerService) {
+        _emulatedClock = emulatedClock;
         _mscdex = mscdex;
         _activityNotifier = activityNotifier;
         _loggerService = loggerService;
@@ -704,7 +709,7 @@ public class DosDriveManager : IDictionary<char, DosDriveBase>, IReadOnlyDiction
         string volumeLabel = Path.GetFileName(hostPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
         VirtualIsoImage image = new VirtualIsoImage(hostPath, volumeLabel);
         char upper = char.ToUpperInvariant(driveLetter);
-        CdRomDrive drive = new CdRomDrive(image, _channelCreator, _activityNotifier, upper);
+        CdRomDrive drive = new CdRomDrive(image, _channelCreator, _activityNotifier, upper, _emulatedClock);
         byte driveIndex = GetDriveIndexOrDefault(upper);
         MscdexDriveEntry entry = new MscdexDriveEntry(upper, driveIndex, drive);
         RegisterCdRomDriveLetter(upper, hostPath, volumeLabel, drive);
@@ -753,7 +758,7 @@ public class DosDriveManager : IDictionary<char, DosDriveBase>, IReadOnlyDiction
 
         ICdRomImage image = CdRomImageFactory.Open(imagePath);
         char upper = char.ToUpperInvariant(driveLetter);
-        CdRomDrive drive = new CdRomDrive(image, _channelCreator, _activityNotifier, upper);
+        CdRomDrive drive = new CdRomDrive(image, _channelCreator, _activityNotifier, upper, _emulatedClock);
         byte driveIndex = GetDriveIndexOrDefault(upper);
         MscdexDriveEntry entry = new MscdexDriveEntry(upper, driveIndex, drive);
         string volumeLabel = image.PrimaryVolume.VolumeIdentifier ?? string.Empty;

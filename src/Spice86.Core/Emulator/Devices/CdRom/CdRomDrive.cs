@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 
 using Spice86.Core.Emulator.Devices.Sound;
+using Spice86.Core.Emulator.VM.Clock;
 using Spice86.Shared.Emulator.Storage.CdRom;
 using Spice86.Shared.Interfaces;
 
@@ -15,6 +16,7 @@ public sealed class CdRomDrive : ICdRomDrive {
     private ICdRomImage _image;
     private CdAudioPlayback? _audioPlayback;
     private readonly CdAudioPlayer _audioPlayer;
+    private readonly IEmulatedClock _emulatedClock;
     private CdAudioChannelControl _audioChannelControl = new(LeftOutput: 0, LeftVolume: 255, RightOutput: 1, RightVolume: 255);
 
     /// <inheritdoc/>
@@ -37,10 +39,12 @@ public sealed class CdRomDrive : ICdRomDrive {
     /// <param name="channelCreator">The sound channel creator used to register CD audio playback.</param>
     /// <param name="activityNotifier">Optional notifier used to surface per-drive CD audio read activity.</param>
     /// <param name="driveLetter">The DOS drive letter associated with this CD-ROM drive.</param>
-    public CdRomDrive(ICdRomImage image, ISoundChannelCreator channelCreator, IDriveActivityNotifier activityNotifier, char driveLetter) {
+    /// <param name="emulatedClock">The emulated clock the audio playback position is computed from.</param>
+    public CdRomDrive(ICdRomImage image, ISoundChannelCreator channelCreator, IDriveActivityNotifier activityNotifier, char driveLetter, IEmulatedClock emulatedClock) {
         _image = image;
         _images.Add(image);
         _currentIndex = 0;
+        _emulatedClock = emulatedClock;
         MediaState = new CdRomMediaState();
         _audioPlayer = new CdAudioPlayer(this, channelCreator, activityNotifier, driveLetter);
     }
@@ -50,13 +54,15 @@ public sealed class CdRomDrive : ICdRomDrive {
     /// <param name="channelCreator">The sound channel creator used to register CD audio playback.</param>
     /// <param name="activityNotifier">Optional notifier used to surface per-drive CD audio read activity.</param>
     /// <param name="driveLetter">The DOS drive letter associated with this CD-ROM drive.</param>
-    public CdRomDrive(IReadOnlyList<ICdRomImage> images, ISoundChannelCreator channelCreator, IDriveActivityNotifier activityNotifier, char driveLetter) {
+    /// <param name="emulatedClock">The emulated clock the audio playback position is computed from.</param>
+    public CdRomDrive(IReadOnlyList<ICdRomImage> images, ISoundChannelCreator channelCreator, IDriveActivityNotifier activityNotifier, char driveLetter, IEmulatedClock emulatedClock) {
         if (images.Count == 0) {
             throw new ArgumentException("At least one CD-ROM image is required.", nameof(images));
         }
         _images.AddRange(images);
         _currentIndex = 0;
         _image = _images[0];
+        _emulatedClock = emulatedClock;
         MediaState = new CdRomMediaState();
         _audioPlayer = new CdAudioPlayer(this, channelCreator, activityNotifier, driveLetter);
     }
@@ -136,30 +142,26 @@ public sealed class CdRomDrive : ICdRomDrive {
 
     /// <inheritdoc/>
     public void PlayAudio(int startLba, int sectorCount) {
-        _audioPlayback = new CdAudioPlayback(startLba, startLba + sectorCount) {
-            Status = CdAudioStatus.Playing,
-        };
+        CdAudioPlayback playback = new(_emulatedClock, startLba, startLba + sectorCount);
+        playback.Begin();
+        _audioPlayback = playback;
         _audioPlayer.StartPlayback();
     }
 
     /// <inheritdoc/>
     public void StopAudio() {
-        if (_audioPlayback != null) {
-            _audioPlayback.Status = CdAudioStatus.Stopped;
-        }
+        _audioPlayback?.Stop();
         _audioPlayer.StopPlayback();
     }
 
     /// <inheritdoc/>
     public void ResumeAudio() {
         if (_audioPlayback == null) {
-            _audioPlayback = new CdAudioPlayback(0, 0) {
-                Status = CdAudioStatus.Stopped,
-            };
+            _audioPlayback = new CdAudioPlayback(_emulatedClock, 0, 0);
             return;
         }
         if (_audioPlayback.Status == CdAudioStatus.Paused) {
-            _audioPlayback.Status = CdAudioStatus.Playing;
+            _audioPlayback.Resume();
             _audioPlayer.ResumePlayback();
         }
     }
@@ -167,7 +169,7 @@ public sealed class CdRomDrive : ICdRomDrive {
     /// <inheritdoc/>
     public void PauseAudio() {
         if (_audioPlayback != null && _audioPlayback.Status == CdAudioStatus.Playing) {
-            _audioPlayback.Status = CdAudioStatus.Paused;
+            _audioPlayback.Pause();
             _audioPlayer.PausePlayback();
         }
     }
@@ -177,9 +179,7 @@ public sealed class CdRomDrive : ICdRomDrive {
         if (_audioPlayback != null) {
             return _audioPlayback;
         }
-        return new CdAudioPlayback(0, 0) {
-            Status = CdAudioStatus.Stopped,
-        };
+        return new CdAudioPlayback(_emulatedClock, 0, 0);
     }
 
     /// <inheritdoc/>
@@ -209,10 +209,13 @@ public sealed class CdRomDrive : ICdRomDrive {
         MediaState.Restore(state);
         CdAudioChannelControl control = state.AudioChannelControl;
         ApplyChannelControl(control.LeftOutput, control.LeftVolume, control.RightOutput, control.RightVolume);
-        _audioPlayback = state.AudioPlayback is not { } playback ? null : new CdAudioPlayback(playback.StartLba, playback.EndLba) {
-            CurrentLba = playback.CurrentLba,
-            Status = playback.Status
-        };
+        if (state.AudioPlayback is not { } playback) {
+            _audioPlayback = null;
+        } else {
+            CdAudioPlayback restored = new(_emulatedClock, playback.StartLba, playback.EndLba);
+            restored.RestoreFrom(playback);
+            _audioPlayback = restored;
+        }
         if (IsAudioPlaying) {
             _audioPlayer.StartPlayback();
         }

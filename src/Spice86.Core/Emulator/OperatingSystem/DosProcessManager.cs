@@ -15,6 +15,7 @@ using Spice86.Core.Emulator.OperatingSystem.Enums;
 using Spice86.Core.Emulator.OperatingSystem.Structures;
 using Spice86.Core.Emulator.ReverseEngineer;
 using Spice86.Core.Emulator.ReverseEngineer.DataStructure.Array;
+using Spice86.Core.Emulator.VM.Clock;
 using Spice86.Shared.Emulator.Dos;
 using Spice86.Shared.Emulator.Errors;
 using Spice86.Shared.Emulator.Memory;
@@ -148,7 +149,8 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
         IBatchDisplayCommandHandler batchDisplayCommandHandler,
         LoadedImageRegistry loadedImageRegistry,
         RecordedRunFacts recordedRunFacts,
-        IDictionary<string, string> envVars, DosDateTime dosDateTime, ILogger loggerService) {
+        IDictionary<string, string> envVars, DosDateTime dosDateTime, IEmulatedClock emulatedClock,
+        ILogger loggerService) {
         _sda = new(memory, MemoryUtils.ToPhysicalAddress(DosSwappableDataArea.BaseSegment, 0));
         _memory = memory;
         _memoryManager = dosMemoryManager;
@@ -170,6 +172,7 @@ public class DosProcessManager : IDosBatchExecutionHost, ICurrentProcessNameProv
             batchDisplayCommandHandler,
             this,
             dosDateTime,
+            emulatedClock,
             _loggerService);
         _environmentVariables = new();
         _interruptVectorTable = new(memory);
