@@ -633,7 +633,7 @@ public class Spice86DependencyInjection : IDisposable {
             vgaFunctionality, loggerService,
             discoveryQueue,
             recordedRunFacts,
-            configuration.InitializeDOS is false ? new MouseDriverState() : new MouseDriverState(memory, AllocateMouseDriverStateSegment(_dos.MemoryManager)),
+            configuration.InitializeDOS is false ? new MouseDriverState() : new MouseDriverState(memory, AllocateMouseDriverStateSegment(_dos.MemoryManager, _dos.ProcessManager)),
             inputEventHub);
         Joystick joystick = new(state, ioPortDispatcher,
             configuration.FailOnUnhandledPort, loggerService);
@@ -933,20 +933,23 @@ public class Spice86DependencyInjection : IDisposable {
 
     /// <summary>
     ///     Allocates the emulated memory block that holds the live INT 33h mouse driver state, in an upper
-    ///     memory block when upper memory is available, like the real mouse drivers do (cutemouse AllocUMB,
-    ///     DOSBox Staging DOS_CreateFakeTsrArea). The allocation uses the best-fit-high-then-low strategy
-    ///     that DOSBox Staging uses by default for its mouse driver: try upper memory blocks first, then
-    ///     fall back to conventional memory.
+    ///     memory block when upper memory is available, like the real mouse drivers do (cutemouse AllocUMB).
+    ///     The allocation uses the best-fit-high-then-low strategy: try upper memory blocks first, then
+    ///     fall back to conventional memory. The block is preceded by a permanent fake PSP that owns it, so
+    ///     process cleanup cannot free the driver state when a program exits.
     /// </summary>
     /// <param name="memoryManager">The emulated DOS memory manager.</param>
-    /// <returns>The segment of the allocated block.</returns>
-    private static ushort AllocateMouseDriverStateSegment(DosMemoryManager memoryManager) {
+    /// <param name="processManager">The emulated DOS process manager, used to create the fake PSP.</param>
+    /// <returns>The segment of the allocated driver state, after the fake PSP.</returns>
+    private static ushort AllocateMouseDriverStateSegment(DosMemoryManager memoryManager, DosProcessManager processManager) {
+        ushort paragraphs = DosProgramSegmentPrefix.PspSizeInParagraphs + (MouseDriverState.Size + 15) / 16;
         DosMemoryAllocationStrategy previousStrategy = memoryManager.AllocationStrategy;
         memoryManager.AllocationStrategy = DosMemoryAllocationStrategy.BestFitHighThenLow;
-        DosMemoryControlBlock block = memoryManager.AllocateMemoryBlock((MouseDriverState.Size + 15) / 16)
+        DosMemoryControlBlock block = memoryManager.AllocateMemoryBlock(paragraphs)
             ?? throw new InvalidOperationException("No memory block available for the mouse driver state.");
         memoryManager.AllocationStrategy = previousStrategy;
-        return block.DataBlockSegment;
+        processManager.CreateFakeTsrPsp(block.DataBlockSegment, paragraphs);
+        return (ushort)(block.DataBlockSegment + DosProgramSegmentPrefix.PspSizeInParagraphs);
     }
 
     private static void SetLoggingLevel(Spice86LoggerState loggerState, Configuration configuration) {

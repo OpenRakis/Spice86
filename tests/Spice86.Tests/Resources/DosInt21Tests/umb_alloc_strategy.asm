@@ -23,14 +23,14 @@ start:
     mov bx, 2000h
     int 21h
     jnc failed
-    cmp bx, 1FF3h
+    cmp bx, 1FE3h
     jne failed
 
     mov ax, 4800h
-    mov bx, 1FF3h
+    mov bx, 1FE3h
     int 21h
     jc failed
-    cmp ax, 0D00Dh
+    cmp ax, 0D01Dh
     jne failed
     mov [umb_segment], ax
 

@@ -54,7 +54,7 @@ public class SupportStubClassificationTest {
         GeneratedCSharpProgram program = Generate("child_exec_terminate_releases_handles.a20.ivt.spec");
 
         FileNameHolding(program, "unknown_F000_009A_").Should().Be("CfgGeneratedOverrides.Support.Stubs.cs");
-        FileNameHolding(program, "unknown_1189_0100_").Should().Be("CfgGeneratedOverrides.1189.cs");
-        FileNameHolding(program, "unknown_017A_0100_").Should().Be("CfgGeneratedOverrides.017A.cs");
+        FileNameHolding(program, "unknown_1199_0100_").Should().Be("CfgGeneratedOverrides.1199.cs");
+        FileNameHolding(program, "unknown_018A_0100_").Should().Be("CfgGeneratedOverrides.018A.cs");
     }
 }
