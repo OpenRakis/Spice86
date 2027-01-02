@@ -232,6 +232,8 @@ public sealed class MouseDriverTests {
         // Arrange: a standalone driver with a GUI that fires button events, driven through int 33h.
         IGuiMouseEvents gui = Substitute.For<IGuiMouseEvents>();
         IMouseDevice mouse = Substitute.For<IMouseDevice>();
+        mouse.MouseXRelative.Returns(0.5);
+        mouse.MouseYRelative.Returns(0.5);
         IVgaFunctionality video = Substitute.For<IVgaFunctionality>();
         video.GetCurrentMode().Returns(new VgaMode(MemoryModel.Packed, 320, 200, 8, 8, 8, 0xA000, 1.0));
         Memory memory = new(new(), new Ram(A20Gate.EndOfHighMemoryArea), new A20Gate(false),
@@ -289,6 +291,10 @@ public sealed class MouseDriverTests {
             .Be(1, "the left button press was counted");
         memory.UInt16[baseAddress + MouseDriverState.ButtonReleasesOffset + MouseButtonCountersState.LeftOffset].Should()
             .Be(1, "the left button release was counted");
+        memory.UInt16[baseAddress + MouseDriverState.ButtonPressesOffset + MouseButtonCountersState.LeftOffset + MouseButtonCounterState.LastXOffset].Should()
+            .Be(100, "the last position is the cursor pixel coordinates, as CuteMouse stores in lastcol");
+        memory.UInt16[baseAddress + MouseDriverState.ButtonPressesOffset + MouseButtonCountersState.LeftOffset + MouseButtonCounterState.LastYOffset].Should()
+            .Be(25, "the last position is the cursor pixel coordinates, as CuteMouse stores in lastrow");
     }
 
     private void EnterUserRoutine() {

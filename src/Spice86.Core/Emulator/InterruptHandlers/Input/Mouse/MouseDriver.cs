@@ -102,8 +102,8 @@ public class MouseDriver : IMouseDriver {
         MouseButtonCountersState counters = isPress ? _driverState.ButtonPresses : _driverState.ButtonReleases;
         MouseButtonCounterState entry = CounterOf(counters, button);
         entry.Count = (ushort)(entry.Count + 1);
-        entry.LastX = (ushort)_mouseDevice.MouseXRelative;
-        entry.LastY = (ushort)_mouseDevice.MouseYRelative;
+        entry.LastX = CursorPositionPixels.x;
+        entry.LastY = CursorPositionPixels.y;
     }
 
     /// <inheritdoc />
