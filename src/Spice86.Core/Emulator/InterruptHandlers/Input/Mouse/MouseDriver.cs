@@ -61,18 +61,18 @@ public class MouseDriver : IMouseDriver {
     /// the switchable user-routine call's pointer is written, for CFG speculative linking.</param>
     /// <param name="recordedRunFacts">Records that a user subroutine with a non-zero address was registered.</param>
     /// <param name="gui">Optional GUI mouse events interface for UI integration.</param>
-    /// <param name="liveStateSegment">
-    ///     The segment of the emulated memory block that holds the live driver state, allocated through the
-    ///     emulated DOS memory manager.
+    /// <param name="driverState">
+    ///     The store holding the live driver state. The composition root supplies the host-array store when the
+    ///     DOS services are off, and an emulated-memory-backed store for DOS programs.
     /// </param>
     public MouseDriver(State state, SharedMouseData sharedMouseData,
         IIndexable memory, IMouseDevice mouseDevice,
         IVgaFunctionality vgaFunctions, ILogger loggerService,
         ICallTargetRegistry callTargetRegistry,
         RecordedRunFacts recordedRunFacts,
-        ushort liveStateSegment,
+        MouseDriverState driverState,
         IGuiMouseEvents? gui = null) {
-        _driverState = new MouseDriverState(memory, liveStateSegment);
+        _driverState = driverState;
         _state = state;
         _sharedMouseData = sharedMouseData;
         _recordedRunFacts = recordedRunFacts;

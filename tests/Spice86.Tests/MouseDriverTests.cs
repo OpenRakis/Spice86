@@ -56,7 +56,7 @@ public sealed class MouseDriverTests {
         video.GetCurrentMode().Returns(new VgaMode(MemoryModel.Packed, 320, 200, 8, 8, 8, 0xA000, 1.0));
         _video = video;
         _driver = new MouseDriver(_state, _sharedMouseData, _memory, mouse, video, NullLogger.Instance,
-            ICallTargetRegistry.None, _recordedRunFacts, MemoryMap.DriverStateSegment);
+            ICallTargetRegistry.None, _recordedRunFacts, new MouseDriverState(_memory, MemoryMap.DriverStateSegment));
         _driver.WriteAssemblyInRam(new MemoryAsmWriter(_memory, new(MemoryMap.DriverStubSegment, 0),
             new CallbackHandler(_state, NullLogger.Instance)));
         IFunctionHandlerProvider functionHandlerProvider = Substitute.For<IFunctionHandlerProvider>();
@@ -142,7 +142,7 @@ public sealed class MouseDriverTests {
         Memory memory = new(new(), new Ram(A20Gate.EndOfHighMemoryArea), new A20Gate(false),
             new RealModeMmu386(), false);
         MouseDriver driver = new(_state, _sharedMouseData, memory, mouse, video, NullLogger.Instance,
-            ICallTargetRegistry.None, _recordedRunFacts, MemoryMap.DriverStateSegment);
+            ICallTargetRegistry.None, _recordedRunFacts, new MouseDriverState(memory, MemoryMap.DriverStateSegment));
         MouseInt33Handler handler = new(memory, Substitute.For<IFunctionHandlerProvider>(),
             new Stack(memory, _state), _state, new ServiceCallEvents(new HashSet<byte>()), NullLogger.Instance, driver, mouse);
         MemoryAsmWriter asmWriter = new(memory, new SegmentedAddress(0xC000, 0),
@@ -249,7 +249,7 @@ public sealed class MouseDriverTests {
         Memory memory = new(new(), new Ram(A20Gate.EndOfHighMemoryArea), new A20Gate(false),
             new RealModeMmu386(), false);
         MouseDriver driver = new(_state, _sharedMouseData, memory, mouse, video, NullLogger.Instance,
-            ICallTargetRegistry.None, _recordedRunFacts, MemoryMap.DriverStateSegment, gui);
+            ICallTargetRegistry.None, _recordedRunFacts, new MouseDriverState(memory, MemoryMap.DriverStateSegment), gui);
         IFunctionHandlerProvider functionHandlerProvider = Substitute.For<IFunctionHandlerProvider>();
         functionHandlerProvider.FunctionHandlerInUse.Returns(
             new FunctionHandler(memory, _state, new FunctionCatalogue(), false, NullLogger.Instance));
@@ -316,7 +316,7 @@ public sealed class MouseDriverTests {
         IVgaFunctionality video = Substitute.For<IVgaFunctionality>();
         video.GetCurrentMode().Returns(new VgaMode(MemoryModel.Packed, 320, 200, 8, 8, 8, 0xA000, 1.0));
         MouseDriver driver = new(_state, _sharedMouseData, memory, mouse, video, NullLogger.Instance,
-            ICallTargetRegistry.None, _recordedRunFacts, MemoryMap.DriverStateSegment, _inputEventHub);
+            ICallTargetRegistry.None, _recordedRunFacts, new MouseDriverState(memory, MemoryMap.DriverStateSegment), _inputEventHub);
 
         // Act: an uncounted button event passes through the hub, then a counted one.
         _inputEventHub.PostMouseButtonEvent(new MouseButtonEventArgs(MouseButton.XButton1, true));

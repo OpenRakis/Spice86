@@ -633,7 +633,7 @@ public class Spice86DependencyInjection : IDisposable {
             vgaFunctionality, loggerService,
             discoveryQueue,
             recordedRunFacts,
-            AllocateMouseDriverStateSegment(_dos.MemoryManager),
+            configuration.InitializeDOS is false ? new MouseDriverState() : new MouseDriverState(memory, AllocateMouseDriverStateSegment(_dos.MemoryManager)),
             inputEventHub);
         Joystick joystick = new(state, ioPortDispatcher,
             configuration.FailOnUnhandledPort, loggerService);
