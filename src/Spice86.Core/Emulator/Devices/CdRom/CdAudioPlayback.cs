@@ -60,7 +60,9 @@ public sealed class CdAudioPlayback {
     public CdAudioPlayback(IEmulatedClock clock, int startLba, int endLba) {
         _clock = clock;
         StartLba = startLba;
-        EndLba = endLba;
+        // A guest can pass a sector count that overflows an int, so the end may arrive below the
+        // start. An inverted range becomes an empty session instead of a throwing clamp.
+        EndLba = endLba < startLba ? startLba : endLba;
         _anchorLba = startLba;
         _frozenLba = startLba;
         _anchorElapsedMs = clock.ElapsedTimeMsWithoutJitter;
