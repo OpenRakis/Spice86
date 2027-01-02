@@ -285,26 +285,44 @@ public sealed class MouseDriverTests {
         _state.AX = 0x0116;
         handler.Run();
 
-        // Assert: the guest buffer matches the CuteMouse szSaveArea offsets.
-        uint baseAddress = 0x3000 * 16 + 0x100;
-        memory.UInt8[baseAddress + MouseDriverState.NoCursorCntOffset].Should().Be(2, "one hide of the cursor was counted");
-        memory.UInt16[baseAddress + MouseDriverState.PosXOffset].Should().Be(100);
-        memory.UInt16[baseAddress + MouseDriverState.PosYOffset].Should().Be(25);
-        memory.UInt16[baseAddress + MouseDriverState.MaxXOffset].Should().Be(100);
-        memory.UInt16[baseAddress + MouseDriverState.MaxYOffset].Should().Be(50);
-        memory.UInt16[baseAddress + MouseDriverState.MinXOffset].Should().Be(0);
-        memory.UInt16[baseAddress + MouseDriverState.MinYOffset].Should().Be(0);
-        memory.UInt16[baseAddress + MouseDriverState.UserCallbackRoutineOffset].Should().Be(0x5678);
-        memory.UInt16[baseAddress + MouseDriverState.UserCallbackSegmentOffset].Should().Be(0x1234);
-        memory.UInt8[baseAddress + MouseDriverState.CallMaskOffset].Should().Be((byte)MouseEventMask.Movement);
-        memory.UInt16[baseAddress + MouseDriverState.ButtonPressesOffset + MouseButtonCountersState.LeftOffset].Should()
-            .Be(1, "the left button press was counted");
-        memory.UInt16[baseAddress + MouseDriverState.ButtonReleasesOffset + MouseButtonCountersState.LeftOffset].Should()
-            .Be(1, "the left button release was counted");
-        memory.UInt16[baseAddress + MouseDriverState.ButtonPressesOffset + MouseButtonCountersState.LeftOffset + MouseButtonCounterState.LastXOffset].Should()
-            .Be(100, "the last position is the cursor pixel coordinates, as CuteMouse stores in lastcol");
-        memory.UInt16[baseAddress + MouseDriverState.ButtonPressesOffset + MouseButtonCountersState.LeftOffset + MouseButtonCounterState.LastYOffset].Should()
-            .Be(25, "the last position is the cursor pixel coordinates, as CuteMouse stores in lastrow");
+        // Assert: the guest buffer matches the CuteMouse szSaveArea layout. The offsets below are the
+        // CuteMouse reference values (ctmouse.asm szSaveArea and its BUTTLASTSTATE entries), not the
+        // production constants, so a changed constant cannot move the writer and the assertion together.
+        const uint cuteMouseNoCursorCnt = 0x54;
+        const uint cuteMouseMaxX = 0x56;
+        const uint cuteMouseMaxY = 0x58;
+        const uint cuteMousePosX = 0x62;
+        const uint cuteMousePosY = 0x64;
+        const uint cuteMouseUserCallbackRoutine = 0x6A;
+        const uint cuteMouseUserCallbackSegment = 0x6C;
+        const uint cuteMouseCallMask = 0x7B;
+        const uint cuteMouseMinX = 0x76;
+        const uint cuteMouseMinY = 0x78;
+        const uint cuteMouseButtonPresses = 0x80;
+        const uint cuteMouseButtonReleases = 0x92;
+        const uint leftButtonEntry = 0x00; // BUTTLASTSTATE { count, lastrow, lastcol }, 6 bytes each
+        const uint lastRowInEntry = 0x02;
+        const uint lastColInEntry = 0x04;
+        const ushort bufferStart = 0x100; // the ES:DX the save was addressed at
+
+        memory.UInt8[0x3000, (ushort)(bufferStart + cuteMouseNoCursorCnt)].Should().Be(2, "one hide of the cursor was counted");
+        memory.UInt16[0x3000, (ushort)(bufferStart + cuteMousePosX)].Should().Be((ushort)100);
+        memory.UInt16[0x3000, (ushort)(bufferStart + cuteMousePosY)].Should().Be((ushort)25);
+        memory.UInt16[0x3000, (ushort)(bufferStart + cuteMouseMaxX)].Should().Be((ushort)100);
+        memory.UInt16[0x3000, (ushort)(bufferStart + cuteMouseMaxY)].Should().Be((ushort)50);
+        memory.UInt16[0x3000, (ushort)(bufferStart + cuteMouseMinX)].Should().Be((ushort)0);
+        memory.UInt16[0x3000, (ushort)(bufferStart + cuteMouseMinY)].Should().Be((ushort)0);
+        memory.UInt16[0x3000, (ushort)(bufferStart + cuteMouseUserCallbackRoutine)].Should().Be((ushort)0x5678);
+        memory.UInt16[0x3000, (ushort)(bufferStart + cuteMouseUserCallbackSegment)].Should().Be((ushort)0x1234);
+        memory.UInt8[0x3000, (ushort)(bufferStart + cuteMouseCallMask)].Should().Be((byte)MouseEventMask.Movement);
+        memory.UInt16[0x3000, (ushort)(bufferStart + cuteMouseButtonPresses + leftButtonEntry)].Should()
+            .Be((ushort)1, "the left button press was counted");
+        memory.UInt16[0x3000, (ushort)(bufferStart + cuteMouseButtonReleases + leftButtonEntry)].Should()
+            .Be((ushort)1, "the left button release was counted");
+        memory.UInt16[0x3000, (ushort)(bufferStart + cuteMouseButtonPresses + leftButtonEntry + lastColInEntry)].Should()
+            .Be((ushort)100, "the last position is the cursor pixel coordinates, as CuteMouse stores in lastcol");
+        memory.UInt16[0x3000, (ushort)(bufferStart + cuteMouseButtonPresses + leftButtonEntry + lastRowInEntry)].Should()
+            .Be((ushort)25, "the last position is the cursor pixel coordinates, as CuteMouse stores in lastrow");
     }
 
     [Fact]
