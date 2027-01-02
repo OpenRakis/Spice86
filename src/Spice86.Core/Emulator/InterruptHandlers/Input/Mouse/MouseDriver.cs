@@ -99,6 +99,9 @@ public class MouseDriver : IMouseDriver {
     }
 
     private void CountButtonEvent(MouseButton button, bool isPress) {
+        if (button is not (MouseButton.Left or MouseButton.Right or MouseButton.Middle)) {
+            return;
+        }
         MouseButtonCountersState counters = isPress ? _driverState.ButtonPresses : _driverState.ButtonReleases;
         MouseButtonCounterState entry = CounterOf(counters, button);
         entry.Count = (ushort)(entry.Count + 1);

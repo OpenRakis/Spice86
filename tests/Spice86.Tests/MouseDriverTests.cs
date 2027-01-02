@@ -297,6 +297,29 @@ public sealed class MouseDriverTests {
             .Be(25, "the last position is the cursor pixel coordinates, as CuteMouse stores in lastrow");
     }
 
+    [Fact]
+    public void UncountedMouseButtonEvent_ThroughHub_IsIgnoredAndEmulationContinues() {
+        // Arrange: a driver wired to the input event hub as its GUI mouse event source.
+        Memory memory = new(new(), new Ram(A20Gate.EndOfHighMemoryArea), new A20Gate(false),
+            new RealModeMmu386(), false);
+        IMouseDevice mouse = Substitute.For<IMouseDevice>();
+        IVgaFunctionality video = Substitute.For<IVgaFunctionality>();
+        video.GetCurrentMode().Returns(new VgaMode(MemoryModel.Packed, 320, 200, 8, 8, 8, 0xA000, 1.0));
+        MouseDriver driver = new(_state, _sharedMouseData, memory, mouse, video, NullLogger.Instance,
+            ICallTargetRegistry.None, _recordedRunFacts, MemoryMap.DriverStateSegment, _inputEventHub);
+
+        // Act: an uncounted button event passes through the hub, then a counted one.
+        _inputEventHub.PostMouseButtonEvent(new MouseButtonEventArgs(MouseButton.XButton1, true));
+        _inputEventHub.PostMouseButtonEvent(new MouseButtonEventArgs(MouseButton.XButton1, false));
+        _inputEventHub.ProcessAllPendingInputEvents();
+        _inputEventHub.PostMouseButtonEvent(new MouseButtonEventArgs(MouseButton.Left, true));
+        _inputEventHub.ProcessAllPendingInputEvents();
+
+        // Assert: the XButton1 events were ignored and the left press was still counted.
+        driver.GetButtonPressCount(MouseButton.Left).Should().Be(1,
+            "the emulation kept running after the uncounted XButton1 events");
+    }
+
     private void EnterUserRoutine() {
         _driver.RegisterCallback(new MouseUserCallback(MouseEventMask.Movement, MemoryMap.UserRoutineSegment, MemoryMap.UserRoutineOffset));
         _inputEventHub.PostMouseMoveEvent(new MouseMoveEventArgs(0.5, 0.5));
