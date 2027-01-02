@@ -6,6 +6,7 @@ using System.Text.Json.Serialization;
 using Spice86.Core.Emulator.CPU;
 using Spice86.Core.Emulator.Devices.Input.Mouse;
 using Spice86.Core.Emulator.Memory.Indexable;
+using Spice86.Shared.Emulator.Memory;
 
 /// <summary>
 ///     The single store of the INT 33h mouse driver state: the live state of the driver and the buffer that
@@ -145,13 +146,13 @@ public sealed class MouseDriverState {
     ///     The press counters of the left, right and middle mouse buttons.
     /// </summary>
     [JsonIgnore]
-    public MouseButtonCountersState ButtonPresses => new(_backing.Memory, _backing.BaseAddress + ButtonPressesOffset);
+    public MouseButtonCountersState ButtonPresses => new(_backing.Memory, new(_backing.BaseAddress.Segment, (ushort)(_backing.BaseAddress.Offset + ButtonPressesOffset)));
 
     /// <summary>
     ///     The release counters of the left, right and middle mouse buttons.
     /// </summary>
     [JsonIgnore]
-    public MouseButtonCountersState ButtonReleases => new(_backing.Memory, _backing.BaseAddress + ButtonReleasesOffset);
+    public MouseButtonCountersState ButtonReleases => new(_backing.Memory, new(_backing.BaseAddress.Segment, (ushort)(_backing.BaseAddress.Offset + ButtonReleasesOffset)));
 
     /// <summary>
     ///     The CuteMouse save area buffer, as a byte array. The named accessors above are views over
@@ -159,8 +160,18 @@ public sealed class MouseDriverState {
     ///     deserializer cannot populate the view properties.
     /// </summary>
     public byte[] BufferBytes {
-        get => _backing.Memory.GetData(_backing.BaseAddress, Size);
-        set => _backing.Memory.LoadData(_backing.BaseAddress, value);
+        get {
+            byte[] buffer = new byte[Size];
+            for (int offset = 0; offset < Size; offset++) {
+                buffer[offset] = ReadByte(offset);
+            }
+            return buffer;
+        }
+        set {
+            for (int offset = 0; offset < Size; offset++) {
+                WriteByte(offset, value[offset]);
+            }
+        }
     }
 
     /// <summary>
@@ -294,31 +305,31 @@ public sealed class MouseDriverState {
     /// <param name="source">The store to copy the buffer from.</param>
     internal void CopyBufferFrom(MouseDriverState source) {
         for (int offset = 0; offset < Size; offset++) {
-            WriteByte((uint)offset, source.ReadByte((uint)offset));
+            WriteByte(offset, source.ReadByte(offset));
         }
     }
 
-    private byte ReadByte(uint offset) => _backing.Memory.UInt8[_backing.BaseAddress + offset];
+    private byte ReadByte(int offset) => _backing.Memory.UInt8[_backing.BaseAddress.Segment, (ushort)(_backing.BaseAddress.Offset + offset)];
 
-    private void WriteByte(uint offset, byte value) => _backing.Memory.UInt8[_backing.BaseAddress + offset] = value;
+    private void WriteByte(int offset, byte value) => _backing.Memory.UInt8[_backing.BaseAddress.Segment, (ushort)(_backing.BaseAddress.Offset + offset)] = value;
 
-    private ushort ReadUInt16(uint offset) => _backing.Memory.UInt16[_backing.BaseAddress + offset];
+    private ushort ReadUInt16(int offset) => _backing.Memory.UInt16[_backing.BaseAddress.Segment, (ushort)(_backing.BaseAddress.Offset + offset)];
 
-    private void WriteUInt16(uint offset, ushort value) => _backing.Memory.UInt16[_backing.BaseAddress + offset] = value;
+    private void WriteUInt16(int offset, ushort value) => _backing.Memory.UInt16[_backing.BaseAddress.Segment, (ushort)(_backing.BaseAddress.Offset + offset)] = value;
 
-    private short ReadInt16(uint offset) => _backing.Memory.Int16[_backing.BaseAddress + offset];
+    private short ReadInt16(int offset) => _backing.Memory.Int16[_backing.BaseAddress.Segment, (ushort)(_backing.BaseAddress.Offset + offset)];
 
-    private void WriteInt16(uint offset, short value) => _backing.Memory.Int16[_backing.BaseAddress + offset] = value;
+    private void WriteInt16(int offset, short value) => _backing.Memory.Int16[_backing.BaseAddress.Segment, (ushort)(_backing.BaseAddress.Offset + offset)] = value;
 
     private interface IStateBacking {
-        uint BaseAddress { get; }
+        SegmentedAddress BaseAddress { get; }
         IIndexable Memory { get; }
     }
 
     private sealed class ArrayStateBacking : IStateBacking {
         private readonly ByteArrayBasedIndexable _indexable = new(new byte[Size]);
 
-        public uint BaseAddress => 0;
+        public SegmentedAddress BaseAddress => SegmentedAddress.ZERO;
 
         public IIndexable Memory => _indexable;
     }
@@ -328,10 +339,10 @@ public sealed class MouseDriverState {
 
         public FixedSegmentStateBacking(IIndexable memory, ushort segment) {
             _memory = memory;
-            BaseAddress = (uint)segment * 0x10;
+            BaseAddress = new SegmentedAddress(segment, 0);
         }
 
-        public uint BaseAddress { get; }
+        public SegmentedAddress BaseAddress { get; }
 
         public IIndexable Memory => _memory;
     }
@@ -345,7 +356,7 @@ public sealed class MouseDriverState {
             _memory = memory;
         }
 
-        public uint BaseAddress => (uint)_state.ES * 0x10 + _state.DX;
+        public SegmentedAddress BaseAddress => new(_state.ES, _state.DX);
 
         public IIndexable Memory => _memory;
     }

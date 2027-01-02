@@ -42,9 +42,10 @@ public sealed class MouseDriverTests {
     private readonly MouseDriver _driver;
     private readonly MouseInt33Handler _handler;
     private readonly IVgaFunctionality _video;
+    private readonly Memory _memory;
 
     public MouseDriverTests() {
-        Memory memory = new(new(), new Ram(A20Gate.EndOfHighMemoryArea), new A20Gate(false), new RealModeMmu386(), false);
+        _memory = new Memory(new(), new Ram(A20Gate.EndOfHighMemoryArea), new A20Gate(false), new RealModeMmu386(), false);
         IOPortDispatcher ports = new(new(), _state, NullLogger.Instance, false);
         DualPic pic = new(ports, _state, NullLogger.Instance, false);
         CyclesClock clock = new(_state, 1000, null, DateTimeOffset.UnixEpoch, NullLogger.Instance);
@@ -54,15 +55,15 @@ public sealed class MouseDriverTests {
         IVgaFunctionality video = Substitute.For<IVgaFunctionality>();
         video.GetCurrentMode().Returns(new VgaMode(MemoryModel.Packed, 320, 200, 8, 8, 8, 0xA000, 1.0));
         _video = video;
-        _driver = new MouseDriver(_state, _sharedMouseData, memory, mouse, video, NullLogger.Instance,
+        _driver = new MouseDriver(_state, _sharedMouseData, _memory, mouse, video, NullLogger.Instance,
             ICallTargetRegistry.None, _recordedRunFacts, MemoryMap.DriverStateSegment);
-        _driver.WriteAssemblyInRam(new MemoryAsmWriter(memory, new(MemoryMap.DriverStubSegment, 0),
+        _driver.WriteAssemblyInRam(new MemoryAsmWriter(_memory, new(MemoryMap.DriverStubSegment, 0),
             new CallbackHandler(_state, NullLogger.Instance)));
         IFunctionHandlerProvider functionHandlerProvider = Substitute.For<IFunctionHandlerProvider>();
         functionHandlerProvider.FunctionHandlerInUse.Returns(
-            new FunctionHandler(memory, _state, new FunctionCatalogue(), false, NullLogger.Instance));
-        _handler = new MouseInt33Handler(memory, functionHandlerProvider,
-            new Stack(memory, _state), _state, new ServiceCallEvents(new HashSet<byte>()), NullLogger.Instance, _driver, mouse);
+            new FunctionHandler(_memory, _state, new FunctionCatalogue(), false, NullLogger.Instance));
+        _handler = new MouseInt33Handler(_memory, functionHandlerProvider,
+            new Stack(_memory, _state), _state, new ServiceCallEvents(new HashSet<byte>()), NullLogger.Instance, _driver, mouse);
     }
 
     [Theory]
@@ -171,10 +172,17 @@ public sealed class MouseDriverTests {
         SetRanges(10, 638, 5, 195);
         _state.ES = 0x1000;
         _state.DX = 0xFFF0;
+        _memory.UInt8[0x2000, 0x0000] = 0x5A;
 
         // Act: save the driver state, change the ranges, then restore them.
         _state.AX = 0x0116;
         _handler.Run();
+
+        // Assert: the save wraps inside ES, like the 16-bit DI register of CuteMouse's savestate_16.
+        // The MinX word at buffer offset 0x76 lands at 1000:0066h, and no byte reaches 0x20000.
+        _memory.UInt16[0x1000, 0x0066].Should().Be((ushort)10);
+        _memory.UInt8[0x2000, 0x0000].Should().Be((byte)0x5A);
+
         SetRanges(0, 639, 0, 199);
         _state.DX = 0xFFF0;
         _state.AX = 0x0117;

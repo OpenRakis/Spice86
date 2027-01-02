@@ -2,14 +2,17 @@ namespace Spice86.Core.Emulator.InterruptHandlers.Input.Mouse;
 
 using Spice86.Core.Emulator.Memory.Indexable;
 
+using Spice86.Shared.Emulator.Memory;
+
 /// <summary>
 ///     Press or release counter of one mouse button, as the CuteMouse driver lays it out in its save
 ///     area: Count, LastY (lastrow) and LastX (lastcol), each a 16-bit field. The view reads and
-///     writes the store directly; there is no separate in-memory representation.
+///     writes the store directly; there is no separate in-memory representation. Field offsets wrap
+///     within the base segment, like the 16-bit register arithmetic of CuteMouse.
 /// </summary>
 public readonly struct MouseButtonCounterState {
     private readonly IIndexable _memory;
-    private readonly uint _address;
+    private readonly SegmentedAddress _baseAddress;
 
     /// <summary>
     ///     Offset of the Count field within the buffer entry.
@@ -30,34 +33,34 @@ public readonly struct MouseButtonCounterState {
     ///     Creates a view of the counter stored at the given address.
     /// </summary>
     /// <param name="memory">The memory the counter lives in.</param>
-    /// <param name="address">Address of the Count field.</param>
-    internal MouseButtonCounterState(IIndexable memory, uint address) {
+    /// <param name="baseAddress">Segmented address of the Count field.</param>
+    internal MouseButtonCounterState(IIndexable memory, SegmentedAddress baseAddress) {
         _memory = memory;
-        _address = address;
+        _baseAddress = baseAddress;
     }
 
     /// <summary>
     ///     Number of presses or releases since the counter was last read.
     /// </summary>
     public ushort Count {
-        get => _memory.UInt16[_address + CountOffset];
-        set => _memory.UInt16[_address + CountOffset] = value;
+        get => _memory.UInt16[_baseAddress.Segment, (ushort)(_baseAddress.Offset + CountOffset)];
+        set => _memory.UInt16[_baseAddress.Segment, (ushort)(_baseAddress.Offset + CountOffset)] = value;
     }
 
     /// <summary>
     ///     Vertical position of the last press or release.
     /// </summary>
     public ushort LastY {
-        get => _memory.UInt16[_address + LastYOffset];
-        set => _memory.UInt16[_address + LastYOffset] = value;
+        get => _memory.UInt16[_baseAddress.Segment, (ushort)(_baseAddress.Offset + LastYOffset)];
+        set => _memory.UInt16[_baseAddress.Segment, (ushort)(_baseAddress.Offset + LastYOffset)] = value;
     }
 
     /// <summary>
     ///     Horizontal position of the last press or release.
     /// </summary>
     public ushort LastX {
-        get => _memory.UInt16[_address + LastXOffset];
-        set => _memory.UInt16[_address + LastXOffset] = value;
+        get => _memory.UInt16[_baseAddress.Segment, (ushort)(_baseAddress.Offset + LastXOffset)];
+        set => _memory.UInt16[_baseAddress.Segment, (ushort)(_baseAddress.Offset + LastXOffset)] = value;
     }
 
     /// <summary>

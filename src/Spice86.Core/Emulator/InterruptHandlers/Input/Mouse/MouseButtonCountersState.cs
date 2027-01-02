@@ -2,6 +2,8 @@ namespace Spice86.Core.Emulator.InterruptHandlers.Input.Mouse;
 
 using Spice86.Core.Emulator.Memory.Indexable;
 
+using Spice86.Shared.Emulator.Memory;
+
 /// <summary>
 ///     Press or release counters of the three mouse buttons, as the CuteMouse driver lays them out in
 ///     its save area: Left at +0x00, Right at +0x06 and Middle at +0x0C within the region, each a
@@ -32,11 +34,11 @@ public readonly struct MouseButtonCountersState {
     ///     Creates a view of the three counters stored at the given address.
     /// </summary>
     /// <param name="memory">The memory the counters live in.</param>
-    /// <param name="address">Address of the first counter entry.</param>
-    internal MouseButtonCountersState(IIndexable memory, uint address) {
-        _left = new MouseButtonCounterState(memory, address + LeftOffset);
-        _right = new MouseButtonCounterState(memory, address + RightOffset);
-        _middle = new MouseButtonCounterState(memory, address + MiddleOffset);
+    /// <param name="baseAddress">Segmented address of the first counter entry.</param>
+    internal MouseButtonCountersState(IIndexable memory, SegmentedAddress baseAddress) {
+        _left = new MouseButtonCounterState(memory, new(baseAddress.Segment, (ushort)(baseAddress.Offset + LeftOffset)));
+        _right = new MouseButtonCounterState(memory, new(baseAddress.Segment, (ushort)(baseAddress.Offset + RightOffset)));
+        _middle = new MouseButtonCounterState(memory, new(baseAddress.Segment, (ushort)(baseAddress.Offset + MiddleOffset)));
     }
 
     /// <summary>
